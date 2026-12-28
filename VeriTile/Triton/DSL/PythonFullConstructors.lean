@@ -33,8 +33,8 @@ private partial def lower (raw : Syntax) : MacroM Syntax := withRef raw do
     let int64:=match dt with | `(tritonDType| tl.int64) => Bool.true | _ => Bool.false
     if callee.endsWith ".to" && int64 then
       let receiver:=mkIdent (callee.dropEnd 3).toString.toName
-      let result ← `(tritonExpr| tl.cast($receiver:ident, $dt:tritonDType))
-      return ← lower result.raw
+      -- It stays a method: a Python number has none.
+      return (← `(tritonExpr| ($receiver:ident).to($dt:tritonDType))).raw
   if raw.getKind == ``FloatDTypeConstants.fullPositionalType then
     -- Fields of `tl.full( [ dims ] , value , dtype )`, read by position.
     let dims : Syntax.TSepArray `tritonExpr "," := ⟨raw[2].getArgs⟩
