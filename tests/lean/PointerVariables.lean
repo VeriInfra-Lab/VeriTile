@@ -136,10 +136,10 @@ noncomputable example (X H : RegionName) (n : Nat) (flag : Bool) : ComputeKernel
 /-! A store through a pointer whose element type is a parameter converts. -/
 
 example (dtype : FloatDType) (X Y : RegionName) :
-    (triton (X : *dtype, Y : *fp32) {
+    (triton (X : *DTYPE, Y : *fp32) {
       p = X + 1
       tl.store(p, tl.load(Y))
-    }) = (triton (X : *dtype, Y : *fp32) {
+    }) = (triton (X : *DTYPE, Y : *fp32) {
       p = X + 1
       tl.store(p, tl.load(Y).to(p.dtype.element_ty))
     }) := rfl
