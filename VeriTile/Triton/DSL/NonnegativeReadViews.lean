@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.ClosedFloatDTypes
 import Mathlib.Tactic
 
@@ -14,7 +15,7 @@ open Lean Elab Term Meta
 
 syntax (name := withNaturalReads) "with_triton_natural_reads" "[" ident,* "]" " in " term : term
 
-private partial def inspectNames (names : List String) (raw : Syntax) : MacroM Unit := do
+private partial def inspectNames (names : List String) (raw : Syntax) : MacroM Unit := withRef raw do
   if raw.isIdent then
     let name:=raw.getId.eraseMacroScopes.toString
     if names.any (fun port=>name.startsWith (port++".dtype")) then
@@ -52,8 +53,7 @@ def elaborateViews : TermElab := fun stx expected=>do
       throwError "natural read views require signed32 pointer entries in the original ABI"
   let prepared ← PythonFullConstructors.prepareSource invocation
   let raw:=prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
-    | .ok body=>pure body | .error message=>throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw (BodyReader.statements raw)
   liftMacroM <| inspectNames names parsed
   let `(lowered_triton { $statements:tritonStmt* }):=parsed | throwError "complete source body required"
   let (_,writes):=Metadata.blockRegions statements.toList

@@ -35,7 +35,7 @@ pointer root and both distinct offsets for arbitrary parent shape/stride. -/
 theorem named_offsets_preserve_program (X Y : RegionName) (N STRIDE : Nat) :
     named X Y N STRIDE=positional X Y N STRIDE := rfl
 
-/-- error: tl.advance only accepts the offsets keyword -/
+/-- error: tl.advance: got an unexpected keyword argument 'unknown' -/
 #guard_msgs in
 def badKeyword (X Y : RegionName) (N STRIDE : Nat) : ComputeKernel :=
   with_triton_call signature call_args [] in triton {

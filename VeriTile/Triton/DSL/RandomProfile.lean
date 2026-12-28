@@ -1,4 +1,5 @@
 import Lean
+import VeriTile.Triton.DSL.Signatures
 import VeriTile.Triton.DSL.Syntax
 import VeriTile.Triton.DSL.Typing
 import VeriTile.Triton.Random.SourceProfile
@@ -363,7 +364,7 @@ private def directProfile (ctx : Ctx) (seed c0 c1 c2 c3 : TSyntax `tritonExpr) :
     MacroM (TSyntax `term) := do
   let seedInfo ← exprInfo ctx seed
   let some seedType := (seedInfo.machine <|> seedInfo.tensorType) |
-    Macro.throwError "tl.philox: seed requires an explicit supported source integer profile"
+    Macro.throwError "tl.philox: seed has no known integer type; state it in the header, `triton (seed : i32 := value) { … }`"
   let seedType ← integerTerm seedType
   let wordType (operand : TSyntax `tritonExpr) : MacroM (TSyntax `term) := do
     match (← exprInfo ctx operand).machine with
@@ -435,7 +436,7 @@ private partial def rewriteRand (ctx : Ctx) (seed offsets : TSyntax `tritonExpr)
   let seedInfo ← exprInfo ctx seed
   let some seedType := (seedInfo.machine <|> seedInfo.tensorType) |
     Macro.throwError
-      "tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature"
+      "tl.rand: seed has no known integer type; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature"
   let offsetInfo ← exprInfo ctx offsets
   -- Triton calls `offset.to(tl.uint32)`: a Python integer has no such method.
   if offsetInfo.isPythonInteger then
@@ -460,7 +461,7 @@ private partial def randintWords (ctx : Ctx) (who : String) (seed offset : TSynt
     (rounds : Option (TSyntax `tritonRoundsArg)) : MacroM (Array (TSyntax `tritonExpr)) := do
   let seedInfo ← exprInfo ctx seed
   let some seedType := (seedInfo.machine <|> seedInfo.tensorType) |
-    Macro.throwError (who ++ ": seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature")
+    Macro.throwError (who ++ ": seed has no known integer type; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature")
   let offsetInfo ← exprInfo ctx offset
   -- Triton calls `offset.to(tl.uint32)`: a Python integer has no such method.
   if offsetInfo.isPythonInteger then
@@ -488,7 +489,7 @@ private partial def randintWords (ctx : Ctx) (who : String) (seed offset : TSynt
         `(tritonExpr| (tl.__unsigned_shift64_profiled($offset':tritonExpr, 32)).to(tl.uint32))
   philoxWords cfg (← roundTerm ctx (roundsExpr? rounds)) seed' lo' hi' zero' zero'
 
-private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := do
+private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind == ``tritonUniform32Profiled ||
       raw.getKind == ``tritonUnsignedAddProfiled || raw.getKind == ``tritonUnsignedMulProfiled ||
       raw.getKind == ``tritonSignedAnd64Profiled || raw.getKind == ``tritonSignedShift64Profiled ||
@@ -508,9 +509,7 @@ private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := do
         let name := helper.getId.eraseMacroScopes
         if name == `tl.toReal then
           Macro.throwErrorAt helper "tl.toReal: Triton 3.7.1 has no such function; write x.to(tl.float32)"
-        if name.getRoot == `tl then
-          Macro.throwErrorAt helper s!"{name}: the DSL has no such function; documents/TritonSubset.md lists the ones Triton 3.7.1 has and the DSL does not"
-        Macro.throwErrorAt helper s!"{name}: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]`"
+        Macro.throwErrorAt helper (ErrorText.calleeError name)
       unless (← exprInfo ctx argument).machine == some .u32 do
         Macro.throwError "uint_to_uniform_float requires a uint32 source profile"
       let argument' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx argument.raw⟩
@@ -669,7 +668,7 @@ private partial def prepareStmts (ctx : Ctx) (stmts : List (TSyntax `tritonStmt)
   match stmts with
   | [] => return ([], ctx)
   | st :: rest =>
-      let (head, next) ← prepareStmt ctx st
+      let (head, next) ← withRef st (prepareStmt ctx st)
       let (tail, finalCtx) ← prepareStmts next rest
       return (head ++ tail, finalCtx)
 
@@ -703,7 +702,7 @@ private partial def prepareOther (ctx : Ctx) (st : TSyntax `tritonStmt) :
   let mut args := st.raw.getArgs
   if args.any (fun x => x.isAtom && x.getAtomVal.trimAscii.toString == "{") then
     Macro.throwError
-      "tl.rand: source-profile preprocessing does not support this statement/control-flow form"
+      "the DSL does not support a random function in this statement"
   let first := match args.findIdx? (fun x =>
       x.isAtom && assignmentAtoms.contains x.getAtomVal.trimAscii.toString) with
     | some sign => sign + 1
@@ -937,7 +936,7 @@ private partial def prepareStmt (ctx : Ctx) (st : TSyntax `tritonStmt) :
       let info := ctx.lookup i
       unless info.externalInput do
         Macro.throwError
-          "tl.source_integer: expected a preceding direct external Int/Nat scalar binding; computed values and aliases cannot acquire an ABI profile"
+          "the value of an integer argument is a name or a number of type `Nat` or `Int`"
       let some machine := integerType? dt |
         Macro.throwError
           "tl.source_integer: supported source ABIs are int32, int64, uint32 and uint64"

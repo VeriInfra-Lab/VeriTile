@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.OptionalPointers
 
 /-! A guarded nullable pointer may be rebased once before its first use.
@@ -21,7 +22,7 @@ private partial def rename (old : Name) (new : Ident) (raw : Syntax) : Syntax :=
   if raw.isIdent && raw.getId.eraseMacroScopes == old then new.raw
   else raw.setArgs (raw.getArgs.map (rename old new))
 
-private partial def rejectReassignment (pointer : Name) (raw : Syntax) : MacroM Unit := do
+private partial def rejectReassignment (pointer : Name) (raw : Syntax) : MacroM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=", "+=", "-=", "*=", "/=", ">>="] do
     if let some index := args.findIdx? (fun a => a.isAtom && a.getAtomVal.trimAscii.toString == operator) then
@@ -39,7 +40,7 @@ private partial def basePointer? (raw : TSyntax `tritonExpr) : Option Name :=
   | `(tritonExpr| $left:tritonExpr + $_:tritonExpr) => basePointer? left
   | _ => none
 
-private partial def lower (pointers : List Name) (used : List Name) (raw : Syntax) : MacroM Syntax := do
+private partial def lower (pointers : List Name) (used : List Name) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonStmt| if $pointer:ident is not None { $yes:tritonStmt* } else { $no:tritonStmt* }) := raw then
     if pointers.contains pointer.getId.eraseMacroScopes then
       let yes ← branch pointer yes
@@ -92,17 +93,12 @@ private def elaborate (stx : Syntax) (hasScalars : Bool) (expected : Option Expr
       | throwErrorAt binding "expected an optional pointer binding"
     return pointer.getId.eraseMacroScopes
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwErrorAt raw "{message}"
-  let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n" ++ source ++ "\n}") with
-    | .ok parsed => pure parsed
-    | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let lowered ← liftMacroM <| lower pointers (names parsed) parsed
   let `(lowered_triton { $statements:tritonStmt* }) := lowered | throwError "expected a complete Triton body"
   let text := "{\n" ++ String.intercalate "\n" (statements.toList.map (fun s => render s.raw)) ++ "\n}"
-  let args := stx.getArgs.set! (stx.getArgs.size - 1) (Syntax.atom .none text)
+  let args := stx.getArgs.set! (stx.getArgs.size - 1) (Syntax.atom stx.getArgs.back!.getHeadInfo text)
   let kind := if hasScalars then ``OptionalPointers.withCallPresence else ``OptionalPointers.withSignaturePresence
   let delegated := Syntax.node .none kind args
   if hasScalars then OptionalPointers.elaborateInvocation delegated expected

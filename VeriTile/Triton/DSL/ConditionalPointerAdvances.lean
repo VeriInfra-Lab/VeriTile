@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 
 /-! Preserve Python's conditional signed pointer advance spelling. The checked
@@ -20,7 +21,7 @@ private partial def listNames (value : Expr) : TermElabM (List Name) := do
     return name.toName :: (← listNames value.getAppArgs[2]!)
   throwError "constexpr names must be statically known"
 
-private partial def immutable (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def immutable (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let reject (name : Ident) : TermElabM Unit := do
     if names.contains name.getId.eraseMacroScopes then
       throwError "conditional advance metadata must remain immutable"
@@ -91,10 +92,8 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
   let constants ← listNames (← mkAppM ``CallSignature.constexpr #[profile])
   let raw := prepared.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok value => pure value | .error message => throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok value => pure value | .error message => throwError "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let body ← lower constants parsed parsed
   let `(lowered_triton { $statements:tritonStmt* }) := body | throwError "expected a complete source body"
   let raw := Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"

@@ -1,6 +1,7 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.IntegerCallArguments
 import VeriTile.Triton.DSL.StaticRanges
-import VeriTile.Triton.DSL.PythonShapeTuples
+import VeriTile.Triton.DSL.CallSignature
 import VeriTile.Triton.DSL.PythonFullConstructors
 
 /-! Compose checked integer/arange invocation with Python shape constructors
@@ -43,7 +44,7 @@ private partial def targetNames (raw : Syntax) : Option (List Name) := do
     else none
   return (← raw.getArgs.toList.mapM targetNames).flatten
 
-private partial def lower (names : List Name) (values : List (Name × Ident)) (raw : Syntax) : MacroM Syntax := do
+private partial def lower (names : List Name) (values : List (Name × Ident)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind==choiceKind then return ← lower names values raw[0]!
   if raw.isOfKind ``StaticRanges.staticRange then
     let counter : Ident:=⟨raw[1]⟩
@@ -75,12 +76,9 @@ private partial def lower (names : List Name) (values : List (Name × Ident)) (r
 
 private def prepare (stx : Syntax) (names : List Name) (values : List (Name × Ident)) : TermElabM Syntax := do
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source=>pure source | .error message=>throwErrorAt raw "{message}"
-  let source:=PythonCallSyntax.normalize (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source))
-  let parsed ← match Parser.runParserCategory (Parser.parserExtension.activateScoped (← getEnv)
-      `VeriTile.Triton.DSL.StaticRanges) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok source=>pure source | .error message=>throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
+    (environment? := Parser.parserExtension.activateScoped (← getEnv) `VeriTile.Triton.DSL.StaticRanges)
   let `(lowered_triton { $stmts:tritonStmt* }) := (← liftMacroM (lower names values parsed))
     | throwError "expected a complete function body"
   let source:="{\n"++String.intercalate "\n" (stmts.toList.map (PythonFullConstructors.render ·.raw))++"\n}"

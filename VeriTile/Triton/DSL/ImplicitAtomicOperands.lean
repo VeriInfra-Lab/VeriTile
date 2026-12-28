@@ -1,9 +1,11 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 
 /-! Implicit floating atomic operand conversion from caller pointer metadata.
 The pasted statement is unchanged. Pointer aliases retain their original
 parameter's element dtype; unsupported destinations and control-flow merges
-are rejected before the ordinary complete source frontend runs. -/
+are rejected before the ordinary complete source frontend runs. The reader has
+made every atomic a statement of its own. -/
 namespace VeriTile.Triton.DSL.ImplicitAtomicOperands
 open Lean Elab Term Meta
 private abbrev Aliases := List (Name × Name)
@@ -43,7 +45,7 @@ private partial def containsAtomic (raw : Syntax) : Bool :=
   (raw.isAtom && raw.getAtomVal.startsWith "tl.atomic_add(") ||
     (raw.isIdent && raw.getId.eraseMacroScopes==`tl.atomic_add) || raw.getArgs.any containsAtomic
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : MacroM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : MacroM Unit := withRef raw do
   let args:=raw.getArgs
   if args.size≥2 && args[0]!.isIdent && args[1]!.isAtom &&
       ["=",":=","+=","-=","*=","/=",">>="].contains args[1]!.getAtomVal.trimAscii.toString &&
@@ -74,8 +76,6 @@ private partial def lower (formals : List Name) (aliases : Aliases)
               node[0].getAtomVal.trimAscii.toString == "tl.atomic_add(" then
             let ptr : TSyntax `tritonExpr := ⟨node[1]⟩
             let operand : TSyntax `tritonExpr := ⟨node[3]⟩
-            if containsAtomic ptr.raw || containsAtomic operand.raw then
-              Macro.throwErrorAt node "nested atomic expressions are unsupported"
             let some pointer:=base aliases ptr
               | Macro.throwErrorAt ptr "cannot determine floating atomic destination dtype"
             let dtype : TSyntax `term:=⟨mkIdent (pointer.str "dtype" |>.str "element_ty")⟩
@@ -89,26 +89,20 @@ private partial def lower (formals : List Name) (aliases : Aliases)
       next:=aliases.filter (·.1!=name)
       if let some pointer:=base aliases value then next:=(name,pointer)::next
     | `(tritonStmt| tl.atomic_add($ptr:tritonExpr, $value:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
-      if containsAtomic ptr.raw || containsAtomic value.raw || kwargs.any (fun arg=>containsAtomic arg.raw) then
-        Macro.throwErrorAt statement "nested atomic expressions are unsupported"
       let some pointer:=base aliases ptr
         | Macro.throwErrorAt ptr "cannot determine floating atomic destination dtype"
       let dtype : TSyntax `term:=⟨mkIdent (pointer.str "dtype" |>.str "element_ty")⟩
       statement ← `(tritonStmt| tl.atomic_add($ptr:tritonExpr, ($value:tritonExpr).to($dtype:term) $[, $kwargs:tritonMemKwarg]*))
     | `(tritonStmt| if $condition:tritonExpr { $yes:tritonStmt* } else { $no:tritonStmt* }) =>
-      if containsAtomic condition.raw then Macro.throwErrorAt condition "atomic conditions are unsupported"
       for st in yes++no do rejectWrites (formals++aliases.map Prod.fst) st.raw
       let yes:=(← lower formals aliases yes.toList).toArray
       let no:=(← lower formals aliases no.toList).toArray
       statement ← `(tritonStmt| if $condition:tritonExpr { $yes* } else { $no* })
     | `(tritonStmt| if $condition:tritonExpr { $yes:tritonStmt* }) =>
-      if containsAtomic condition.raw then Macro.throwErrorAt condition "atomic conditions are unsupported"
       for st in yes do rejectWrites (formals++aliases.map Prod.fst) st.raw
       let yes:=(← lower formals aliases yes.toList).toArray
       statement ← `(tritonStmt| if $condition:tritonExpr { $yes* })
     | `(tritonStmt| for $id:ident in range($a:tritonExpr, $b:tritonExpr, $c:tritonExpr) { $inner:tritonStmt* }) =>
-      if containsAtomic a.raw || containsAtomic b.raw || containsAtomic c.raw then
-        Macro.throwErrorAt statement "atomic loop bounds are unsupported"
       rejectWrites (formals++aliases.map Prod.fst) statement.raw
       let inner:=(← lower formals aliases inner.toList).toArray
       statement ← `(tritonStmt| for $id:ident in range($a:tritonExpr, $b:tritonExpr, $c:tritonExpr) { $inner* })
@@ -121,10 +115,8 @@ private partial def lower (formals : List Name) (aliases : Aliases)
 def elaborateInvocation : TermElab := fun stx expected => do
   let stx ← PythonFullConstructors.prepareSource stx
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source=>pure source | .error message=>throwErrorAt raw "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed=>pure parsed | .error message=>throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete caller body"
   unless statements.any (fun statement=>containsAtomic statement.raw) do
     return ← CallSignature.elaborateInvocation stx expected

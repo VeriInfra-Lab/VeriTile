@@ -11,7 +11,7 @@ namespace VeriTile.Tests.ConstantRange
 open VeriTile.Triton
 
 local macro "fits " "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
-  simp [IntType.i32, IntType.hi, IntType.lo, evalOp, $ls,*])
+  simp [IntType.i32, IntType.i64, IntType.hi, IntType.lo, evalOp, $ls,*])
 
 def stored (K : Nat) (O : RegionName) : ComputeKernel := triton (O : *i64) {
   tl.store(O + tl.arange(0, 8), K)
@@ -59,6 +59,20 @@ example (O : RegionName) : (fillInt 9223372036854775807 O).ConstantsFit := by fi
 example (O : RegionName) : (fillInt (-9223372036854775808) O).ConstantsFit := by fits [fillInt]
 example (O : RegionName) : ¬ (fillInt 9223372036854775808 O).ConstantsFit := by fits [fillInt]
 example (O : RegionName) : ¬ (fillInt (-9223372036854775809) O).ConstantsFit := by fits [fillInt]
+
+/-- A narrower tensor has the low bits of the fill value: 200 is -56 as an int8
+and 300 is 44 as a uint8. -/
+def fillNarrow (K : Nat) (O : RegionName) : ComputeKernel := triton (O : *i8) {
+  y = tl.full([8], K, tl.int8)
+}
+def fillNarrowUnsigned (K : Nat) (O : RegionName) : ComputeKernel := triton (O : *u8) {
+  y = tl.full([8], K, tl.uint8)
+}
+example (K : Nat) (O : RegionName) : (fillNarrow K O).surfaceBody =
+    [.assign .int [8] "y" (.alg (.full [8]
+      (Op.intToSigned 8 (.intFit ⟨IntType.i64, .undefined⟩ (.constInt K)))))] := rfl
+example (K : Nat) (O : RegionName) : (fillNarrowUnsigned K O).surfaceBody =
+    [.assign .nat [8] "y" (.alg (.full [8] (Op.natToUnsigned 8 (.constNat K))))] := rfl
 
 def fillUnsigned (K : Nat) (O : RegionName) : ComputeKernel := triton (O : *i64) {
   y = tl.full([8], K, tl.uint64)

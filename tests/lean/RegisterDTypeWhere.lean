@@ -180,7 +180,7 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = x.to(foo.dtype)
 }
 
-/-- error: .to(tl.float31): `tl.float31` is not a type of Triton 3.7.1 -/
+/-- error: tl.float31: Triton 3.7.1 has no such name -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)

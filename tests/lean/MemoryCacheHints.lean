@@ -41,7 +41,7 @@ def unknownLoadPolicy (A : RegionName) : ComputeKernel := triton (A : *fp32) {
   x = tl.load(A, eviction_policy="zz")
 }
 
-/-- error: tl.store: `volatile` is only valid on tl.load -/
+/-- error: tl.store: got an unexpected keyword argument 'volatile' -/
 #guard_msgs in
 def volatileStore (A : RegionName) : ComputeKernel := triton (A : *fp32) {
   x = tl.load(A)

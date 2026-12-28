@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonBitcastBooleans
 
 /-! The three positional load arguments have exactly the same meaning as
@@ -8,7 +9,7 @@ namespace VeriTile.Triton.DSL.PositionalLoadOther
 open Lean Elab Term Meta
 syntax (name := positionalLoad) "tl.load(" tritonExpr ", " tritonExpr ", " tritonExpr
   ("," tritonMemKwarg)* ")" : tritonExpr
-private partial def lower (raw : Syntax) : MacroM Syntax := do
+private partial def lower (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind==choiceKind then return ← lower raw[0]!
   if let `(tritonExpr| tl.load($ptr:tritonExpr, $mask:tritonExpr, $other:tritonExpr $[, $kwargs:tritonMemKwarg]*)) := raw then
     for kw in kwargs do
@@ -28,7 +29,7 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
   throwError "constexpr names must be a static list"
 private partial def identifiers (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap identifiers
-private partial def rejectWrites (names : List Name) (raw : Syntax) : MacroM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : MacroM Unit := withRef raw do
   let args := raw.getArgs.toList
   for op in ["=",":=","+=","-=","*=","/=","%=","//=",">>="] do
     if let some i := args.findIdx? (fun t=>t.isAtom && t.getAtomVal.trimAscii.toString==op) then
@@ -39,7 +40,7 @@ private partial def rejectWrites (names : List Name) (raw : Syntax) : MacroM Uni
         (identifiers counter).any names.contains then
       Macro.throwError "loop cannot shadow a closed Boolean constexpr"
   for child in raw.getArgs do rejectWrites names child
-private partial def substitute (values : List (Name × Bool)) (raw : Syntax) : MacroM Syntax := do
+private partial def substitute (values : List (Name × Bool)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind==choiceKind then return ← substitute values raw[0]!
   if let `(tritonExpr| $id:ident) := raw then
     if let some (_,value) := values.find? (fun p=>p.1==id.getId.eraseMacroScopes) then
@@ -48,7 +49,7 @@ private partial def substitute (values : List (Name × Bool)) (raw : Syntax) : M
     if let some (_,value) := values.find? (fun p=>p.1==raw.getId.eraseMacroScopes) then
       return (← if value then `(tritonExpr| true) else `(tritonExpr| false)).raw
   return raw.setArgs (← raw.getArgs.mapM (substitute values))
-private partial def selectClosed (raw : Syntax) : MacroM Syntax := do
+private partial def selectClosed (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonStmt| if true { $body:tritonStmt* }) := raw then
     return ← selectClosed (Syntax.node .none `closedBooleanBlock (body.map (·.raw)))
   if let `(tritonStmt| if false { $body:tritonStmt* }) := raw then
@@ -84,8 +85,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
       if closed.isConstOf ``Bool.false then values:=values++[(name.toName,Bool.false)]
   let stx ← PythonFullConstructors.prepareSource stx
   let raw := stx.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
-    | .ok body => pure body | .error message => throwError "{message}"
+  let parsed ← BodyReader.readWritten raw (BodyReader.statements raw)
   liftMacroM (rejectWrites (values.map Prod.fst) parsed)
   let parsed ← liftMacroM (lower parsed >>= substitute values >>= selectClosed)
   let `(lowered_triton { $body:tritonStmt* }) := parsed

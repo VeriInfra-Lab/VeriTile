@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.FP32CallValues
 import VeriTile.Triton.DSL.SignedIntegerAddressAliases
 
@@ -8,7 +9,7 @@ form. -/
 namespace VeriTile.Triton.DSL.ScalarInt64StrideWhile
 open Lean Elab Term Meta
 
-private partial def lower (raw : Syntax) : MacroM Syntax := do
+private partial def lower (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind==choiceKind then return ← lower raw[0]!
   if let `(tritonStmt| $name:ident = $value:num) := raw then
     unless value.getNat < 2^31 do Macro.throwErrorAt value "integer literal assignment requires a representable int32 value"
@@ -17,17 +18,14 @@ private partial def lower (raw : Syntax) : MacroM Syntax := do
 
 private def prepareSource (stx : Syntax) : TermElabM Syntax := do
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
-  let source:=PythonCallSyntax.normalize (PythonInlineSuites.escapeNames source)
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let body ← liftMacroM (lower parsed)
   let `(lowered_triton { $stmts:tritonStmt* }) := body | throwError "expected a complete source body"
   let source:="{\n"++String.intercalate "\n" (stmts.toList.map (PythonFullConstructors.render ·.raw))++"\n}"
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) (Syntax.atom raw.getHeadInfo source))
 
-private partial def dedupCasts (raw : Syntax) : MacroM Syntax := do
+private partial def dedupCasts (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind==choiceKind then return ← dedupCasts raw[0]!
   if let `(tritonExpr| tl.cast(tl.cast($value:tritonExpr, tl.int64), tl.int64)) := raw then
     return (← `(tritonExpr| tl.cast($value:tritonExpr, tl.int64))).raw
@@ -35,10 +33,8 @@ private partial def dedupCasts (raw : Syntax) : MacroM Syntax := do
 private def prepareAliases (stx : Syntax) : TermElabM Syntax := do
   let stx ← SignedIntegerAddressAliases.prepareSource stx
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok text => pure text | .error message => throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body | .error message => throwError "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $body:tritonStmt* }) := (← liftMacroM (dedupCasts parsed)) | throwError "complete body required"
   let source := "{\n"++String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}"
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) (Syntax.atom raw.getHeadInfo source))

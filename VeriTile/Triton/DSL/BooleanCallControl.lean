@@ -1,4 +1,5 @@
-import VeriTile.Triton.DSL.PythonInlineSuites
+import VeriTile.Triton.DSL.BodyReader
+import VeriTile.Triton.DSL.CallSignature
 
 /-! Boolean constexpr control and immutable None mask aliases from copied
 Python. Specialization selects only declared Boolean constexpr branches; all
@@ -24,7 +25,7 @@ private def stringValue (value : Expr) : TermElabM String := do
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
@@ -139,14 +140,8 @@ private partial def lower (values : List (Name × TSyntax `tritonExpr))
     if ← isDefEq (← inferType value) (mkConst ``Bool) then
       booleans:=booleans++[(name.toName,← exprToSyntax value)]
   if booleans.isEmpty then throwUnsupportedSyntax
-  let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwError "{message}"
-  let source := PythonCallSyntax.normalize
-    (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed => pure parsed
-    | .error message => throwError "{message}"
+  let source ← BodyReader.normalized stx.getArgs.back!
+  let parsed ← BodyReader.readWritten stx.getArgs.back! source
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
   rejectWrites (booleans.map Prod.fst) parsed
   let names ← mkListLit (mkConst ``String) (booleans.map fun p => mkStrLit p.1.toString)
@@ -160,7 +155,7 @@ private partial def lower (values : List (Name × TSyntax `tritonExpr))
       `(if $value then $yes else $no)
     | [] =>
       let body ← liftMacroM <| lower values [] Bool.false stmts.toList
-      let raw := Syntax.atom .none ("{\n"++String.intercalate "\n" (body.map (render ·.raw))++"\n}")
+      let raw := Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (body.map (render ·.raw))++"\n}")
       let next := stx.setArg 1 selected.raw
       return ⟨next.setArgs (next.getArgs.set! (next.getArgs.size-1) raw)⟩
   elabTerm (← emit booleans []) expected

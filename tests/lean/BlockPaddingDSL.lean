@@ -116,7 +116,7 @@ example : ComputeKernel := triton (xReg : *fp32) {
   x = tl.load(p, boundary_check=(0,), padding_option="one")
 }
 
-/-- error: tl.load: duplicate `padding_option=` kwarg -/
+/-- error: tl.load: multiple values for argument 'padding_option' -/
 #guard_msgs in
 example : ComputeKernel := triton (xReg : *fp32) {
   p = tl.make_block_ptr(xReg, shape=[1], strides=[1],
@@ -130,7 +130,7 @@ example : ComputeKernel := triton (xReg : *fp32) {
   x = tl.load(xReg, padding_option="zero")
 }
 
-/-- error: tl.store: `padding_option` is only valid on tl.load -/
+/-- error: tl.store: got an unexpected keyword argument 'padding_option' -/
 #guard_msgs in
 example : ComputeKernel := triton (xReg : *fp32) {
   tl.store(xReg, 0.0, padding_option="")

@@ -73,6 +73,8 @@ def bound (raw : TSyntax `tritonExpr) : MacroM Bound := do
   | `(tritonExpr| $n:num) => return .literal n.getNat
   | `(tritonExpr| -$n:num) => return .literal (-(n.getNat : Int))
   | `(tritonExpr| $($t:term)) => return .constant t
+  | `(tritonExpr| tl.__rank($_:ident)) =>
+      Macro.throwErrorAt raw "tl.static_range: the DSL does not read the rank of a tensor as a count; write the number"
   | _ => return .constant (← withRef raw <| natDimTerm "tl.static_range" raw)
 
 /-- The number of values in Python's `range(start, stop, step)`. -/
@@ -142,7 +144,7 @@ def unroll (loop : Syntax) (i : Ident) (start stop : TSyntax `tritonExpr)
 
 /-- Rewrite one node. A statement may become several, so a statement list is
 rebuilt from what each of its statements returns. -/
-partial def rewrite (raw : Syntax) : MacroM (Array Syntax) := do
+partial def rewrite (raw : Syntax) : MacroM (Array Syntax) := withRef raw do
   let .node info kind args := raw | return #[raw]
   if kind == nullKind then
     let mut out := #[]

@@ -34,7 +34,7 @@ def block (X : RegionName) : ComputeKernel := triton (X : *i32) {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), n)
 }
 
-/-- error: tl.extra.cuda.libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
+/-- error: tl.extra.cuda.libdevice.pow: the DSL does not model an integer exponent that is known only when the kernel runs; write `.to(tl.float32)` on it -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *i64) {
   n = tl.load(X + 0)
@@ -42,7 +42,7 @@ example (X : RegionName) : ComputeKernel := triton (X : *i64) {
 }
 
 /- An int32 source cast to int64 cannot keep its original native dispatch. -/
-/-- error: tl.extra.cuda.libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
+/-- error: tl.extra.cuda.libdevice.pow: the DSL does not model an integer exponent that is known only when the kernel runs; write `.to(tl.float32)` on it -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *i32) {
   n = tl.load(X + 0)
@@ -50,7 +50,7 @@ example (X : RegionName) : ComputeKernel := triton (X : *i32) {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), wide)
 }
 
-/-- error: tl.extra.cuda.libdevice.pow: dynamic integer exponent needs retained int32 width; this source dispatch is not modeled yet -/
+/-- error: tl.extra.cuda.libdevice.pow: the DSL does not model an integer exponent that is known only when the kernel runs; write `.to(tl.float32)` on it -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *u32) {
   n = tl.load(X + 0)

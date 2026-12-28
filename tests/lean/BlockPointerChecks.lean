@@ -26,7 +26,7 @@ example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   p = tl.make_block_ptr(base=A, shape=(16, 16), strides=(16, 1), offsets=(0, 0), block_shape=(3, 4), order=(1, 0))
 }
 
-/-- error: tl.make_block_ptr: `order` is a required argument; Triton rejects a call without it -/
+/-- error: tl.make_block_ptr: missing a required argument: 'order' -/
 #guard_msgs in
 example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))

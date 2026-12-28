@@ -1,4 +1,5 @@
-import VeriTile.Triton.DSL.PythonInlineSuites
+import VeriTile.Triton.DSL.BodyReader
+import VeriTile.Triton.DSL.CallSignature
 
 /-! Lower immutable signed scalar strides constructed from natural constexpr
 values. The full assignment and all register reads remain; only a range's
@@ -23,7 +24,7 @@ private partial def identifiers (raw : Syntax) : List Name :=
 
 /-- Propagation is valid only while both the source register and its
 constexpr constructor remain immutable, including under nested scopes. -/
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some index := args.findIdx? (fun a => a.isAtom && a.getAtomVal.trimAscii.toString==operator) then
@@ -57,10 +58,10 @@ private def render (raw : Syntax) : String := Id.run do
 
 
 private def definition? (st : Syntax) : Option (Ident × Ident) := do
-  let `(tritonStmt| $id:ident = tl.full((), $value:ident, tl.int64)) := st | none
+  let `(tritonStmt| $id:ident = tl.full([], $value:ident, $_:ident=tl.int64)) := st | none
   return (id,value)
 
-private partial def replaceRanges (values : List (Name × Ident)) (declared : List Name) (raw : Syntax) : MacroM Syntax := do
+private partial def replaceRanges (values : List (Name × Ident)) (declared : List Name) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr, $stride:ident) { $body:tritonStmt* }) := raw then
     if let some (_,value) := values.find? (fun p => p.1 == stride.getId.eraseMacroScopes) then
       let body : Array (TSyntax `tritonStmt) ← body.mapM fun s => return ⟨← replaceRanges values declared s⟩
@@ -79,14 +80,8 @@ private partial def replaceRanges (values : List (Name × Ident)) (declared : Li
     let .lit (.strVal name) := entry | throwError "constexpr parameter name must be literal"
     constants := constants ++ [Name.mkSimple name]
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwErrorAt raw "{message}"
-  let source := PythonCallSyntax.normalize
-    (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body
-    | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected a complete source body"
   let mut bindings : List (Name × Expr) := []
   for stmt in stmts do
@@ -127,13 +122,13 @@ private partial def replaceRanges (values : List (Name × Ident)) (declared : Li
             -- Keep the declared signed scalar dtype even when its constexpr
             -- constructor value has a natural caller representation.
             next ← liftMacroM <| return (← `(tritonStmt|
-              $name:ident = tl.full((), tl.cast($source:ident, tl.int64), tl.int64))).raw
+              $name:ident = tl.full([], tl.cast($source:ident, tl.int64), tl.int64))).raw
             active := active ++ [value]
         lowered := lowered.push next
       let text := "{\n" ++ String.intercalate "\n" (lowered.toList.map render) ++ "\n}"
-      let body := Syntax.atom .none text
+      let body := Syntax.atom stx.getArgs.back!.getHeadInfo text
       let base := mkNode ``CallSignature.withCall #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[7],stx[8],body]
-      PythonInlineSuites.elaborateInvocation base expected
+      CallSignature.elaborateInvocation base expected
   bind bindings []
 
 end VeriTile.Triton.DSL.StaticSignedStrides

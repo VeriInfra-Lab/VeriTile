@@ -1,4 +1,5 @@
-import VeriTile.Triton.DSL.PythonInlineSuites
+import VeriTile.Triton.DSL.BodyReader
+import VeriTile.Triton.DSL.CallSignature
 
 /-! Integer-valued `tl.where` with two weak integer literals. Triton gives
 these branches integer type independently of the condition's provenance. The
@@ -9,7 +10,7 @@ so the selected value is already in range (see IntegerWhereLiterals units). -/
 namespace VeriTile.Triton.DSL.IntegerWhereLiterals
 open Lean Elab Term
 
-private partial def lower (raw : Syntax) : MacroM Syntax := do
+private partial def lower (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw := raw.setArgs (← raw.getArgs.mapM lower)
   match (⟨raw⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| tl.where($condition:tritonExpr, $a:num, $b:num)) =>
@@ -34,13 +35,8 @@ private def render (raw : Syntax) : String := Id.run do
 @[term_elab VeriTile.Triton.DSL.CallSignature.withCall]
 def elaborateInvocation : TermElab := fun stx expected => do
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwErrorAt raw "{message}"
-  let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body
-    | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let parsed ← liftMacroM (lower parsed)
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
   let source := String.intercalate "\n" (stmts.toList.map (fun s=>render s.raw))

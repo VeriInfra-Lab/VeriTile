@@ -1,6 +1,5 @@
 import VeriTile.Triton.DSL.Expansion.Constants
-import VeriTile.Triton.DSL.PythonSyntaxText
-import VeriTile.Triton.DSL.RawSourceText
+import VeriTile.Triton.DSL.ErrorText
 
 /-! The names of a kernel body. A value of the surrounding Lean context is a
 constexpr argument of the kernel, and Python lets the body assign its name: the
@@ -10,31 +9,6 @@ bodies share this pass. -/
 namespace VeriTile.Triton.DSL.SourceBinding
 open Constants (assignedNames suiteNames)
 open Lean Elab Term
-
-/-- Two statements of one suite stand on lines of their own or are separated
-by `;`; the reader has put each on a line of the generated text. -/
-partial def requireSeparated (lineOf : String.Pos.Raw → Nat) (raw : Syntax) :
-    Except (Syntax × String) Unit := do
-  let args := raw.getArgs
-  for i in [0:args.size] do
-    if args[i]!.isAtom && args[i]!.getAtomVal.trimAscii.toString == "{" then
-      if let some suite := args[i+1]? then
-        let statements := suite.getArgs
-        for k in [1:statements.size] do
-          let line (st : Syntax) := (st.getPos?.map lineOf).getD 0
-          if line statements[k-1]! == line statements[k]! then
-            throw (statements[k]!, "a new line or `;` is missing before this statement")
-  for arg in args do requireSeparated lineOf arg
-
-/-- Whether the text of a pasted body has two statements on one line without a
-`;`. A text that the grammar of the internal form does not read is left to the
-pass that reads it. -/
-def separationError? (environment : Environment) (text : String) : Option String := do
-  let .ok source := RawSourceText.normalize text | none
-  let .ok parsed := Parser.runParserCategory environment `term ("lowered_triton {\n" ++ source ++ "\n}") | none
-  let lines := ("lowered_triton {\n" ++ source ++ "\n}").toFileMap
-  let .error (_, message) := requireSeparated (fun pos => (lines.toPosition pos).line) parsed | none
-  some message
 
 /-- The name an argument has in the internal form once the body assigns it: the
 kernel's variable keeps the name, and a shape that reads it finds no
@@ -140,7 +114,7 @@ private partial def placeAt (ref value : Syntax) : Syntax :=
 
 /-- A condition that is one `Bool` constant or its negation selects a path when
 the kernel is compiled, and is recognised by that constant's own name. -/
-private partial def staticFlag? (scope : Scope) (raw : Syntax) : MacroM (Option Syntax) := do
+private partial def staticFlag? (scope : Scope) (raw : Syntax) : MacroM (Option Syntax) := withRef raw do
   match (⟨raw⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| ($e:tritonExpr)) => staticFlag? scope e
   | `(tritonExpr| not $e:tritonExpr) =>
@@ -186,7 +160,7 @@ private def rejectNumberMember (scope : Scope) (raw : Syntax) : MacroM Unit := d
 
 /-- Put each constexpr that `raw` reads into the internal form. The name of a
 keyword argument reads nothing. -/
-private partial def bindConstants (scope : Scope) (raw : Syntax) : MacroM Syntax := do
+private partial def bindConstants (scope : Scope) (raw : Syntax) : MacroM Syntax := withRef raw do
   rejectNumberMember scope raw
   match (⟨raw⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| $id:ident) =>
@@ -211,7 +185,7 @@ private partial def bindConstants (scope : Scope) (raw : Syntax) : MacroM Syntax
 /-- `p = X` for a pointer argument `X` starts a pointer variable at the first
 element, which the internal form writes `p = X + 0`; so does each part of a
 tuple and each branch of a conditional expression or a `tl.where`. -/
-private partial def startPointers (pointers : List Name) (raw : Syntax) : MacroM Syntax := do
+private partial def startPointers (pointers : List Name) (raw : Syntax) : MacroM Syntax := withRef raw do
   match (⟨raw⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| $id:ident) =>
       if pointers.contains id.getId then return (← withRef raw `(tritonExpr| $id:ident + 0)).raw
@@ -306,6 +280,11 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
     let some (equal, operator) := assignment? args
       | return #[← liftMacroM (bindConstants scope st)] ++ (← bindStatements after rest)
     let mut st := st
+    -- `X -= 1` for a pointer argument `X`, which `+=` reads itself.
+    if !["", "+"].contains operator && args[0]!.isIdent && scope.pointers.contains args[0]!.getId then
+      let target : Ident := ⟨args[0]!⟩
+      let value ← liftMacroM <| withRef st (augmentedValue operator target ⟨args[equal+1]!⟩)
+      st := (← withRef st `(tritonStmt| $target:ident = $value:tritonExpr)).raw
     -- `n += 1` for a constexpr `n` reads the constexpr and binds a variable.
     if operator != "" && args[0]!.isIdent && (scope.arguments.lookup args[0]!.getId).isSome then
       let target : Ident := ⟨args[0]!⟩
@@ -367,7 +346,7 @@ private partial def ifStatement (scope : Scope) (condition : Syntax) (yes no : A
   else `(tritonStmt| if $condition:tritonExpr { $yes* } else { $no* })
 
 /-- A statement with suites: its header reads the names of `outside`. -/
-private partial def bindCompound (outside inside : Scope) (raw : Syntax) : TermElabM Syntax := do
+private partial def bindCompound (outside inside : Scope) (raw : Syntax) : TermElabM Syntax := withRef raw do
   let args := raw.getArgs
   let mut out := #[]
   for i in [0:args.size] do
@@ -383,8 +362,163 @@ private partial def bindCompound (outside inside : Scope) (raw : Syntax) : TermE
   return raw.setArgs out
 end
 
+/-- A place that reads a name without a value. -/
+structure UndefinedRead where
+  place : Syntax
+  /-- Whether some path to the place assigns the name. -/
+  onSomePath : Bool
+  /-- The name is assigned inside a compile-time `if` or an unrolled loop, which
+  can leave it without a value. -/
+  staticOnly : Bool := Bool.false
+
+/-- The names that an expression reads: a keyword, a function that is called and
+the names of types and operations are not among them. -/
+private partial def readsOf (raw : Syntax) : List Syntax :=
+  if raw.isIdent then [raw] else
+    let kind := raw.getKind.toString
+    if ["ScanOp", "DType", "Lean."].any (fun part => (kind.splitOn part).length > 1) then [] else
+      let args := raw.getArgs
+      if raw.getKind == choiceKind then readsOf args[0]! else
+        (List.range args.size).flatMap fun i =>
+          let called := args[i]!.isIdent && args[i]!.getId.isAtomic &&
+            (args[i+1]?.any fun next => atomText next == "(")
+          if called || Constants.isLabel args i then [] else readsOf args[i]!
+
+/-- The reads of names that have no value there, in the order of the text.
+`known name` holds for the names that the kernel gets from outside. -/
+partial def undefinedReads (known : Name → Bool) (statements : List Syntax) : List UndefinedRead :=
+  (go [] [] [] statements).1
+where
+  go (always static some' : List Name) (statements : List Syntax) :
+      List UndefinedRead × List Name := Id.run do
+    let mut always := always
+    let mut static := static
+    let mut some' := some'
+    let mut out := []
+    for st in statements do
+      let have' := always
+      let fixed := static
+      let maybe := some'
+      let missing (raw : Syntax) : List UndefinedRead := (readsOf raw).filterMap fun id =>
+        let name := id.getId.getRoot
+        if have'.contains name || ["tl", "triton", "libdevice"].contains name.toString || known name then none
+        else some {place := id, onSomePath := maybe.contains name, staticOnly := fixed.contains name}
+      let args := st.getArgs
+      let assigned := assignedNames st
+      match suites st with
+      | [] =>
+          match assignment? args with
+          | some (equal, operator) =>
+              let targets := args.extract 0 equal
+              if operator != "" then out := out ++ targets.toList.flatMap missing
+              out := out ++ (args.extract (equal + 1) args.size).toList.flatMap missing
+          | none => out := out ++ missing st
+          always := assigned ++ always
+      | inner =>
+          let index := (loopIndex? st).toList
+          let head := if index.isEmpty then header st else (header st).drop 2
+          out := out ++ head.flatMap missing
+          let results := inner.map fun suite => go (index ++ have') fixed maybe suite
+          out := out ++ results.flatMap (·.1)
+          let isIf := atomText (st.getArg 0) == "if"
+          let decided := if isIf then
+              (branches st).1.all (isStatic {constants := [], runtime := have' ++ fixed ++ maybe} ·.1)
+            else isStaticRange st
+          if isIf && hasElse st then
+            always := (assigned.filter fun name => results.all fun result => result.2.contains name) ++ always
+          if decided then static := assigned ++ static else some' := assigned ++ some'
+    return (out, always)
+
+/-- Whether `name` has a meaning in the surrounding Lean context. -/
+def isLeanName (context : LocalContext) (globals : List Name) (name : Name) : Bool :=
+  (context.findFromUserName? name).isSome || globals.contains name
+
+/-- The undefined reads of a body whose own arguments are `own`. -/
+def undefined (own : List Name) (statements : List Syntax) : TermElabM (List UndefinedRead) := do
+  let context ← getLCtx
+  let mut globals := []
+  for name in ((statements.flatMap identifiers).map Name.getRoot).eraseDups do
+    unless (← resolveGlobalName name).isEmpty do globals := name :: globals
+  let found := globals
+  return undefinedReads (fun name => own.contains name || isLeanName context found name) statements
+
 def isPointer (type : Expr) : Bool :=
   type.isConstOf ``RegionName || type.getAppFn.isConstOf ``Region
+
+/-- The name that an expression is, with or without parentheses. -/
+private partial def bareName? (raw : Syntax) : Option Name :=
+  if raw.isIdent then some raw.getId.eraseMacroScopes
+  else if raw.getNumArgs == 1 then bareName? raw[0]
+  else if raw.getNumArgs == 3 && atomText raw[0] == "(" && atomText raw[2] == ")" then bareName? raw[1]
+  else none
+
+/-- The operands of `raw` that a pointer cannot be: of a sign, of `*`, `/`, `//`
+and `%`, and of a function of one value. -/
+private def valueOperands (raw : Syntax) : List Syntax :=
+  let args := raw.getArgs.toList
+  match args with
+  | [sign, operand] => if ["not", "-", "~"].contains (atomText sign) then [operand] else []
+  | [left, middle, right] =>
+      if ["*", "/", "//", "%"].contains (atomText middle) then [left, right]
+      else if (atomText left).startsWith "tl." && atomText right == ")" then [middle]
+      else []
+  | _ => []
+
+/-- The arguments of a load or a store beside its address. -/
+private def memoryValues (raw : Syntax) : List Syntax := Id.run do
+  unless ["tl.load(", "tl.store("].contains (atomText raw[0]) do return []
+  let mut out := []
+  let mut pending := raw.getArgs.toList.drop 2
+  while !pending.isEmpty do
+    let part :: rest := pending | break
+    if part.isAtom then pending := rest
+    else if part.getKind == nullKind || part.getKind == groupKind then pending := part.getArgs.toList ++ rest
+    else
+      out := (if atomText part[1] == "=" then part[2] else part) :: out
+      pending := rest
+  return out
+
+/-- Whether an expression is a pointer argument, or one with an offset. -/
+private partial def address (pointer? : Syntax → TermElabM (Option Name)) (raw : Syntax) : TermElabM Bool := do
+  if (← pointer? raw).isSome then return Bool.true
+  if atomText raw[0] == "(" && raw.getNumArgs == 3 then return ← address pointer? raw[1]
+  if ["+", "-"].contains (atomText raw[1]) && raw.getNumArgs == 3 then return ← address pointer? raw[0]
+  return Bool.false
+
+/-- The expression that a cast changes. -/
+private def castOperand? (raw : Syntax) : Option Syntax :=
+  if atomText raw[0] == "tl.cast(" then some raw[1]
+  else if raw[0].isIdent && atomText raw[1] == "(" then
+    match raw[0].getId.eraseMacroScopes with
+    | .str receiver "to" => some (mkIdentFrom raw[0] receiver)
+    | _ => none
+  else if atomText raw[1] == "." && atomText raw[2] == "to" then some raw[0]
+  else none
+
+/-- Report a pointer argument that stands where Triton takes a value, or in a
+cast. The lowering reads a bare name as a number, so it does not see this. A
+name that the body assigns need not be the pointer there. -/
+partial def checkPointers (statements : Array Syntax) : TermElabM Unit := do
+  let context ← getLCtx
+  let assigned := statements.toList.flatMap assignedNames
+  let pointer? (raw : Syntax) : TermElabM (Option Name) := do
+    let some name := bareName? raw | return none
+    if assigned.contains name then return none
+    let some decl := context.findFromUserName? name | return none
+    return if isPointer (← Meta.whnfR (← instantiateMVars decl.type)) then some name else none
+  let rec check (raw : Syntax) : TermElabM Unit := do
+    if atomText raw[0] == "tl.where(" && (← address pointer? raw[3]) && (← address pointer? raw[5]) then
+      throwErrorAt raw "tl.where: the DSL does not choose between pointers; choose the offset, `p + tl.where(c, a, b)`"
+    if atomText raw[0] == "tl.to_tensor(" then
+      if let some name ← pointer? raw[1] then
+        throwErrorAt raw "tl.to_tensor: the DSL does not read this call with a pointer; write `{name}`"
+    for operand in valueOperands raw ++ memoryValues raw do
+      if let some name ← pointer? operand then throwErrorAt operand (ErrorText.pointerValue s!"{name}")
+    if let some operand := castOperand? raw then
+      if let some name ← pointer? operand then
+        throwErrorAt raw "the DSL does not support a cast of the pointer `{name}`"
+    raw.getArgs.forM check
+  statements.forM check
 
 /-- The splice with which a value of the surrounding Lean context enters the
 internal form, by its type. -/

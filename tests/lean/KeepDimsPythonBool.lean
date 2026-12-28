@@ -32,7 +32,7 @@ def otherTrue : ComputeKernel := triton {
   y = tl.cumsum(x, axis=0, reverse=True)
 }
 
-/-- error: tl.cumsum: `keep_dims` is not meaningful for prefix scans -/
+/-- error: tl.cumsum: got an unexpected keyword argument 'keep_dims' -/
 #guard_msgs in
 def scanKeepDims : ComputeKernel := triton {
   x = tl.zeros([4], dtype=tl.float32)

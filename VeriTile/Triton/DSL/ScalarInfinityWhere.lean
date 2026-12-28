@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.OutputDTypeMetadata
 
 /-! Optional support for Python scalar infinity in a narrow floating where.
@@ -99,7 +100,7 @@ private def dtypeSyntax (dtype : FloatDType) : MacroM (TSyntax `tritonDType) :=
   | .real => `(tritonDType| tl.float64)
   | _ => Macro.throwError "unsupported scalar infinity tensor dtype"
 
-private partial def expression (types : Types) (raw : Syntax) : MacroM Syntax := do
+private partial def expression (types : Types) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind == choiceKind then return ← expression types raw[0]!
   let raw := raw.setArgs (← raw.getArgs.mapM (expression types))
   if let `(tritonExpr| tl.where($condition:tritonExpr, $yes:tritonExpr, $no:tritonExpr)) := raw then
@@ -194,14 +195,11 @@ private def render (raw : Syntax) : String := Id.run do
       if value.isConstOf ``FloatDType.fp16 then types := {types with constants := [(name.toName,.fp16)]}
       else if value.isConstOf ``FloatDType.bf16 then types := {types with constants := [(name.toName,.bf16)]}
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source | .error message => throwErrorAt raw "{message}"
-  let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n" ++ source ++ "\n}") with
-    | .ok parsed => pure parsed | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected a complete source body"
   let lowered ← liftMacroM <| statements types stmts
-  let raw := Syntax.atom .none ("{\n" ++ String.intercalate "\n" (lowered.toList.map (fun s => render s.raw)) ++ "\n}")
+  let raw := Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n" ++ String.intercalate "\n" (lowered.toList.map (fun s => render s.raw)) ++ "\n}")
   let args := #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[7],stx[8],raw]
   OutputDTypeMetadata.elaborateInvocation (mkNode ``CallSignature.withCall args) expected
 end VeriTile.Triton.DSL.ScalarInfinityWhere

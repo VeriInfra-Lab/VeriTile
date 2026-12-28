@@ -1,4 +1,4 @@
-import VeriTile.Triton.DSL.PythonInlineSuites
+import VeriTile.Triton.DSL.CallSignature
 namespace VeriTile.Tests.FloatDTypeConstantReference
 open VeriTile.Triton
 
@@ -13,9 +13,9 @@ def signature : CallSignature where
 def reference (X Y : RegionName) (N : Int) (B : Nat) : FloatDType → ComputeKernel
   | .real =>
     with_triton_call signature call_args [N := N] in triton {
-      zero = tl.full([], tl.cast(0, tl.int64), dtype=tl.int64)
-      group = tl.full([], tl.cast(B, tl.int64), dtype=tl.int64)
-      one = tl.full([], tl.cast(1, tl.int64), dtype=tl.int64)
+      zero = tl.full([], 0, dtype=tl.int64)
+      group = tl.full([], B, dtype=tl.int64)
+      one = tl.full([], 1, dtype=tl.int64)
       last = N + group
       for row in range(tl.cast(N, tl.int64), tl.cast(last, tl.int64), tl.cast(1, tl.int64)):
         value = tl.load(X)
@@ -23,9 +23,9 @@ def reference (X Y : RegionName) (N : Int) (B : Nat) : FloatDType → ComputeKer
     }
   | .fp32 =>
     with_triton_call signature call_args [N := N] in triton {
-      zero = tl.full([], tl.cast(0, tl.int64), dtype=tl.int64)
-      group = tl.full([], tl.cast(B, tl.int64), dtype=tl.int64)
-      one = tl.full([], tl.cast(1, tl.int64), dtype=tl.int64)
+      zero = tl.full([], 0, dtype=tl.int64)
+      group = tl.full([], B, dtype=tl.int64)
+      one = tl.full([], 1, dtype=tl.int64)
       last = N + group
       for row in range(tl.cast(N, tl.int64), tl.cast(last, tl.int64), tl.cast(1, tl.int64)):
         value = tl.load(X)
@@ -33,9 +33,9 @@ def reference (X Y : RegionName) (N : Int) (B : Nat) : FloatDType → ComputeKer
     }
   | .fp16 =>
     with_triton_call signature call_args [N := N] in triton {
-      zero = tl.full([], tl.cast(0, tl.int64), dtype=tl.int64)
-      group = tl.full([], tl.cast(B, tl.int64), dtype=tl.int64)
-      one = tl.full([], tl.cast(1, tl.int64), dtype=tl.int64)
+      zero = tl.full([], 0, dtype=tl.int64)
+      group = tl.full([], B, dtype=tl.int64)
+      one = tl.full([], 1, dtype=tl.int64)
       last = N + group
       for row in range(tl.cast(N, tl.int64), tl.cast(last, tl.int64), tl.cast(1, tl.int64)):
         value = tl.load(X)
@@ -43,9 +43,9 @@ def reference (X Y : RegionName) (N : Int) (B : Nat) : FloatDType → ComputeKer
     }
   | .bf16 =>
     with_triton_call signature call_args [N := N] in triton {
-      zero = tl.full([], tl.cast(0, tl.int64), dtype=tl.int64)
-      group = tl.full([], tl.cast(B, tl.int64), dtype=tl.int64)
-      one = tl.full([], tl.cast(1, tl.int64), dtype=tl.int64)
+      zero = tl.full([], 0, dtype=tl.int64)
+      group = tl.full([], B, dtype=tl.int64)
+      one = tl.full([], 1, dtype=tl.int64)
       last = N + group
       for row in range(tl.cast(N, tl.int64), tl.cast(last, tl.int64), tl.cast(1, tl.int64)):
         value = tl.load(X)
@@ -53,9 +53,9 @@ def reference (X Y : RegionName) (N : Int) (B : Nat) : FloatDType → ComputeKer
     }
   | .f8e4 =>
     with_triton_call signature call_args [N := N] in triton {
-      zero = tl.full([], tl.cast(0, tl.int64), dtype=tl.int64)
-      group = tl.full([], tl.cast(B, tl.int64), dtype=tl.int64)
-      one = tl.full([], tl.cast(1, tl.int64), dtype=tl.int64)
+      zero = tl.full([], 0, dtype=tl.int64)
+      group = tl.full([], B, dtype=tl.int64)
+      one = tl.full([], 1, dtype=tl.int64)
       last = N + group
       for row in range(tl.cast(N, tl.int64), tl.cast(last, tl.int64), tl.cast(1, tl.int64)):
         value = tl.load(X)
@@ -63,9 +63,9 @@ def reference (X Y : RegionName) (N : Int) (B : Nat) : FloatDType → ComputeKer
     }
   | .f8e5 =>
     with_triton_call signature call_args [N := N] in triton {
-      zero = tl.full([], tl.cast(0, tl.int64), dtype=tl.int64)
-      group = tl.full([], tl.cast(B, tl.int64), dtype=tl.int64)
-      one = tl.full([], tl.cast(1, tl.int64), dtype=tl.int64)
+      zero = tl.full([], 0, dtype=tl.int64)
+      group = tl.full([], B, dtype=tl.int64)
+      one = tl.full([], 1, dtype=tl.int64)
       last = N + group
       for row in range(tl.cast(N, tl.int64), tl.cast(last, tl.int64), tl.cast(1, tl.int64)):
         value = tl.load(X)

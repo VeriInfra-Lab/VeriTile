@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SourceSyntax
 import VeriTile.Triton.DSL.IntegerJitControl
 import VeriTile.Triton.DSL.SignedCallRanges
@@ -14,7 +15,7 @@ private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes]
   else raw.getArgs.toList.flatMap ids
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x=>x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
@@ -90,9 +91,7 @@ private def renderPython (raw : Syntax) : String := Id.run do
   return out
 
 private def sourceText (raw : Syntax) : TermElabM String :=
-  match RawSourceText.normalize raw.getAtomVal with
-  | .ok source => pure source
-  | .error message => throwErrorAt raw "{message}"
+  BodyReader.normalized raw
 
 private def simpleName (name : Name) : Bool :=
   name.isStr && name.getPrefix.isAnonymous &&
@@ -101,7 +100,7 @@ private def simpleName (name : Name) : Bool :=
 private partial def firstChoice (raw : Syntax) : Syntax :=
   if raw.getKind==choiceKind then firstChoice raw[0]! else raw.setArgs (raw.getArgs.map firstChoice)
 
-private partial def normalizeRanges (raw : Syntax) : MacroM Syntax := do
+private partial def normalizeRanges (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw:=raw.setArgs (← raw.getArgs.mapM normalizeRanges)
   match raw with
   | `(tritonStmt| for $counter:ident in range(0, $hi:tritonExpr, $stride:tritonExpr) { $body:tritonStmt* }) =>
@@ -114,7 +113,7 @@ private partial def normalizeRanges (raw : Syntax) : MacroM Syntax := do
 
 /-- Both positional-full parsers have the same grammar. Normalize their
 nodes before selecting a parser alternative, retaining the declared dtype. -/
-private partial def fullConstructors (raw : Syntax) : MacroM Syntax := do
+private partial def fullConstructors (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw:=raw.setArgs (← raw.getArgs.mapM fullConstructors)
   if [``FloatDTypeConstants.fullPositionalType].contains raw.getKind then
     unless raw.getNumArgs==9 do Macro.throwErrorAt raw "invalid positional full constructor"
@@ -145,12 +144,8 @@ def chooseTypedCasts : Macro := fun source=>do
   if prepared==source then Macro.throwUnsupported
   return prepared
 
-private def parse (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
-  let text := PythonCallSyntax.normalize (PythonInlineSuites.normalize
-    (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let raw ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++text++"\n}") with
-    | .ok body => pure body
-    | .error message => throwError "{message}"
+private def parse (body : Syntax) (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
+  let raw ← BodyReader.readWritten body source
   let `(lowered_triton { $stmts:tritonStmt* }) := raw | throwError "expected a complete JIT body"
   liftMacroM <| stmts.mapM fun stmt=>return ⟨← fullConstructors (← normalizeRanges (firstChoice stmt.raw))⟩
 
@@ -166,7 +161,7 @@ private def assignment? (stmt : TSyntax `tritonStmt) : Option (Ident × TSyntax 
   | `(tritonStmt| $id:ident : tl.constexpr = $value:tritonExpr) => some (id,value,Bool.true)
   | _ => none
 
-private partial def checkExpression (bound : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def checkExpression (bound : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   if raw.getKind==choiceKind then return ← checkExpression bound raw[0]!
   if raw.isAtom && raw.getAtomVal.contains '$' then
     throwErrorAt raw "Lean expressions cannot occur in a pasted JIT helper"
@@ -210,18 +205,21 @@ private def unionDefinitions (left right : Definitions) : Definitions :=
   right.foldl (fun definitions (name,paths)=>paths.foldl (fun definitions path=>
     addDefinition definitions name path) definitions) left
 
-private def guardKey (immutable : List Name) (condition : TSyntax `tritonExpr) : String :=
+/-- Two conditions with one key have one value. A condition on run-time values
+is another one at every statement, which `place` names. -/
+private def guardKey (immutable : List Name) (condition : TSyntax `tritonExpr) (place : String) : String :=
   let key:=PythonFullConstructors.render condition.raw
   if (ids condition.raw).all immutable.contains then key
-  else key++"@runtime:"++reprStr condition.raw.getHeadInfo
+  else key++"@runtime:"++place
 
-private def validate (parameters constants : List Name) (source : String) :
+/-- `text` is the body in the file, or `.missing` for a helper that a call names. -/
+private def validate (text : Syntax) (parameters constants : List Name) (source : String) :
     TermElabM (Array (TSyntax `tritonStmt) × Array (TSyntax `tritonExpr) × List Name) := do
   unless !parameters.isEmpty && parameters.all simpleName && parameters.eraseDups==parameters do
     throwError "JIT helper parameters must be distinct unreserved simple names"
   unless constants.eraseDups==constants && constants.all parameters.contains do
     throwError "JIT helper constexpr parameters must be a distinct subset of its parameters"
-  let stmts ← parse source
+  let stmts ← parse text source
   let some last:=stmts.back? | throwError "JIT helper needs a final return"
   let `(tritonStmt| return $results:tritonExpr,*) := last
     | throwError "JIT helper needs one final scalar or tuple return"
@@ -229,26 +227,27 @@ private def validate (parameters constants : List Name) (source : String) :
   unless !results.isEmpty do throwError "empty JIT returns are unsupported"
   let body:=stmts.pop
   let rec validateStatements (fuel : Nat) (stmts : Array (TSyntax `tritonStmt))
-      (definitions : Definitions) (path : GuardPath) (immutable locals : List Name) :
-      TermElabM (Definitions × List Name × List Name) := do
+      (definitions : Definitions) (path : GuardPath) (immutable locals : List Name)
+      (block : String) : TermElabM (Definitions × List Name × List Name) := do
     let fuel+1:=fuel | throwError "JIT source nesting exceeds 128 levels"
     let mut definitions:=definitions
     let mut immutable:=immutable
     let mut locals:=locals
-    for stmt in stmts do
+    for stmt in stmts, index in [0:stmts.size] do
+      let place := s!"{block}.{index}"
       let bound ← available definitions path
       if let `(tritonStmt| if $condition:tritonExpr { $yes:tritonStmt* } else { $no:tritonStmt* }) := stmt then
         checkExpression bound condition
-        let key:=guardKey immutable condition
-        let (yd,yi,yl) ← validateStatements fuel yes definitions ((key,Bool.true)::path) immutable locals
-        let (nd,ni,nl) ← validateStatements fuel no definitions ((key,Bool.false)::path) immutable locals
+        let key:=guardKey immutable condition place
+        let (yd,yi,yl) ← validateStatements fuel yes definitions ((key,Bool.true)::path) immutable locals (place++".if")
+        let (nd,ni,nl) ← validateStatements fuel no definitions ((key,Bool.false)::path) immutable locals (place++".else")
         definitions:=unionDefinitions yd nd
         immutable:=(yi++ni).eraseDups
         locals:=(yl++nl).eraseDups
       else if let `(tritonStmt| if $condition:tritonExpr { $yes:tritonStmt* }) := stmt then
         checkExpression bound condition
-        let key:=guardKey immutable condition
-        let (yd,yi,yl) ← validateStatements fuel yes definitions ((key,Bool.true)::path) immutable locals
+        let key:=guardKey immutable condition place
+        let (yd,yi,yl) ← validateStatements fuel yes definitions ((key,Bool.true)::path) immutable locals (place++".if")
         definitions:=unionDefinitions definitions yd
         immutable:=(immutable++yi).eraseDups
         locals:=(locals++yl).eraseDups
@@ -258,7 +257,7 @@ private def validate (parameters constants : List Name) (source : String) :
         unless simpleName name && !immutable.contains name do
           throwErrorAt counter "a JIT loop cannot bind a reserved name or constexpr"
         if !(definitions.any (·.1==name)) then locals:=locals++[name]
-        let (_,i,l) ← validateStatements fuel nested (addDefinition definitions name path) path immutable locals
+        let (_,i,l) ← validateStatements fuel nested (addDefinition definitions name path) path immutable locals (place++".for")
         -- A zero-trip loop defines no new values outside its body.
         immutable:=i;locals:=l
       else if let some (left,right,a,b):=tuple? stmt then
@@ -282,14 +281,14 @@ private def validate (parameters constants : List Name) (source : String) :
         let args:=stmt.raw.getArgs
         unless args.size==3 && args[0]!.isIdent && args[1]!.isAtom &&
             ["+=","-=","*=","/=",">>="].contains args[1]!.getAtomVal.trimAscii.toString do
-          throwErrorAt stmt "unsupported guarded JIT statement: {PythonFullConstructors.render stmt.raw}"
+          throwErrorAt stmt "the DSL does not read the statement `{ErrorText.shown stmt}` in a helper function"
         let name:=args[0]!.getId.eraseMacroScopes
         unless bound.contains name && !immutable.contains name do
           throwErrorAt stmt "an augmented JIT assignment needs a definitely assigned mutable binding"
         checkExpression bound args[2]!
     return (definitions,immutable,locals)
   let initial : Definitions := parameters.map fun name=>(name,[[]])
-  let (definitions,_,locals) ← validateStatements 128 body initial [] constants []
+  let (definitions,_,locals) ← validateStatements 128 body initial [] constants [] ""
   let bound ← available definitions []
   for value in results do checkExpression bound value
   return (body,results,locals)
@@ -298,7 +297,7 @@ private def validate (parameters constants : List Name) (source : String) :
   let parameters:=stx[2].getSepArgs.toList.map (·.getId.eraseMacroScopes)
   let constants:=stx[6].getSepArgs.toList.map (·.getId.eraseMacroScopes)
   let source ← sourceText stx.getArgs.back!
-  let _ ← validate parameters constants source
+  let _ ← validate stx.getArgs.back! parameters constants source
   let strings (names : List Name) := mkListLit (mkConst ``String) (names.map (mkStrLit ∘ Name.toString))
   let value:=mkApp3 (mkConst ``StatementJitFunction.mk) (← strings parameters)
     (← strings constants) (mkStrLit source)
@@ -442,11 +441,7 @@ private def expand (f : Function) (constants used : List Name)
     result:=result.push (← `(tritonStmt| $destination:ident = $value:ident))
   return result
 
-private partial def noEscapes (functions : List Name) (raw : Syntax) : TermElabM Unit := do
-  if (ids raw).any functions.contains then
-    throwErrorAt raw "JIT helpers may occur only in direct, plain assignments"
-
-private partial def immutableArguments (constants : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def immutableArguments (constants : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args:=raw.getArgs.toList
   if args.head?.any (·.isIdent) then
     if let some i:=args.findIdx? (fun x=>x.isAtom &&
@@ -516,9 +511,10 @@ private partial def bindBooleans (values : List (Name × Syntax)) (raw : Syntax)
     let parameters ← names (← mkAppM ``StatementJitFunction.parameters #[value])
     let helperConstants ← names (← mkAppM ``StatementJitFunction.constexpr #[value])
     let source ← stringValue (← mkAppM ``StatementJitFunction.source #[value])
-    let (body,results,locals) ← validate parameters helperConstants source
+    let (body,results,locals) ← StatementJitFunctions.atBinding binding
+      (validate .missing parameters helperConstants source)
     functions:=functions++[⟨name,parameters,helperConstants,body,results,locals⟩]
-  let body ← parse (← sourceText stx.getArgs.back!)
+  let body ← parse stx.getArgs.back! (← sourceText stx.getArgs.back!)
   let body ← liftMacroM (StatementJitFunctions.tupleCallBody
     (fun callee => (functions.find? (·.name == callee)).map (·.results.size)) body)
   let mut fixed : List (Name × Nat) := []
@@ -548,13 +544,13 @@ private partial def bindBooleans (values : List (Name × Syntax)) (raw : Syntax)
       | _ => pure none
     if let some (destinations,callee,args):=call then
       if let some f:=functions.find? (·.name==callee.getId.eraseMacroScopes) then
-        for value in args do noEscapes (functions.map (·.name)) value
-        for destination in destinations do noEscapes (functions.map (·.name)) destination
-        let (expanded,n) ← (expand f constants used args destinations).run next
+        for value in args do StatementJitFunctions.rejectNestedCall (functions.map (·.name)) value
+        for destination in destinations do StatementJitFunctions.rejectNestedCall (functions.map (·.name)) destination
+        let (expanded,n) ← withRef stmt <| (expand f constants used args destinations).run next
         next:=n
         lowered:=lowered++expanded
         continue
-    noEscapes (functions.map (·.name)) stmt
+    StatementJitFunctions.rejectNestedCall (functions.map (·.name)) stmt
     lowered:=lowered.push stmt
   let queries:List Name:=(lowered.toList.flatMap (elementQueries ∘ TSyntax.raw)).eraseDups
   let mut elements:List (Name × Syntax):=[]
@@ -581,7 +577,7 @@ private partial def bindBooleans (values : List (Name × Syntax)) (raw : Syntax)
   let names ← mkListLit (mkConst ``String) (booleans.map (mkStrLit ∘ Name.toString ∘ Prod.fst))
   let selected ← exprToSyntax (← mkAppM ``withoutBooleanNames #[profile,names])
   lowered:=lowered.map fun statement=>(⟨bindBooleans booleans statement.raw⟩ : TSyntax `tritonStmt)
-  let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n"
+  let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n"
     (lowered.toList.map (renderPython ·.raw))++"\n}")
   let mut callBindings : Array (TSyntax `tritonCallBinding):=#[]
   let mut abiArguments : Array (TSyntax `term):=#[]

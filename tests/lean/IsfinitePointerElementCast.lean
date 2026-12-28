@@ -53,20 +53,20 @@ theorem bool_pointer_preserves_operand (input output : RegionName) :
     (boolPointer input output).surfaceBody.getLast? = some
       (.assign .bool [] "converted" (.alg (.ref .bool [] "finite"))) := rfl
 
-/-- error: foo.to: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]` -/
+/-- error: `foo.to` is not defined -/
 #guard_msgs in
 example := pointerTypeCase%[tl.int1] {
   converted = foo.to(unknown_target)
 }
 
-/-- error: pointer .type.element_ty cast requires known supported storage provenance -/
+/-- error: pointer .type.element_ty cast needs a pointer with a declared element type -/
 #guard_msgs in
 example := pointerTypeCase%[tl.int1] {
   value = tl.load(input)
   converted = value.to(container.output.type.element_ty)
 }
 
-/-- error: pointer .type.element_ty cast requires known supported storage provenance -/
+/-- error: pointer .type.element_ty cast needs a pointer with a declared element type -/
 #guard_msgs in
 example := pointerTypeCase%[tl.int1] {
   value = tl.load(input)

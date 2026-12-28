@@ -27,7 +27,7 @@ open VeriTile.Triton.DSL (DInfo)
 /-- Use the same nested-if syntax for all inference passes and expansion.
 Every condition and arm remains present, including a missing final else.
 No constexpr or runtime condition is evaluated by this normalization. -/
-partial def normalizeControlFlow (raw : Syntax) : MacroM Syntax := do
+partial def normalizeControlFlow (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw ← match raw with
     | .node info kind args =>
         pure (.node info kind (← args.mapM normalizeControlFlow))
@@ -338,7 +338,7 @@ private partial def cmpDepsFromExpr :
       cmpDepsFromExpr a ++ cmpDepsFromExpr b
   | `(tritonExpr| tl.where($c:tritonExpr, $t:tritonExpr, $f:tritonExpr)) =>
       cmpDepsFromExpr c ++ cmpDepsFromExpr t ++ cmpDepsFromExpr f
-  | `(tritonExpr| tl.extra.cuda.libdevice.pow($a:tritonExpr, $b:tritonExpr)) =>
+  | `(tritonExpr| libdevice.pow($a:tritonExpr, $b:tritonExpr)) =>
       cmpDepsFromExpr a ++ cmpDepsFromExpr b
   | _ => []
 
@@ -379,11 +379,8 @@ private partial def directPinsFromExpr (assigned : Assigned) :
   | `(tritonExpr| tl.cast($e:tritonExpr, $_:tritonDType, fp_downcast_rounding=$_:str)) =>
       directPinsFromExpr assigned e
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, [$_:tritonExpr,*]))
-  | `(tritonExpr| tl.multiple_of($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, [$_:tritonExpr,*]))
-  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
   | `(tritonExpr| tl.max_constancy($e:tritonExpr, [$_:tritonExpr,*]))
-  | `(tritonExpr| tl.max_constancy($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
   | `(tritonExpr| tl.max_constancy($e:tritonExpr, $_:tritonExpr)) =>
       directPinsFromExpr assigned e
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, $align:tritonExpr)) =>
@@ -401,7 +398,7 @@ private partial def directPinsFromExpr (assigned : Assigned) :
       pinsFromPtrExpr assigned p
   | `(tritonExpr| tl.where($c:tritonExpr, $t:tritonExpr, $f:tritonExpr)) =>
       directPinsFromExpr assigned c ++ directPinsFromExpr assigned t ++ directPinsFromExpr assigned f
-  | `(tritonExpr| tl.extra.cuda.libdevice.pow($a:tritonExpr, $b:tritonExpr)) =>
+  | `(tritonExpr| libdevice.pow($a:tritonExpr, $b:tritonExpr)) =>
       directPinsFromExpr assigned a ++ directPinsFromExpr assigned b
   | `(tritonExpr| $a:tritonExpr +  $b:tritonExpr) => directPinsFromExpr assigned a ++ directPinsFromExpr assigned b
   | `(tritonExpr| $a:tritonExpr -  $b:tritonExpr) => directPinsFromExpr assigned a ++ directPinsFromExpr assigned b
@@ -595,7 +592,7 @@ private partial def scanStmt (assigned : Assigned)
          cmpDeps := cmpDepsFromExpr src ++ memKwargCmpDeps kwargs }, assigned)
   | `(tritonStmt| tl.async_wait()) => ({}, assigned)
   | `(tritonStmt| tl.debug_barrier()) => ({}, assigned)
-  | `(tritonStmt| tl.static_print($_msg:term)) => ({}, assigned)
+  | `(tritonStmt| tl.static_print($_:str $[$_:tritonReads]?)) => ({}, assigned)
   | `(tritonStmt| tl.for $i:ident in $($_:term) { $stmts:tritonStmt* }) =>
       let bodyAssigned := i.getId.toString :: assigned
       let (info, _) := scanStmts bodyAssigned stmts.toList
@@ -720,11 +717,8 @@ private partial def intExprWithPins? (pins : List String) :
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) =>
       intExprWithPins? pins a || intExprWithPins? pins b
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, [$_:tritonExpr,*]))
-  | `(tritonExpr| tl.multiple_of($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, [$_:tritonExpr,*]))
-  | `(tritonExpr| tl.max_contiguous($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
   | `(tritonExpr| tl.max_constancy($e:tritonExpr, [$_:tritonExpr,*]))
-  | `(tritonExpr| tl.max_constancy($e:tritonExpr, ($_:tritonExpr, $_:tritonExpr,*)))
   | `(tritonExpr| tl.max_constancy($e:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.multiple_of($e:tritonExpr, $_align:tritonExpr))
   | `(tritonExpr| tl.max_contiguous($e:tritonExpr, $_align:tritonExpr)) =>
@@ -1059,6 +1053,14 @@ partial def hasConcreteRegionStorage (raw : Syntax) : Bool :=
   match typedRegionTermDType? ⟨raw⟩ with
   | some .real | none => raw.getArgs.any hasConcreteRegionStorage
   | some _ => Bool.true
+
+/-- The targets and the values of `a, b = e, f`. -/
+def tupleAssignment? (stx : TSyntax `tritonStmt) : Option (List (Ident × TSyntax `tritonExpr)) :=
+  match stx with
+  | `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)
+  | `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* := $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*) =>
+      if more.size == rest.size then some ((a, x) :: (b, y) :: (more.zip rest).toList) else none
+  | _ => none
 
 /-- The full element type of a name in the list. -/
 def elementType? (types : RegionDTypes) (name : String) : Option ElementType :=

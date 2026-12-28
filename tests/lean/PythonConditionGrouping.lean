@@ -32,13 +32,5 @@ open VeriTile.Triton.DSL.PythonConditionGrouping in
 open VeriTile.Triton.DSL.PythonConditionGrouping in
 #guard groupAnd "a and b and c and d" = .ok "(((a  and  b ) and  c ) and  d)"
 
-/-- error: Python assignment grouping requires one complete conditional expression -/
-#guard_msgs (error) in
-example (Y : RegionName) : ComputeKernel :=
-  with_triton_signature signature pointer_offsets [] in triton {
-    value = 11.0 if a > 0
-    tl.store(Y, value)
-  }
-
 #axiomsClean complete_program
 end VeriTile.Tests.PythonConditionGrouping

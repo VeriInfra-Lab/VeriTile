@@ -23,7 +23,7 @@ theorem masked_other (x : RegionName) : masked x = maskedLiteral x := rfl
 #guard_msgs in
 def unsupportedInteger : ComputeKernel := triton { z = float(9007199254740993) }
 
-/-- error: pretend_float: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]` -/
+/-- error: `pretend_float` is not defined; a helper function is given to the call, `with_triton_call … pure_functions […]` -/
 #guard_msgs in
 def unboundAlias : ComputeKernel := triton { z = pretend_float(0) }
 

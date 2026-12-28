@@ -26,7 +26,7 @@ def longArange (A : RegionName) : ComputeKernel := triton (A : *fp32) {
   o = tl.arange(0, 2097152)
 }
 
-/-- error: tl.full: 2097152 elements exceed Triton's maximum of 1048576: Triton rejects this -/
+/-- error: tensor shape: 2097152 elements exceed Triton's maximum of 1048576: Triton rejects this -/
 #guard_msgs in
 def largeZeros (A : RegionName) : ComputeKernel := triton (A : *fp32) {
   z = tl.zeros([2048, 1024], dtype=tl.float32)

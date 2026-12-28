@@ -97,7 +97,7 @@ def byteParameters (bytePointers : List Name) (helper : Name) (parameters : List
       available:=available.filter (·!=name.getId.eraseMacroScopes)
   return calls
 
-private partial def lower (facts : Facts) (raw : Syntax) : MacroM Syntax := do
+private partial def lower (facts : Facts) (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw:=raw.setArgs (← raw.getArgs.mapM (lower facts))
   let expression:TSyntax `tritonExpr:=⟨raw⟩
   if let `(tritonExpr| tl.where($condition:tritonExpr, $yes:tritonExpr, $no:tritonExpr)):=expression then

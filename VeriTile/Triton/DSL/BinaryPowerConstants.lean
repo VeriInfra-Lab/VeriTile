@@ -1,4 +1,5 @@
-import VeriTile.Triton.DSL.PythonInlineSuites
+import VeriTile.Triton.DSL.BodyReader
+import VeriTile.Triton.DSL.CallSignature
 
 /-! Exact floating constexpr powers. Nonnegative powers of two through 2^127
 are exactly representable in Python binary64 and in the selected FP32 literal
@@ -25,7 +26,7 @@ private partial def identifiers (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes]
   else raw.getArgs.toList.flatMap identifiers
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some index := args.findIdx? (fun a => a.isAtom && a.getAtomVal.trimAscii.toString==operator) then
@@ -38,7 +39,7 @@ private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM 
       throwErrorAt counter "a loop cannot shadow a floating constexpr"
   for arg in raw.getArgs do rejectWrites names arg
 
-private partial def substitute (values : List (Name × Ident)) (raw : Syntax) : MacroM Syntax := do
+private partial def substitute (values : List (Name × Ident)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| $id:ident) := raw then
     if let some (_, value) := values.find? (fun p => p.1==id.getId.eraseMacroScopes) then
       return (← `(tritonExpr| $(($value:ident : ℝ)))).raw
@@ -63,13 +64,8 @@ private def render (raw : Syntax) : String := Id.run do
 
 private def elaborate (stx : Syntax) (signatureOnly : Bool) (expected : Option Expr) : TermElabM Expr := do
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwErrorAt raw "{message}"
-  let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed => pure parsed
-    | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete constexpr body"
   let mut body : List (TSyntax `tritonStmt) := []
   let mut values : List (Name × Expr) := []
@@ -89,8 +85,8 @@ private def elaborate (stx : Syntax) (signatureOnly : Bool) (expected : Option E
       rejectWrites (values.map Prod.fst) statement.raw
       body:=body++[statement]
   if values.isEmpty then
-    if signatureOnly then return ← PythonInlineSuites.elaborateSignature stx expected
-    else return ← PythonInlineSuites.elaborateInvocation stx expected
+    if signatureOnly then return ← CallSignature.elaborateSignature stx expected
+    else return ← CallSignature.elaborateInvocation stx expected
   let used := identifiers parsed ++ identifiers stx
   let rec bind (todo : List (Name × Expr)) (boundValues : List (Name × Ident)) : TermElabM Expr := do
     match todo with
@@ -105,10 +101,10 @@ private def elaborate (stx : Syntax) (signatureOnly : Bool) (expected : Option E
         mkLetFVars #[bound] result
     | [] =>
       let lowered ← body.mapM (fun s => liftMacroM <| substitute boundValues s.raw)
-      let raw := Syntax.atom .none ("{\n"++String.intercalate "\n" (lowered.map render)++"\n}")
+      let raw := Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (lowered.map render)++"\n}")
       let stx := stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) raw)
-      if signatureOnly then PythonInlineSuites.elaborateSignature stx expected
-      else PythonInlineSuites.elaborateInvocation stx expected
+      if signatureOnly then CallSignature.elaborateSignature stx expected
+      else CallSignature.elaborateInvocation stx expected
   bind values []
 
 @[term_elab VeriTile.Triton.DSL.CallSignature.withSignature]

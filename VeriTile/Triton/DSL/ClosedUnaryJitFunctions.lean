@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SourceSyntax
 import VeriTile.Triton.DSL.StatementJitFunctions
 import VeriTile.Triton.DSL.ModuleMathConstants
@@ -31,15 +32,12 @@ private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 private partial def firstChoice (raw : Syntax) : Syntax :=
   if raw.getKind==choiceKind then firstChoice raw[0]! else raw.setArgs (raw.getArgs.map firstChoice)
-private def parse (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
-  let text:=PythonCallSyntax.normalize (PythonInlineSuites.normalize
-    (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++text++"\n}") with
-    | .ok value=>pure value | .error message=>throwError "{message}"
+private def parse (body : Syntax) (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
+  let parsed ← BodyReader.readWritten body source
   let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete helper/caller body required"
   return body.map (fun stmt=>⟨firstChoice stmt.raw⟩)
-private def returnExpression (source : String) : TermElabM Syntax := do
-  let body ← parse source
+private def returnExpression (text : Syntax) (source : String) : TermElabM Syntax := do
+  let body ← parse text source
   unless body.size==1 do throwError "closed unary helper requires exactly one return statement"
   let `(tritonStmt| return $results:tritonExpr,*):=body[0]!
     | throwError "closed unary helper requires exactly one return statement"
@@ -54,9 +52,8 @@ def elaborateFunction : TermElab := fun stx expected=>do
   unless parameters.size==1 && stx[6].getSepArgs.isEmpty &&
       simple parameters[0]!.getId.eraseMacroScopes do
     throwError "closed unary helper requires one unannotated parameter"
-  let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
-    | .ok source=>pure source | .error message=>throwError "{message}"
-  discard <| returnExpression source
+  let source ← BodyReader.normalized stx.getArgs.back!
+  discard <| returnExpression stx.getArgs.back! source
   ensureHasType expected (mkApp2 (mkConst ``ClosedUnaryJitFunction.mk)
     (mkStrLit parameters[0]!.getId.eraseMacroScopes.toString) (mkStrLit source))
 
@@ -72,9 +69,10 @@ private def call? (raw : Syntax) : Option (Name × Syntax) := do
     if text.length>1 && text.endsWith "(" then return ((text.dropEnd 1).toString.toName,args[1]!)
   none
 private def intrinsics : List String :=
-  ["tl.maximum","tl.minimum","tl.extra.cuda.libdevice.tanh","tl.extra.cuda.libdevice.erf"]
+  ["tl.maximum","tl.minimum","tl.extra.cuda.libdevice.tanh","tl.extra.cuda.libdevice.erf",
+   "libdevice.tanh","libdevice.erf"]
 private partial def validateExpression (functions : Functions) (constants : List Name)
-    (parameter : Name) (stack : List Name) (raw : Syntax) : TermElabM Unit := do
+    (parameter : Name) (stack : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   if raw.isAtom && raw.getAtomVal.contains '$' then throwError "Lean expressions cannot occur in copied helpers"
   if let some (name,argument):=call? raw then
     if let some (_,calleeParameter,body):=functions.find? (·.1==name) then
@@ -155,9 +153,8 @@ private partial def lowerStatements (functions : Functions) (used : List Name)
 @[term_elab StatementJitFunctions.withFunctions]
 def elaborateInvocation : TermElab := fun stx expected=>do
   let stx ← PythonFullConstructors.prepareSource stx
-  let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
-    | .ok source=>pure source | .error message=>throwError "{message}"
-  let body ← parse source
+  let source ← BodyReader.normalized stx.getArgs.back!
+  let body ← parse stx.getArgs.back! source
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
   let mut parameters : List Name:=[]
   for field in [``CallSignature.pointers,``CallSignature.floatingPointers,``CallSignature.scalars] do
@@ -177,13 +174,13 @@ def elaborateInvocation : TermElab := fun stx expected=>do
     let value ← elabTermEnsuringType value (mkConst ``ClosedUnaryJitFunction)
     let parameter:=(← textValue (← mkAppM ``ClosedUnaryJitFunction.parameter #[value])).toName
     let source ← textValue (← mkAppM ``ClosedUnaryJitFunction.source #[value])
-    functions:=functions++[(key,parameter,← returnExpression source)]
+    functions:=functions++[(key,parameter,← StatementJitFunctions.atBinding binding (returnExpression .missing source))]
   unless !functions.isEmpty do throwError "JIT helper bindings cannot be empty"
   for (name,parameter,body) in functions do validateExpression functions constants parameter [name] body
   let used:=ids stx ++ (body.toList.flatMap (ids ·.raw)) ++ parameters ++ constants ++
     (functions.flatMap fun f=>f.1::f.2.1::ids f.2.2)
   let (body,_) ← (lowerStatements functions used body).run 0
-  let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
+  let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   let base:=mkNode ``CallSignature.withCall #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[10],stx[11],raw]
   let mut booleanConstants:=Bool.false
   for value in ← listValues (← mkAppM ``CallSignature.constexpr #[profile]) do

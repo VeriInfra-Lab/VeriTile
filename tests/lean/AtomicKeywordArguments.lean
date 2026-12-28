@@ -67,7 +67,7 @@ def badScope (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32)
   tl.atomic_max(O + o, x, scope="block")
 }
 
-/-- error: tl.atomic_max: the keywords are `mask`, `sem` and `scope` -/
+/-- error: tl.atomic_max: got an unexpected keyword argument 'cache_modifier' -/
 #guard_msgs in
 def cacheHint (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32) {
   o = tl.arange(0, 8)
@@ -75,7 +75,7 @@ def cacheHint (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32
   tl.atomic_max(O + o, x, cache_modifier=".cg")
 }
 
-/-- error: tl.atomic_add: unknown kwarg `dtype`. Only `mask`, `sem` and `scope` are recognized; Triton rejects any other -/
+/-- error: tl.atomic_add: got an unexpected keyword argument 'dtype' -/
 #guard_msgs in
 def addDType (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32) {
   o = tl.arange(0, 8)
@@ -121,7 +121,7 @@ example (s : BlockState) (O : RegionName) (v : Tile .real []) :
       some (s.undef O 5) := by
   simp [rmwDispatch, foldAtomicRMWIndices, TileShape.allIndices, Op.signedLanes, Op.signedOffset?]
 
-/-- error: tl.atomic_cas: Triton has no `mask` keyword on atomic_cas -/
+/-- error: tl.atomic_cas: got an unexpected keyword argument 'mask' -/
 #guard_msgs in
 def casMasked (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)
@@ -129,7 +129,7 @@ def casMasked (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) 
   tl.atomic_cas(O + o, x, x, mask=o < 4)
 }
 
-/-- error: tl.atomic_xchg: the keywords are `mask`, `sem` and `scope` -/
+/-- error: tl.atomic_xchg: got an unexpected keyword argument 'other' -/
 #guard_msgs in
 def exchangedOther (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)

@@ -73,7 +73,7 @@ def floatAccumulator (X : RegionName) : ComputeKernel := triton (X : *fp32) {
     acc += x
 }
 
-/-- error: if: `a` is an integer literal on one path through this `if` and a float on the other; Triton makes the literal int32 and rejects that. Write the literal as a float -/
+/-- error: if: `a` is an integer literal on one path through this `if` and a float on the other, where the literal is int32; Triton rejects that. Write the literal as a float -/
 #guard_msgs (error) in
 def branchFloat (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
@@ -83,7 +83,7 @@ def branchFloat (X : RegionName) : ComputeKernel := triton (X : *fp32) {
     a = x
 }
 
-/-- error: if: `a` is an integer literal on one path through this `if` and a float on the other; Triton makes the literal int32 and rejects that. Write the literal as a float -/
+/-- error: if: `a` is an integer literal on one path through this `if` and a float on the other, where the literal is int32; Triton rejects that. Write the literal as a float -/
 #guard_msgs (error) in
 def branchLiterals : ComputeKernel := triton {
   pid = tl.program_id(0)

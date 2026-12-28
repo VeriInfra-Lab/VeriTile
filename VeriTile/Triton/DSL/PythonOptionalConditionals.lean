@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 import VeriTile.Triton.DSL.PythonConditionGrouping
 import VeriTile.Triton.DSL.OptionalPointers
@@ -8,7 +9,7 @@ before the existing presence checker. The untaken load is not evaluated. -/
 namespace VeriTile.Triton.DSL.PythonOptionalConditionals
 open Lean Elab Term Meta
 
-private partial def guardedAssignments (booleans : List Name) (raw : Syntax) : MacroM Syntax := do
+private partial def guardedAssignments (booleans : List Name) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind==choiceKind then return ← guardedAssignments booleans raw[0]!
   if let `(tritonStmt| if $a:ident and $b:ident { $body:tritonStmt* }) := raw then
     if booleans.contains a.getId.eraseMacroScopes && booleans.contains b.getId.eraseMacroScopes then
@@ -48,11 +49,8 @@ private def prepare (stx : Syntax) : TermElabM Syntax := do
   let stx ← PythonConditionGrouping.prepareSource stx
   let stx ← PythonFullConstructors.prepareSource stx
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
-  let body ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok value=>liftMacroM (guardedAssignments booleans value)
-    | .error message=>throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let body ← liftMacroM (guardedAssignments booleans (← BodyReader.readWritten raw source))
   let `(lowered_triton { $statements:tritonStmt* }) := body | throwError "expected a complete conditional body"
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"
     (statements.toList.map (PythonFullConstructors.render ·.raw))++"\n}")

@@ -19,6 +19,12 @@ namespace VeriTile.Triton.DSL
 def identAsStr (i : TSyntax `ident) : MacroM (TSyntax `term) :=
   pure (Syntax.mkStrLit i.getId.toString)
 
+/-- An axis of a tensor, below its rank. The rank is computed from the shape of
+the operand, whatever operations made that shape. -/
+syntax "axis_index%" term:max : term
+macro_rules
+  | `(axis_index% $k) => `((⟨$k, by exact Nat.le_of_ble_eq_true rfl⟩))
+
 /-- Extract a static region's identifier name from the term emitted by
 `expandStaticPtrExpr`. Returns `none` for `$(R)` antiquotes (which are
 arbitrary Lean terms, not syntactic region idents). Used by the region-
@@ -76,7 +82,7 @@ def EOut.scopedFloatingTerm (e : EOut) : MacroM (TSyntax `term) := do
 
 /-- Remove only precision scopes equal to the enclosing explicit context.
 The normalization also runs over the final emitted compute statement tree. -/
-partial def normalizePrecisionScopes (precision : Option DInfo) (raw : Syntax) : MacroM Syntax := do
+partial def normalizePrecisionScopes (precision : Option DInfo) (raw : Syntax) : MacroM Syntax := withRef raw do
   let term : TSyntax `term := ⟨raw⟩
   match term with
   | `(Op.withPrecision $dtype IndexComputePrecision.fp32 $op) =>
@@ -281,12 +287,18 @@ def narrowLiteralOperand (dst : DInfo) (e : EOut) : MacroM EOut := do
       return { e with term := ← `(Op.const $value) }
   | _ => return e
 
+/-- The operand of a conversion to a number type. -/
+def EOut.convertible (e : EOut) : MacroM EOut := do
+  if e.dtype == .ptr || e.dtype == .blockPtr then
+    Macro.throwError "a conversion of a pointer: Triton converts one only to int64, and in the DSL an address is not a number"
+  return e
+
 /-- An explicit cast has a destination compute context and preserves the
 source expression's independent context. Narrow destinations use fp32 profile;
 the destination FloatDType still determines their rounding format. -/
 partial def explicitFloatCast (dst : DInfo) (e : EOut) (width32 : Bool := Bool.false) :
     MacroM EOut := do
-  let e ← narrowLiteralOperand dst e
+  let e ← narrowLiteralOperand dst (← e.convertible)
   -- Triton rounds an integer to a narrow type once (on sm_90,
   -- `cvt.rn.bf16.s32`). An integer of at most 32 bits, signed or unsigned, is
   -- exact in fp64, so one rounding from fp64 is that value, for a type
@@ -376,6 +388,10 @@ partial def pythonConstant? : TSyntax `tritonExpr → Option (Bool × Int × Nat
       toDouble n d
   | `(tritonExpr| -$inner:tritonExpr) =>
       (pythonConstant? inner).map fun (isFloat, n, d) => (isFloat, -n, d)
+  | `(tritonExpr| ~$inner:tritonExpr) =>
+      match pythonConstant? inner with
+      | some (Bool.false, n, d) => some (Bool.false, -n - 1, d)
+      | _ => none
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) =>
       binary a b Bool.false fun n₁ d₁ n₂ d₂ => some (n₁ * d₂ + n₂ * d₁, d₁ * d₂)
   | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) =>
@@ -401,6 +417,18 @@ partial def pythonConstant? : TSyntax `tritonExpr → Option (Bool × Int × Nat
   | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) => bitwise a b fun m n => m &&& n
   | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) => bitwise a b fun m n => m ||| n
   | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) => bitwise a b fun m n => m ^^^ n
+  -- The result is the operand itself, the first of two equal ones.
+  | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) => do
+      let (x, y) := (← number a, ← number b)
+      let second := x.2.1 * y.2.2 < y.2.1 * x.2.2
+      -- A Bool that is chosen stays a Bool.
+      guard (truth (if second then b else a)).isNone
+      some (if second then y else x)
+  | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) => do
+      let (x, y) := (← number a, ← number b)
+      let second := y.2.1 * x.2.2 < x.2.1 * y.2.2
+      guard (truth (if second then b else a)).isNone
+      some (if second then y else x)
   | _ => none
 where
   bitwise (a b : TSyntax `tritonExpr) (op : Nat → Nat → Nat) : Option (Bool × Int × Nat) := do
@@ -416,10 +444,24 @@ where
     else
       let v := roundPositiveRational 53 n d
       some (Bool.true, v.1, v.2)
+  /-- In arithmetic `True` is 1 and `False` is 0. -/
+  number (e : TSyntax `tritonExpr) : Option (Bool × Int × Nat) :=
+    match truth e with
+    | some value => some (Bool.false, if value then 1 else 0, 1)
+    | none => pythonConstant? e
+  truth : TSyntax `tritonExpr → Option Bool
+    | `(tritonExpr| ($e:tritonExpr)) => truth e
+    | `(tritonExpr| true) => some Bool.true
+    | `(tritonExpr| false) => some Bool.false
+    | `(tritonExpr| $name:ident) => match name.getId.eraseMacroScopes with
+      | `True => some Bool.true
+      | `False => some Bool.false
+      | _ => none
+    | _ => none
   binary (a b : TSyntax `tritonExpr) (trueDivision : Bool)
       (op : Int → Nat → Int → Nat → Option (Int × Nat)) : Option (Bool × Int × Nat) := do
-    let (floatA, n₁, d₁) ← pythonConstant? a
-    let (floatB, n₂, d₂) ← pythonConstant? b
+    let (floatA, n₁, d₁) ← number a
+    let (floatB, n₂, d₂) ← number b
     -- In a float operation Python first converts an integer operand to a
     -- double, which rounds it from 2^53 on.
     let asDouble (isFloat : Bool) (n : Int) (d : Nat) : Option (Int × Nat) :=
@@ -461,6 +503,12 @@ partial def exactConstant? : TSyntax `tritonExpr → Option (Bool × Int × Nat)
       let (_, n₂, d₂) ← exactConstant? b
       if n₂ == 0 then none
       else some (Bool.true, if n₂ < 0 then -(n₁ * d₂) else n₁ * d₂, d₁ * n₂.natAbs)
+  | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) => do
+      let (x, y) := (← exactConstant? a, ← exactConstant? b)
+      some (if x.2.1 * y.2.2 < y.2.1 * x.2.2 then y else x)
+  | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) => do
+      let (x, y) := (← exactConstant? a, ← exactConstant? b)
+      some (if y.2.1 * x.2.2 < x.2.1 * y.2.2 then y else x)
   | _ => none
 
 /-- The single literal Triton receives for a compound expression of
@@ -475,7 +523,8 @@ partial def foldedPythonNumber? (stx : TSyntax `tritonExpr) : MacroM (Option (TS
     | `(tritonExpr| $_:tritonExpr // $_:tritonExpr) | `(tritonExpr| $_:tritonExpr % $_:tritonExpr)
     | `(tritonExpr| $_:tritonExpr << $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >> $_:tritonExpr)
     | `(tritonExpr| $_:tritonExpr & $_:tritonExpr) | `(tritonExpr| $_:tritonExpr | $_:tritonExpr)
-    | `(tritonExpr| $_:tritonExpr ^ $_:tritonExpr) => Bool.true
+    | `(tritonExpr| $_:tritonExpr ^ $_:tritonExpr) | `(tritonExpr| ~$_:tritonExpr)
+    | `(tritonExpr| min($_:tritonExpr, $_:tritonExpr)) | `(tritonExpr| max($_:tritonExpr, $_:tritonExpr)) => Bool.true
     | _ => Bool.false
   unless compound stx do return none
   if let some (Bool.false, value, _) := pythonConstant? stx then
@@ -770,7 +819,8 @@ partial def pythonIntegerSyntax (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| ($e:tritonExpr)) => pythonIntegerSyntax env e
   | `(tritonExpr| -$e:tritonExpr) => pythonIntegerSyntax env e
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) =>
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
+  | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) =>
       pythonIntegerSyntax env a && pythonIntegerSyntax env b
   | _ => Bool.false
 
@@ -996,9 +1046,13 @@ partial def compileTimeConstant (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) | `(tritonExpr| $a:tritonExpr > $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) | `(tritonExpr| $a:tritonExpr != $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) | `(tritonExpr| $a:tritonExpr | $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) | `(tritonExpr| $a:tritonExpr or $b:tritonExpr)
   | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr))
-  | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) =>
+  | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr))
+  | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) =>
       compileTimeConstant env a && compileTimeConstant env b
   | `(tritonExpr| true) | `(tritonExpr| false) | `(tritonExpr| True) | `(tritonExpr| False) => Bool.true
   | e => (pythonConstant? e).isSome
@@ -1075,6 +1129,9 @@ def keepsOperandType : List String :=
    "tl.gather(", "tl.sort(", "tl.cumprod(", "tl.xor_sum(", "tl.reduce_or(", "tl.abs(",
    "tl.interleave(", "tl.zeros_like(", "tl.__unsanitized(", "tl.__split_part(", "tl.split(", "tl.join("]
 
+/-- The environment entry of a pointer argument. -/
+def pointerArgumentKey (name : String) : String := "pointer argument of the kernel: " ++ name
+
 set_option maxHeartbeats 2000000 in
 /-- The Triton 3.7.1 type of an integer expression: the one place that says
 it. `none` for an expression that is not an integer or a Bool, and for a form
@@ -1100,7 +1157,7 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType) :
       if !env.any (·.1 == name) && (plain == "True" || plain == "False") then some .bool
       else if nameIsPythonInteger env name then some .python
       else match env.find? (·.1 == name) with
-        | none => some .python
+        | none => if env.any (·.1 == pointerArgumentKey name) then none else some .python
         | some (_, DInfo.bool, _, _) => some .bool
         | some _ => (variableIntegerType? env name).map fun (signed, width) => .tensor signed width
   -- `a if c else b` (Triton 3.7.1 `visit_IfExp`): for a condition that is a
@@ -1221,7 +1278,7 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType) :
           if staticConditionSyntax env a then some .bool
           else integerTypeIn env bareLoad (if constant == Bool.false then a else b)
       | none, none => some .bool
-  | `(tritonExpr| tl.extra.cuda.libdevice.llrint($_:tritonExpr)) => some (.tensor Bool.true 64)
+  | `(tritonExpr| libdevice.llrint($_:tritonExpr)) => some (.tensor Bool.true 64)
   -- `tl.arange`, the program index and the grid size are int32.
   | `(tritonExpr| tl.arange($_:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.program_id($_:tritonExpr)) | `(tritonExpr| tl.program_id(axis=$_:tritonExpr))
@@ -1247,8 +1304,7 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType) :
         | _ => none
   -- A maximum or minimum converts a type narrower than 32 bits to int32.
   | `(tritonExpr| tl.max($a:tritonExpr $[, $_:tritonReduceKwarg]*))
-  | `(tritonExpr| tl.min($a:tritonExpr $[, $_:tritonReduceKwarg]*))
-  | `(tritonExpr| tl.max($a:tritonExpr, $_:num)) | `(tritonExpr| tl.min($a:tritonExpr, $_:num)) =>
+  | `(tritonExpr| tl.min($a:tritonExpr $[, $_:tritonReduceKwarg]*)) =>
       match integerTypeIn env bareLoad a with
       | some (.tensor signed width) =>
           if width < 32 then some (.tensor Bool.true 32) else some (.tensor signed width)
@@ -1379,10 +1435,6 @@ def followUnsigned (env newEnv : Env) (stmt : TSyntax `tritonStmt) : Env :=
     match stmt with
     | `(tritonStmt| $i:ident = $e:tritonExpr) | `(tritonStmt| $i:ident := $e:tritonExpr) =>
         some (i.getId.toString, unsignedWidthIn env e)
-    -- `m = tl.max(x, 0)` is a statement form of its own.
-    | `(tritonStmt| $i:ident = tl.max($e:tritonExpr, $_:num))
-    | `(tritonStmt| $i:ident := tl.max($e:tritonExpr, $_:num)) =>
-        some (i.getId.toString, (unsignedWidthIn env e).filter (· ≥ 32))
     | `(tritonStmt| $i:ident += $e:tritonExpr) | `(tritonStmt| $i:ident -= $e:tritonExpr)
     | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
         some (i.getId.toString,
@@ -1422,10 +1474,6 @@ def followSigned (env newEnv : Env) (stmt : TSyntax `tritonStmt) : Env :=
     match stmt with
     | `(tritonStmt| $i:ident = $e:tritonExpr) | `(tritonStmt| $i:ident := $e:tritonExpr) =>
         some (i.getId.toString, signedWidthIn env e)
-    -- `m = tl.max(x, 0)` is a statement form of its own.
-    | `(tritonStmt| $i:ident = tl.max($e:tritonExpr, $_:num))
-    | `(tritonStmt| $i:ident := tl.max($e:tritonExpr, $_:num)) =>
-        some (i.getId.toString, (signedWidthIn env e).map (max 32))
     | `(tritonStmt| $i:ident += $e:tritonExpr) | `(tritonStmt| $i:ident -= $e:tritonExpr)
     | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
         some (i.getId.toString,
@@ -1663,7 +1711,7 @@ def requireNonzeroDivisor (ctx : String) (dividend divisor : EOut) : MacroM EOut
 /-- Replace each use of a variable that holds an integer literal by the
 literal. Triton types a Python integer by the tensor beside it, and the
 rules for a literal are the ones the expression expanders apply. -/
-partial def substitutePythonIntegers (env : Env) (raw : Syntax) : MacroM Syntax := do
+partial def substitutePythonIntegers (env : Env) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| $i:ident) := (⟨raw⟩ : TSyntax `tritonExpr) then
     match envPythonInteger? env i.getId.toString with
     | some value =>
@@ -1846,9 +1894,6 @@ def namedRealNumber? (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option (TSy
   | `(tritonExpr| $($term:term)) => return some (← `(tritonExpr| $(($term : ℝ))))
   | _ => return none
 
-/-- The environment entry of a pointer argument. -/
-def pointerArgumentKey (name : String) : String := "pointer argument of the kernel: " ++ name
-
 /-- A variable the expression reads whose value the compiler does not know. -/
 partial def runtimeName? (env : Env) (raw : Syntax) : Option String :=
   if raw.isIdent then
@@ -1926,8 +1971,7 @@ def dividesSignedByUnsigned (env : Env) (a b : TSyntax `tritonExpr) : Bool :=
 does not convert: an integer or a Bool tensor, and a Python integer, which is
 an int32 tensor there, are compile errors. -/
 def floatFunctionHeads : List String :=
-  ["tl.exp(", "tl.exp2(", "tl.math.exp2(", "tl.log(", "tl.log2(", "tl.math.log2(", "tl.sigmoid(",
-   "tl.sqrt(", "tl.sqrt_rn(", "tl.rsqrt(", "tl.math.rsqrt(", "tl.math.sin(", "tl.sin(", "tl.cos(",
+  ["tl.exp(", "tl.exp2(", "tl.log(", "tl.log2(", "tl.sigmoid(", "tl.sqrt(", "tl.sqrt_rn(", "tl.rsqrt(", "tl.sin(", "tl.cos(",
    "tl.erf(", "tl.floor(", "tl.ceil("]
 
 /-- Reject an integer argument of a floating function. -/
@@ -1935,8 +1979,7 @@ def rejectIntegerFunctionArgument (env : Env) (stx : TSyntax `tritonExpr) : Macr
   let some head := stx.raw.getArgs[0]? | return
   unless head.isAtom do return
   let name := head.getAtomVal.trimAscii.toString
-  unless floatFunctionHeads.contains name || name.startsWith "libdevice." ||
-      name.startsWith "tl.extra.cuda.libdevice." do return
+  unless floatFunctionHeads.contains name || name.startsWith "libdevice." do return
   let some argument := stx.raw.getArgs[1]? | return
   if (operandInteger? env ⟨argument⟩).isSome || boolLiteralSyntax env ⟨argument⟩ then
     Macro.throwErrorAt argument ((name.dropEnd 1).toString ++
@@ -2839,7 +2882,7 @@ def rejectFloatingOperand (ctx : String) (e : EOut) : MacroM Unit := do
 def ensureAlgorithmOnly (ctx : String) (e : EOut) : MacroM Unit := do
   if e.computeTerm.isSome then
     Macro.throwError
-      (ctx ++ ": compute-only expressions such as runtime tl.bitcast must be assigned or stored directly before algorithm-layer composition")
+      (ctx ++ ": assign this operand to a variable first; the DSL does not read it inside another expression")
 
 /-- Emit the algorithm-side `Op.const` term for a finite fp32 bit pattern.
 

@@ -152,7 +152,7 @@ def escapedLoopAlias (Y : RegionName) : ComputeKernel :=
     tl.store(p, gain)
   }
 
-/-- error: cannot determine tl.store destination dtype from the call signature -/
+/-- error: tl.where: the DSL does not choose between pointers; choose the offset, `p + tl.where(c, a, b)` -/
 #guard_msgs in
 def unsupportedPointerSelection (Y : RegionName) : ComputeKernel :=
   with_triton_signature gainSignature in

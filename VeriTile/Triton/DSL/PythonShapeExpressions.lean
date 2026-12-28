@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 
 /-! Compose natural call dimensions inside block-pointer shape/stride tuples.
@@ -18,7 +19,7 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let reject (id : Ident) : TermElabM Unit := do
     if names.contains id.getId.eraseMacroScopes then
       throwError "call dimensions used by shape expressions must remain immutable"
@@ -42,7 +43,7 @@ private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM 
       throwError "a loop cannot shadow a call dimension"
   for child in raw.getArgs do rejectWrites names child
 
-private partial def natural (names : List (Name × Ident)) (raw : Syntax) : MacroM (TSyntax `term) := do
+private partial def natural (names : List (Name × Ident)) (raw : Syntax) : MacroM (TSyntax `term) := withRef raw do
   let e : TSyntax `tritonExpr:=⟨raw⟩
   match e with
   | `(tritonExpr| $n:num) => `(($n:num : Nat))
@@ -69,7 +70,7 @@ private def shapeEntry (names : List (Name × Ident)) (e : TSyntax `tritonExpr) 
   | `(tritonExpr| $_id:ident) => return e
   | _ => `(tritonExpr| $($n))
 
-private partial def lower (names : List (Name × Ident)) (raw : Syntax) : MacroM Syntax := do
+private partial def lower (names : List (Name × Ident)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind==choiceKind then return ← lower names raw[0]!
   if let `(tritonStmt| tl.static_assert($_:tritonExpr $[, $_:str]?)) := raw then
     Macro.throwError "static shape assertions must occur at the top level of the copied body"
@@ -107,9 +108,8 @@ private partial def lower (names : List (Name × Ident)) (raw : Syntax) : MacroM
     let value ← elabTerm value none
     if ← isDefEq (← inferType value) (mkConst ``Nat) then arguments:=arguments++[(name.getId.eraseMacroScopes,value)]
   let prepared ← PythonFullConstructors.prepareSource stx
-  let source:=prepared.getArgs.back!.getAtomVal
-  let .ok parsed := Parser.runParserCategory (← getEnv) `term ("lowered_triton "++source)
-    | throwError "expected complete shape-bearing source"
+  let raw:=prepared.getArgs.back!
+  let parsed ← BodyReader.readWritten raw (BodyReader.statements raw)
   let parsed ← liftMacroM (PositionalBlockPointer.normalize parsed)
   rejectWrites (arguments.map Prod.fst) parsed
   let used:=ids parsed++ids stx
@@ -140,7 +140,7 @@ private partial def lower (names : List (Name × Ident)) (raw : Syntax) : MacroM
           unless ← isDefEq a b do throwError "static shape assertion is not established by the caller"
           continue
         selected:=selected.push (⟨← liftMacroM (lower names statement)⟩ : TSyntax `tritonStmt)
-      let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n" (selected.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
+      let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (selected.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
       let call:=prepared.setArgs (prepared.getArgs.set! (prepared.getArgs.size-1) raw)
       CallSignature.elaborateInvocation call expected
   freeze arguments []

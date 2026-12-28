@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 
 /-! Source typing for packed integer unpacking. Read-only literal aliases
@@ -169,7 +170,7 @@ private partial def kind (facts : Facts) (e : TSyntax `tritonExpr) : Kind :=
     | _,_=>if integral ka && integral kb then .integer else .unknown
   | _=>.unknown
 
-private partial def promote (facts : Facts) (raw : Syntax) : MacroM Syntax := do
+private partial def promote (facts : Facts) (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw:=raw.setArgs (← raw.getArgs.mapM (promote facts))
   if let `(tritonExpr| $left:tritonExpr * $right:tritonExpr):=raw then
     for (integer,floating,flipped) in [(left,right,Bool.false),(right,left,Bool.true)] do
@@ -245,14 +246,12 @@ private def prepare (stx : Syntax) : TermElabM Syntax := do
     let .lit (.strVal name) ← whnf value | throwError "constexpr names must be literal"
     return name.toName
   let stx ← PythonFullConstructors.prepareSource stx
-  let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
-    | .ok source=>pure source | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed=>pure (choose parsed) | .error message=>throwError "{message}"
+  let source ← BodyReader.normalized stx.getArgs.back!
+  let parsed := choose (← BodyReader.readWritten stx.getArgs.back! source)
   let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete packed source required"
   let body ← liftMacroM (constantAssignments constants body)
   let body ← liftMacroM (lower (integerAliases body) facts body)
-  let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n"
+  let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n"
     (body.1.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   return stx.setArgs (stx.getArgs.set! (stx.getArgs.size-1) raw)
 @[term_elab CallSignature.withCall]

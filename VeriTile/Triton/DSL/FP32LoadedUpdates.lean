@@ -19,7 +19,8 @@ private partial def pointer (names : List Name) (value : TSyntax `tritonExpr) : 
   | `(tritonExpr| $name:ident)=>names.contains name.getId.eraseMacroScopes
   | `(tritonExpr| ($value:tritonExpr))=>pointer names value
   | `(tritonExpr| $base:tritonExpr + $_:tritonExpr)=>pointer names base
-  | `(tritonExpr| tl.advance($base:tritonExpr, ($_:tritonExpr,*)))=>pointer names base
+  | `(tritonExpr| tl.advance($base:tritonExpr, ($_:tritonExpr,*)))
+  | `(tritonExpr| tl.advance($base:tritonExpr, [$_:tritonExpr,*]))=>pointer names base
   | `(tritonExpr| tl.make_block_ptr($_:ident=$base:tritonExpr,
       $_:ident=($_:tritonExpr,*), $_:ident=($_:tritonExpr,*), $_:ident=($_:tritonExpr,*),
       $_:ident=($_:tritonExpr,*), $_:ident=($_:num,*)))=>pointer names base

@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.StatementJitFunctions
 
 /-! Immutable local integer constexprs adjacent to explicit FP32 tensors use
@@ -23,7 +24,7 @@ private partial def natural? (value : TSyntax `tritonExpr) : Option Nat :=
   | `(tritonExpr| ($value:tritonExpr))=>natural? value
   | _=>none
 private partial def lower (constants : List (Name × TSyntax `tritonExpr))
-    (raw : Syntax) : MacroM Syntax := do
+    (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw:=raw.setArgs (← raw.getArgs.mapM (lower constants))
   let operands:=match raw with
     | `(tritonExpr| $x:tritonExpr / $y:tritonExpr)=>some (x,y,0)
@@ -49,10 +50,8 @@ private def source (text : String) : TermElabM String := do
   let base ← `(with_triton_call ({} : CallSignature) call_args [] in triton {})
   let prepared ← PythonFullConstructors.prepareSource
     (base.raw.setArgs (base.raw.getArgs.set! (base.raw.getArgs.size-1) (Syntax.atom .none ("{\n"++text++"\n}"))))
-  let normalized ← match RawSourceText.normalize prepared.getArgs.back!.getAtomVal with
-    | .ok value=>pure value | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++normalized++"\n}") with
-    | .ok value=>pure (first value) | .error message=>throwError "{message}"
+  let normalized ← BodyReader.normalized prepared.getArgs.back!
+  let parsed := first (← BodyReader.readWritten prepared.getArgs.back! normalized)
   let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete helper body required"
   let mut constants:List (Name × TSyntax `tritonExpr):=[]
   let mut result:Array (TSyntax `tritonStmt):=#[]

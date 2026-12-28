@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.OptionalPointers
 
 /-! Immutable optional string constexpr parameters. Presence and equality
@@ -19,7 +20,7 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
 
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for op in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun s=>s.isAtom && s.getAtomVal.trimAscii.toString==op) then
@@ -30,7 +31,7 @@ private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM 
         (ids b).any names.contains then throwError "a loop cannot shadow an optional string constexpr"
   for arg in raw.getArgs do rejectWrites names arg
 
-private partial def lower (values : List (Name × Ident)) (raw : Syntax) : MacroM Syntax := do
+private partial def lower (values : List (Name × Ident)) (raw : Syntax) : MacroM Syntax := withRef raw do
   match (⟨raw⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| $id:ident is not None) =>
     if let some (_,value) := values.find? (fun p=>p.1==id.getId.eraseMacroScopes) then
@@ -69,13 +70,10 @@ def elaborateInvocation : TermElab := fun stx expected => do
     let value ← elabTerm (mkIdent name.toName) none
     if ← isDefEq (← inferType value) (mkApp (mkConst ``Option [Level.zero]) (mkConst ``String)) then
       options:=options++[(name.toName,value)]
-  if options.isEmpty then return ← PythonInlineSuites.elaborateInvocation stx expected
+  if options.isEmpty then return ← CallSignature.elaborateInvocation stx expected
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source | .error message => throwErrorAt raw "{message}"
-  let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   rejectWrites (options.map Prod.fst) parsed
   let used := ids parsed ++ ids stx
   let rec freeze (todo : List (Name × Expr)) (values : List (Name × Ident)) : TermElabM Expr := do

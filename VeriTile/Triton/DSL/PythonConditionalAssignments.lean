@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.BooleanCallControl
 import VeriTile.Triton.DSL.PythonConditionGrouping
 import VeriTile.Triton.DSL.PythonFullConstructors
@@ -36,7 +37,7 @@ private partial def hasLoad (raw : Syntax) : Bool :=
     | _=>Bool.false
   loaded || raw.getArgs.any hasLoad
 
-private partial def select (raw : Syntax) : TermElabM Syntax := do
+private partial def select (raw : Syntax) : TermElabM Syntax := withRef raw do
   if raw.getKind==choiceKind then return ← select raw[0]!
   if let `(tritonExpr| tl.load($pointer:tritonExpr $[, $kwargs:tritonMemKwarg]*).to($dtype:tritonDType)) := raw then
     let floating := match dtype with
@@ -76,13 +77,11 @@ private partial def select (raw : Syntax) : TermElabM Syntax := do
 
 private def prepare (stx : Syntax) : TermElabM Syntax := do
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source=>pure source | .error message=>throwErrorAt raw message
+  let source ← BodyReader.normalized raw
   let lines ← (source.splitOn "\n").mapM fun line=>match groupLine line with
     | .ok value=>pure value | .error message=>throwErrorAt raw message
-  let source:=PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames (String.intercalate "\n" lines)))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed=>pure parsed | .error message=>throwErrorAt raw message
+  let source:=String.intercalate "\n" lines
+  let parsed ← BodyReader.readWritten raw source
   let parsed ← select parsed
   let `(lowered_triton { $body:tritonStmt* }) := parsed | throwError "expected complete conditional source"
   let body ← liftMacroM (RawBodyNestedLoads.lower body.toList)
@@ -154,10 +153,8 @@ private def decrementAliases (stx : Syntax) (profile : Expr) : TermElabM Syntax 
         | throwError "pointer name must be a string"
       names:=Name.mkSimple name::names
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source=>pure source | .error message=>throwErrorAt raw message
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed=>pure parsed | .error message=>throwErrorAt raw message
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $body:tritonStmt* }) := parsed | throwError "expected pointer source"
   let body ← splitDecrements names body
   let source:=String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))
@@ -170,9 +167,9 @@ def elaborateCall : TermElab := fun stx expected=> do
   let profile ← elabTermEnsuringType stx[1] (mkConst ``VeriTile.Triton.CallSignature)
   let names ← mkAppM ``VeriTile.Triton.CallSignature.constexpr #[profile]
   if ← booleanArgument names then BooleanCallControl.elaborateInvocation stx expected
-  else PythonInlineSuites.elaborateInvocation (← decrementAliases stx profile) expected
+  else CallSignature.elaborateInvocation (← decrementAliases stx profile) expected
 
 @[term_elab CallSignature.withSignature]
 def elaborateSignature : TermElab := fun stx expected=> do
-  PythonInlineSuites.elaborateSignature (← prepare stx) expected
+  CallSignature.elaborateSignature (← prepare stx) expected
 end VeriTile.Triton.DSL.PythonConditionalAssignments

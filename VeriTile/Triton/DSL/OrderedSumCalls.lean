@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 import VeriTile.Triton.DSL.WelfordSource
 
@@ -24,12 +25,13 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 
-private partial def constants (values : List (Name × TSyntax `num)) (raw : Syntax) : MacroM Syntax := do
+private partial def constants (values : List (Name × TSyntax `num)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| $id:ident) := raw then
     if let some (_,value) := values.find? (fun p => p.1==id.getId.eraseMacroScopes) then
       return (← `(tritonExpr| $value:num)).raw
   let args := raw.getArgs.toList
-  for operator in ["=",":=","+=","-=","*=","/=",">>="] do
+  -- The `=` of a statement; the one of an argument assigns nothing.
+  if !(args.head?.any (·.isAtom)) then for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
       if ((args.take i).flatMap ids).any (fun name => values.any (fun p => p.1==name)) then
         Macro.throwError "specialized natural constexpr arguments must remain immutable"
@@ -39,7 +41,7 @@ private partial def constants (values : List (Name × TSyntax `num)) (raw : Synt
       Macro.throwError "a loop cannot shadow a specialized natural constexpr"
   return raw.setArgs (← raw.getArgs.mapM (constants values))
 
-private partial def lower (trees : List (Name × Ident)) (raw : Syntax) : MacroM (Syntax × List Name) := do
+private partial def lower (trees : List (Name × Ident)) (raw : Syntax) : MacroM (Syntax × List Name) := withRef raw do
   if raw.getKind==choiceKind then return ← lower trees raw[0]!
   if let `(tritonStmt| $out:ident = $value:tritonExpr) := raw then
     if let some (name,tree) := trees.find? (fun p => p.1==out.getId.eraseMacroScopes) then
@@ -73,12 +75,8 @@ private partial def lower (trees : List (Name × Ident)) (raw : Syntax) : MacroM
       let value ← whnf value
       if let .lit (.natVal n) := value then
         values:=values++[(name.toName,⟨Syntax.mkNumLit (toString n)⟩)]
-  let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
-    | .ok value => pure value | .error message => throwError "{message}"
-  let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize
-    (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok value => pure value | .error message => throwError "{message}"
+  let source ← BodyReader.normalized stx.getArgs.back!
+  let parsed ← BodyReader.readWritten stx.getArgs.back! source
   let parsed ← liftMacroM (constants values parsed)
   let mut bindings : List (Name × Expr) := []
   for binding in stx[8].getSepArgs do
@@ -109,7 +107,7 @@ private partial def lower (trees : List (Name × Ident)) (raw : Syntax) : MacroM
       unless trees.all (fun p => (used.filter (·==p.1)).length==1) do
         throwError "each ordered sum destination must occur exactly once"
       let `(lowered_triton { $stmts:tritonStmt* }) := body | throwError "expected a complete source body"
-      let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n" (stmts.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
+      let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (stmts.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
       let base:=mkNode ``CallSignature.withCall #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[10],stx[11],raw]
       PythonFullConstructors.elaborateInvocation base expected
   freeze bindings []

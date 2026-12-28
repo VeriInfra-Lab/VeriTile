@@ -57,7 +57,7 @@ syntax (name := tritonRandRoundsKw) "tl.rand(" tritonExpr ", " tritonExpr "," "n
 -- Generated only by the source-profile prepass; a direct surface use is rejected.
 syntax (name := tritonRandProfiled) "tl.__rand_profiled(" term ", " tritonExpr ", " tritonExpr ")" : tritonExpr
 -- Only explicitly bound source helpers are admitted by the random prepass.
-syntax (name := tritonSourceHelperCall) (priority := low) ident "(" tritonExpr ")" : tritonExpr
+syntax:max (name := tritonSourceHelperCall) (priority := low) ident "(" tritonExpr ")" : tritonExpr
 -- A Triton tensor method `x.f(args)` is `tl.f(x, args)` (Triton 3.7.1 binds
 -- each tensor member with `_tensor_member_fn`). These forms are only parsed
 -- here; the `triton { }` elaborator rewrites them to the function call before
@@ -101,45 +101,26 @@ syntax "tl.fdiv(" tritonExpr ", " tritonExpr ", " ident "=" tritonExpr ")" : tri
 syntax "tl.sqrt_rn(" tritonExpr ")" : tritonExpr
 syntax "tl.exp(" tritonExpr ")" : tritonExpr
 syntax "libdevice.exp(" tritonExpr ")" : tritonExpr
-syntax "tl.extra.cuda.libdevice.exp(" tritonExpr ")" : tritonExpr
 syntax "libdevice.log(" tritonExpr ")" : tritonExpr
-syntax "tl.extra.cuda.libdevice.log(" tritonExpr ")" : tritonExpr
 syntax "libdevice.expm1(" tritonExpr ")" : tritonExpr
-syntax "tl.extra.cuda.libdevice.expm1(" tritonExpr ")" : tritonExpr
 syntax "libdevice.log1p(" tritonExpr ")" : tritonExpr
-syntax "tl.extra.cuda.libdevice.log1p(" tritonExpr ")" : tritonExpr
 syntax "tl.exp2(" tritonExpr ")" : tritonExpr
-syntax "tl.math.exp2(" tritonExpr ")" : tritonExpr
-syntax "tl.extra.cuda.libdevice.pow(" tritonExpr ", " tritonExpr ")" : tritonExpr
+syntax "libdevice.pow(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.log(" tritonExpr ")" : tritonExpr
 syntax "tl.log2(" tritonExpr ")" : tritonExpr
-syntax "tl.math.log2(" tritonExpr ")" : tritonExpr
 syntax "tl.sigmoid(" tritonExpr ")" : tritonExpr
 syntax "tl.sqrt(" tritonExpr ")" : tritonExpr
-syntax "tl.math.rsqrt(" tritonExpr ")" : tritonExpr
 syntax "tl.rsqrt(" tritonExpr ")" : tritonExpr
 syntax "libdevice.rsqrt(" tritonExpr ")" : tritonExpr
-syntax "tl.extra.cuda.libdevice.rsqrt(" tritonExpr ")" : tritonExpr
-syntax "tl.tanh(" tritonExpr ")" : tritonExpr
 syntax "libdevice.tanh(" tritonExpr ")" : tritonExpr
-syntax "tl.extra.cuda.libdevice.tanh(" tritonExpr ")" : tritonExpr
 syntax "tl.sin(" tritonExpr ")" : tritonExpr
-syntax "tl.math.sin(" tritonExpr ")" : tritonExpr
 syntax "tl.cos(" tritonExpr ")" : tritonExpr
-syntax "tl.tan(" tritonExpr ")" : tritonExpr
-syntax "tl.atan(" tritonExpr ")" : tritonExpr
-syntax "tl.cosh(" tritonExpr ")" : tritonExpr
-syntax "tl.sinh(" tritonExpr ")" : tritonExpr
 syntax "libdevice.tan(" tritonExpr ")" : tritonExpr
-syntax "tl.extra.cuda.libdevice.tan(" tritonExpr ")" : tritonExpr
 syntax "libdevice.atan(" tritonExpr ")" : tritonExpr
-syntax "tl.extra.cuda.libdevice.atan(" tritonExpr ")" : tritonExpr
 syntax "libdevice.cosh(" tritonExpr ")" : tritonExpr
-syntax "tl.extra.cuda.libdevice.cosh(" tritonExpr ")" : tritonExpr
 syntax "libdevice.sinh(" tritonExpr ")" : tritonExpr
-syntax "tl.extra.cuda.libdevice.sinh(" tritonExpr ")" : tritonExpr
 syntax "tl.erf(" tritonExpr ")" : tritonExpr
-syntax "tl.extra.cuda.libdevice.erf(" tritonExpr ")" : tritonExpr
+syntax "libdevice.erf(" tritonExpr ")" : tritonExpr
 syntax "tl.abs(" tritonExpr ")" : tritonExpr
 syntax "tl.clamp(" tritonExpr ", " tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.floor(" tritonExpr ")" : tritonExpr
@@ -161,18 +142,12 @@ syntax (name := tritonAddSanitize) "tl.add(" tritonExpr ", " tritonExpr ", " tri
 syntax (name := tritonSubSanitize) "tl.sub(" tritonExpr ", " tritonExpr ", " tritonSanitizeArg ")" : tritonExpr
 syntax (name := tritonMulSanitize) "tl.mul(" tritonExpr ", " tritonExpr ", " tritonSanitizeArg ")" : tritonExpr
 
-/-- `propagate_nan` of `tl.minimum`, `tl.maximum` and `tl.clamp`, by keyword or
-as the last positional argument. `tl.PropagateNan.NONE` is the default: a NaN
-operand is ignored when the other is a number. With `tl.PropagateNan.ALL` a
-NaN operand is the result (in `tl.clamp`, a NaN `x`). -/
-declare_syntax_cat tritonPropagateNanArg
-syntax "tl.PropagateNan.ALL" : tritonPropagateNanArg
-syntax "tl.PropagateNan.NONE" : tritonPropagateNanArg
-syntax "propagate_nan=" "tl.PropagateNan.ALL" : tritonPropagateNanArg
-syntax "propagate_nan=" "tl.PropagateNan.NONE" : tritonPropagateNanArg
-syntax (name := tritonMaximumNan) "tl.maximum(" tritonExpr ", " tritonExpr ", " tritonPropagateNanArg ")" : tritonExpr
-syntax (name := tritonMinimumNan) "tl.minimum(" tritonExpr ", " tritonExpr ", " tritonPropagateNanArg ")" : tritonExpr
-syntax (name := tritonClampNan) "tl.clamp(" tritonExpr ", " tritonExpr ", " tritonExpr ", " tritonPropagateNanArg ")" : tritonExpr
+/-- `propagate_nan` of `tl.minimum`, `tl.maximum` and `tl.clamp`. Without it a
+NaN operand is ignored when the other is a number. With `tl.PropagateNan.ALL`
+a NaN operand is the result (in `tl.clamp`, a NaN `x`). -/
+syntax (name := tritonMaximumNan) "tl.maximum(" tritonExpr ", " tritonExpr ", " "propagate_nan=" "tl.PropagateNan.ALL" ")" : tritonExpr
+syntax (name := tritonMinimumNan) "tl.minimum(" tritonExpr ", " tritonExpr ", " "propagate_nan=" "tl.PropagateNan.ALL" ")" : tritonExpr
+syntax (name := tritonClampNan) "tl.clamp(" tritonExpr ", " tritonExpr ", " tritonExpr ", " "propagate_nan=" "tl.PropagateNan.ALL" ")" : tritonExpr
 syntax (name := tritonUnsanitized) "tl.__unsanitized(" tritonExpr ")" : tritonExpr
 syntax "min(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "max(" tritonExpr ", " tritonExpr ")" : tritonExpr
@@ -212,11 +187,9 @@ syntax:max (name := tritonIdentMethodBitcast) ident noWs "." "to" "(" tritonDTyp
 syntax (name := tritonIdentMethodBitcastSpaced) ident "." "to" "(" tritonDType "," "bitcast=True" ")" : tritonExpr
 syntax:max (name := tritonDottedIdentMethodBitcast) ident noWs "(" tritonDType "," "bitcast=True" ")" : tritonExpr
 
-syntax "tl.extra.cuda.libdevice.llrint(" tritonExpr ")" : tritonExpr
+syntax "libdevice.llrint(" tritonExpr ")" : tritonExpr
 -- Compute-only classifiers are initially supported as direct assignment RHSs.
 -- Nested use is rejected until Bool compute-expression composition is modeled.
-syntax "tl.extra.cuda.libdevice.finitef(" tritonExpr ")" : tritonExpr
-syntax "tl.extra.cuda.libdevice.isfinited(" tritonExpr ")" : tritonExpr
 syntax "libdevice.finitef(" tritonExpr ")" : tritonExpr
 syntax "libdevice.isfinited(" tritonExpr ")" : tritonExpr
 syntax:max (name := tritonMethodCastDTypeIdent) tritonExpr:max noWs "." "to" "(" ident "." ident ")" : tritonExpr
@@ -237,23 +210,16 @@ syntax:max (name := tritonMethodCastElementTy) tritonExpr:max noWs "." "to" "(" 
 syntax:max (name := tritonMethodCastElementTyIdent) tritonExpr:max noWs "." "to" "(" ident "." ident "." ident ")" : tritonExpr
 syntax:max (name := tritonIdentMethodCastElementTyIdent) ident noWs "." "to" "(" ident "." ident "." ident ")" : tritonExpr
 syntax (name := tritonIdentMethodCastElementTyIdentSpaced) ident "." "to" "(" ident "." ident "." ident ")" : tritonExpr
--- Layout hints: one value, or one value for each axis as a list or a tuple.
+-- Layout hints: one value, or one value for each axis.
 syntax "tl.multiple_of(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
-syntax "tl.multiple_of(" tritonExpr ", " "(" tritonExpr ", " tritonExpr,*,? ")" ")" : tritonExpr
 syntax "tl.max_contiguous(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
-syntax "tl.max_contiguous(" tritonExpr ", " "(" tritonExpr ", " tritonExpr,*,? ")" ")" : tritonExpr
 syntax "tl.max_constancy(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
-syntax "tl.max_constancy(" tritonExpr ", " "(" tritonExpr ", " tritonExpr,*,? ")" ")" : tritonExpr
 syntax "tl.multiple_of(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.max_constancy(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax "tl.unsqueeze(" tritonExpr ", " num ")" : tritonExpr
 syntax "tl.unsqueeze(" tritonExpr ", " "-" num ")" : tritonExpr
-syntax "tl.unsqueeze(" tritonExpr ", " &"dim" "=" num ")" : tritonExpr
-syntax "tl.unsqueeze(" tritonExpr ", " &"dim" "=" "-" num ")" : tritonExpr
 syntax "tl.squeeze(" tritonExpr ", " num ")" : tritonExpr
 syntax "tl.squeeze(" tritonExpr ", " "-" num ")" : tritonExpr
-syntax "tl.squeeze(" tritonExpr ", " &"dim" "=" num ")" : tritonExpr
-syntax "tl.squeeze(" tritonExpr ", " &"dim" "=" "-" num ")" : tritonExpr
 syntax "tl.cat(" tritonExpr ", " tritonExpr (atomic("," &"can_reorder") "=" ident)? ("," &"dim" "=" num)? ")" : tritonExpr
 syntax "tl.xor_sum(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 syntax "tl.topk(" tritonExpr ", " num ("," &"dim" "=" num)? ")" : tritonExpr
@@ -261,8 +227,6 @@ syntax "tl.histogram(" tritonExpr ", " num ("," &"mask" "=" tritonExpr)? ")" : t
 syntax "tl.bitonic_merge(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 syntax "tl.gather(" tritonExpr ", " tritonExpr ", " num ")" : tritonExpr
 syntax "tl.gather(" tritonExpr ", " tritonExpr ", " "-" num ")" : tritonExpr
-syntax "tl.gather(" tritonExpr ", " tritonExpr ", " "axis" "=" num ")" : tritonExpr
-syntax "tl.gather(" tritonExpr ", " tritonExpr ", " "axis" "=" "-" num ")" : tritonExpr
 syntax "tl.reduce_or(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 syntax "tl.to_tensor(" tritonExpr ")" : tritonExpr
 syntax "tl.umulhi(" tritonExpr ", " tritonExpr ")" : tritonExpr
@@ -334,6 +298,8 @@ syntax "axis" "=" num : tritonReduceKwarg
 syntax "axis" "=" "-" num : tritonReduceKwarg
 syntax "-" num : tritonReduceKwarg
 syntax "axis" "=" "None" : tritonReduceKwarg
+/-- An axis that is no literal; `wrapNegativeAxes` rejects it. -/
+syntax (name := tritonComputedAxis) (priority := low) "axis" "=" tritonExpr : tritonReduceKwarg
 syntax num : tritonReduceKwarg
 syntax "keep_dims" "=" "false" : tritonReduceKwarg
 syntax "keep_dims" "=" "true" : tritonReduceKwarg
@@ -360,7 +326,6 @@ syntax "tl.sum(" tritonExpr ", " "axis" "=" num ", " "tree=" "$(" term ")"
 syntax "tl.max(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 syntax "tl.softmax(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 syntax "tl.min(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
-syntax "tl.max(" tritonExpr ", " tritonExpr ")" : tritonExpr
 syntax ident : tritonScanOp
 syntax "tl.cumsum(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 syntax "tl.cumprod(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
@@ -402,26 +367,19 @@ syntax:max tritonExpr:max noWs "[" ident "]" : tritonExpr
 -- An index of unit axes: any number of `:` and `None`, as Triton reads
 -- `x[:, None, :]`. A trailing comma is Python's one-entry tuple.
 syntax:max tritonExpr:max noWs "[" tritonIndex,+,? "]" : tritonExpr
+-- `len(x.shape)`; written by `PythonReader`.
+syntax "tl.__rank(" ident ")" : tritonExpr
 syntax "tl.expand_dims(" tritonExpr ", " tritonReduceKwarg ")" : tritonExpr
 syntax "tl.expand_dims(" tritonExpr ", " num ")" : tritonExpr
 
 syntax "tl.trans(" tritonExpr ")" : tritonExpr
 syntax "tl.permute(" tritonExpr ", " "[" num,* "]" ")" : tritonExpr
--- Triton 3.7.1 also takes the permutation as separate arguments or as a
--- tuple, and `tl.trans` with explicit dims is `tl.permute`.
-syntax "tl.permute(" tritonExpr ", " num ", " num,+ ")" : tritonExpr
-syntax "tl.permute(" tritonExpr ", " "(" num ", " num,+ ")" ")" : tritonExpr
-syntax "tl.trans(" tritonExpr ", " num ", " num,+ ")" : tritonExpr
-syntax "tl.trans(" tritonExpr ", " "(" num ", " num,+ ")" ")" : tritonExpr
+-- `tl.trans` with dimensions is `tl.permute`.
+syntax "tl.trans(" tritonExpr ", " "[" num,* "]" ")" : tritonExpr
 syntax "tl.reshape(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
--- Triton 3.7.1 also takes the shape as a tuple, as separate arguments or as
--- one number, and accepts `can_reorder=False`; each is the list form.
+-- A module for pasted bodies reads the shape as a tuple.
 syntax "tl.reshape(" tritonExpr ", " "(" tritonExpr,*,? ")" ")" : tritonExpr
-syntax "tl.reshape(" tritonExpr ", " "(" tritonExpr "," ")" ")" : tritonExpr
-syntax "tl.reshape(" tritonExpr ", " num ")" : tritonExpr
-syntax "tl.reshape(" tritonExpr ", " tritonExpr ", " tritonExpr,+ ")" : tritonExpr
 syntax "tl.reshape(" tritonExpr ", " "[" tritonExpr,* "]" ", " &"can_reorder" "=" ident ")" : tritonExpr
-syntax "tl.reshape(" tritonExpr ", " "(" tritonExpr,*,? ")" ", " &"can_reorder" "=" ident ")" : tritonExpr
 syntax "tl.view(" tritonExpr ", " "[" tritonExpr,* "]" ")" : tritonExpr
 syntax "tl.ravel(" tritonExpr ")" : tritonExpr
 syntax "tl.flip(" tritonExpr ", " num ")" : tritonExpr
@@ -470,19 +428,21 @@ which Triton decides when it compiles the kernel. -/
 syntax:50 (name := tritonElementTypeIs) atomic(ident " == " tritonDType) : tritonExpr
 syntax:50 (name := tritonElementTypeIsNot) atomic(ident " != " tritonDType) : tritonExpr
 
+-- Python binds `|`, `^`, `&`, the shifts, `+` and `*` in this order, `*` most
+-- strongly.
 syntax:60 tritonExpr:60 " + " tritonExpr:61 : tritonExpr
 syntax:60 tritonExpr:60 " - " tritonExpr:61 : tritonExpr
-syntax:55 tritonExpr:55 " & " tritonExpr:56 : tritonExpr
+syntax:56 tritonExpr:56 " & " tritonExpr:57 : tritonExpr
 syntax:45 tritonExpr:45 " and " tritonExpr:46 : tritonExpr
 syntax:40 tritonExpr:40 " or " tritonExpr:41 : tritonExpr
 syntax:55 tritonExpr:55 " ^ " tritonExpr:56 : tritonExpr
 syntax:54 tritonExpr:54 " | " tritonExpr:55 : tritonExpr
-syntax:75 "~" tritonExpr:76 : tritonExpr
+syntax:75 "~" tritonExpr:75 : tritonExpr
 -- Python: `not a == b` is `not (a == b)`.
 syntax:48 "not " tritonExpr:48 : tritonExpr
-syntax:75 "-" tritonExpr:76 : tritonExpr
-syntax:65 tritonExpr:65 " << " tritonExpr:66 : tritonExpr
-syntax:65 tritonExpr:65 " >> " tritonExpr:66 : tritonExpr
+syntax:75 "-" tritonExpr:75 : tritonExpr
+syntax:58 tritonExpr:58 " << " tritonExpr:59 : tritonExpr
+syntax:58 tritonExpr:58 " >> " tritonExpr:59 : tritonExpr
 syntax:70 tritonExpr:70 " * " tritonExpr:71 : tritonExpr
 syntax:70 tritonExpr:70 " / " tritonExpr:71 : tritonExpr
 syntax:70 tritonExpr:70 " // " tritonExpr:71 : tritonExpr
@@ -597,6 +557,7 @@ syntax ident " = " "tl.swizzle2d(" tritonExpr ", " tritonExpr ", " tritonExpr ",
   tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax (name := tritonTupleBind) ident " = " tritonExpr ", " tritonExpr (", " tritonExpr)* : tritonStmt
 syntax (name := tritonTupleBindParen) ident " = " "(" tritonExpr ", " tritonExpr (", " tritonExpr)* ")" : tritonStmt
+syntax (name := tritonTupleBindOne) ident " = " "(" tritonExpr "," ")" : tritonStmt
 syntax (name := tritonTupleUnpack) ident ", " ident (", " ident)* " = " ident : tritonStmt
 syntax ident ", " ident " := " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
 syntax ident ", " "_" " = " "tl.broadcast(" tritonExpr ", " tritonExpr ")" : tritonStmt
@@ -619,9 +580,6 @@ syntax (name := tritonIsNotNone) ident &" is " "not " "None" : tritonExpr
 syntax (name := tritonIsNone) ident &" is " "None" : tritonExpr
 syntax (name := tritonSemicolon) ";" : tritonStmt
 syntax (name := tritonSplitVariable) (priority := low) ident " = " "tl.split(" tritonExpr ")" : tritonStmt
-/-- The word `assert`, which stays an ordinary name in Lean. -/
-def assertWord : Lean.ParserDescr := .nonReservedSymbol "assert" Bool.true
-syntax (name := tritonAssert) assertWord tritonExpr (", " str)? : tritonStmt
 syntax (name := tritonAnnAssign) ident " : " (tritonDType <|> ident) " = " tritonExpr : tritonStmt
 syntax (name := tritonTargetTuple) "(" (ident <|> "_") ", " (ident <|> "_") (", " (ident <|> "_"))* ")" " = "
   tritonExpr (", " tritonExpr)* : tritonStmt
@@ -634,8 +592,6 @@ syntax (name := tritonPass) statementStart "pass" : tritonStmt
 syntax (name := tritonDocstring) statementStart str+ : tritonStmt
 /-- An expression alone on its line. -/
 syntax (name := tritonExprStmt) (priority := 10) statementStart tritonExpr : tritonStmt
-syntax ident " := " "tl.max(" tritonExpr ", " num ")" : tritonStmt
-syntax ident " = " "tl.max(" tritonExpr ", " num ")" : tritonStmt
 syntax ident " := " tritonExpr : tritonStmt
 syntax ident " = " tritonExpr : tritonStmt
 syntax ident " += " tritonExpr : tritonStmt
@@ -671,16 +627,21 @@ syntax ident ", " ident " := " "tl.min(" tritonExpr ("," tritonReduceKwarg)* ")"
 syntax "tl.async_copy(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonStmt
 syntax "tl.async_wait()" : tritonStmt
 syntax "tl.debug_barrier()" : tritonStmt
-syntax "tl.static_print(" term ")" : tritonStmt
+/-- What a statement reads besides its operands: the names in an f-string, and
+the arguments of `tl.static_print`. `PythonReader` writes it. -/
+syntax tritonReads := "," &"reads" "=" "[" tritonExpr,* "]"
+syntax "tl.static_print(" str (tritonReads)? ")" : tritonStmt
 syntax "tl.static_assert(" tritonExpr ("," str)? ")" : tritonStmt
-syntax "tl.device_assert(" tritonExpr ("," str)? ("," &"mask" "=" tritonExpr)? ")" : tritonStmt
+syntax "tl.device_assert(" tritonExpr "," str (atomic("," &"mask" "=") tritonExpr)? (tritonReads)? ")" : tritonStmt
 syntax "tl.assume(" tritonExpr ")" : tritonStmt
-syntax "tl.device_print(" str (atomic("," tritonExpr notFollowedBy("=")))* ("," &"hex" "=" ident)? ")" : tritonStmt
+syntax "tl.device_print(" str (atomic("," tritonExpr notFollowedBy("=")))* (atomic("," &"hex" "=") tritonExpr)?
+  (tritonReads)? ")" : tritonStmt
 syntax (name := tritonReturn) "return" : tritonStmt
 syntax "tl.for " ident " in " "$(" term ")" " { " tritonStmt* " }" : tritonStmt
 syntax "tl.for " ident " in " num " { " tritonStmt* " }" : tritonStmt
 syntax "for " ident " in " "range(" tritonExpr ")" " { " tritonStmt* " }" : tritonStmt
-syntax "for " ident " in " "range(" "$(" term ")" ", " "$(" term ")" ", " "$(" term ")" ")" " { " tritonStmt* " }" : tritonStmt
+-- It is an expression loop as well: with the higher priority there is one reading.
+syntax (priority := high) "for " ident " in " "range(" "$(" term ")" ", " "$(" term ")" ", " "$(" term ")" ")" " { " tritonStmt* " }" : tritonStmt
 syntax "for " ident " in " "range(" tritonExpr ", " tritonExpr ")" " { " tritonStmt* " }" : tritonStmt
 syntax "for " ident " in " "range(" tritonExpr ", " tritonExpr ", " tritonExpr ")" " { " tritonStmt* " }" : tritonStmt
 syntax "for " ident " in " "tl.static_range(" "$(" term ")" ")" " { " tritonStmt* " }" : tritonStmt

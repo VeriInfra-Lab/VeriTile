@@ -69,7 +69,7 @@ theorem full_safetyBF16 {α : Type} [Inhabited α] (M : Algebra α) (bounds : Re
     TraceSafe M bounds (copied X Y N B .bf16) entry ↔ TraceSafe M bounds (referenceBF16 X Y N B) entry := by
   rw [full_programBF16]
 
-/-- error: <input>:2:0: expected '}' -/
+/-- error: the DSL does not support the statement `OUT_DTYPE = 0` -/
 #guard_msgs in
 def mutated (X Y : RegionName) (N B : Nat) («OUT_DTYPE» : FloatDType) : ComputeKernel :=
   with_triton_call signature call_args [N := N] in triton {
@@ -77,7 +77,7 @@ def mutated (X Y : RegionName) (N B : Nat) («OUT_DTYPE» : FloatDType) : Comput
     value = tl.load(X).to(OUT_DTYPE)
   }
 
-/-- error: <input>:2:4: expected identifier -/
+/-- error: the DSL does not read `OUT_DTYPE in range(2)` here, in the statement `for OUT_DTYPE in range(2):` -/
 #guard_msgs in
 def loop_shadow (X Y : RegionName) (N B : Nat) («OUT_DTYPE» : FloatDType) : ComputeKernel :=
   with_triton_call signature call_args [N := N] in triton {
@@ -85,7 +85,7 @@ def loop_shadow (X Y : RegionName) (N B : Nat) («OUT_DTYPE» : FloatDType) : Co
         value = tl.load(X).to(OUT_DTYPE)
   }
 
-/-- error: <input>:2:8: expected '(', 'tl.max(', 'tl.swizzle2d(', tritonExpr or tritonTupleCall -/
+/-- error: the DSL does not read `OUT_DTYPE` here, in the statement `value = OUT_DTYPE` -/
 #guard_msgs in
 def runtime_use (X Y : RegionName) (N B : Nat) («OUT_DTYPE» : FloatDType) : ComputeKernel :=
   with_triton_call signature call_args [N := N] in triton {

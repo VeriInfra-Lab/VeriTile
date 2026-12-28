@@ -17,13 +17,13 @@ elab "#rejects_source " source:str message:str : command => do
 
 /-! A fill without a dtype. -/
 
-/-- error: tl.zeros: missing a required argument: 'dtype'; Triton takes tl.zeros(shape, dtype) -/
+/-- error: tl.zeros: missing a required argument: 'dtype' -/
 #guard_msgs (error) in
 def zeros : ComputeKernel := triton {
   z = tl.zeros([4])
 }
 
-/-- error: tl.full: missing a required argument: 'dtype'; Triton takes tl.full(shape, value, dtype) -/
+/-- error: tl.full: missing a required argument: 'dtype' -/
 #guard_msgs (error) in
 def full : ComputeKernel := triton {
   z = tl.full([4], 1.0)
@@ -31,7 +31,7 @@ def full : ComputeKernel := triton {
 
 /-! `-inf` is the negation of a variable `inf`, as in Python. -/
 
-/-- error: Unknown identifier `inf` -/
+/-- error: `inf` is not defined -/
 #guard_msgs (error) in
 def infinity (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
@@ -65,7 +65,7 @@ def commented (X O : RegionName) : ComputeKernel :=
     tl.store(O, x)
   }
 
-/-- error: tl.zeros: missing a required argument: 'dtype'; Triton takes tl.zeros(shape, dtype) -/
+/-- error: tl.zeros: missing a required argument: 'dtype' -/
 #guard_msgs (error) in
 def pastedZeros (X O : RegionName) : ComputeKernel :=
   with_triton_signature signature in triton {
@@ -119,7 +119,7 @@ def reusedName (X O : RegionName) : ComputeKernel := triton (X : *fp32, O : *fp3
   tl.store(O + tl.arange(0, 2), x + y)
 }
 
-/-- error: expected ')' -/
+/-- error: tl.split: too many positional arguments -/
 #guard_msgs (error) in
 def splitAxis : ComputeKernel := triton {
   y = tl.split(tl.zeros([2, 2], tl.float32), 0)

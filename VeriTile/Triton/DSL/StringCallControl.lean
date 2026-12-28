@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 
 /-! Immutable string constexpr parameters have no runtime register ABI. A
@@ -22,7 +23,7 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
@@ -45,7 +46,7 @@ private def comparison? (names : List Name) (raw : Syntax) : Option (Name × Str
   | `(tritonExpr| $text:str != $id:ident) => find id text Bool.false
   | _ => none
 
-private partial def comparisons (names : List Name) (raw : Syntax) : TermElabM (List (Name × String)) := do
+private partial def comparisons (names : List Name) (raw : Syntax) : TermElabM (List (Name × String)) := withRef raw do
   if raw.getKind==choiceKind then return ← comparisons names raw[0]!
   if let some (name,text,_) := comparison? names raw then return [(name,text)]
   if raw.isIdent && names.contains raw.getId.eraseMacroScopes then
@@ -62,7 +63,7 @@ private partial def boolean? (expression : TSyntax `tritonExpr) : Option Bool :=
   | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) => (· || ·) <$> boolean? a <*> boolean? b
   | _ => none
 
-private partial def substitute (values : List (Name × Option String)) (raw : Syntax) : MacroM Syntax := do
+private partial def substitute (values : List (Name × Option String)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind==choiceKind then return ← substitute values raw[0]!
   if let some (name,text,equal) := comparison? (values.map Prod.fst) raw then
     let some (_,selected) := values.find? (·.1==name) | Macro.throwError "missing string specialization"
@@ -132,10 +133,8 @@ def elaborateInvocation : TermElab := fun stx expected => do
   unless names.eraseDups.length==names.length do throwError "duplicate name in call signature"
   let prepared ← PythonFullConstructors.prepareSource stx
   let raw := prepared.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source | .error message => throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body | .error message => throwError "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   rejectWrites (strings.map Prod.fst) parsed
   let mentioned := (← comparisons (strings.map Prod.fst) parsed).eraseDups
   let partitions := strings.foldl (fun total entry =>

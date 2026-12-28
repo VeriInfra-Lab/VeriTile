@@ -1,5 +1,6 @@
 import VeriTile.Triton.DSL.Expansion.Main
-import VeriTile.Triton.DSL.RawSourceText
+import VeriTile.Triton.DSL.BodyReader
+import VeriTile.Triton.DSL.ElaborationErrors
 import VeriTile.Triton.DSL.SourceBinding
 
 /-! `triton { … }` as an author writes it. The text is read by the reader of
@@ -8,7 +9,6 @@ pasted bodies (`RawSourceText`), parsed as the internal form
 their positions in the file, so an error stands where its cause is written. -/
 namespace VeriTile.Triton.DSL.SourceBlock
 open Constants (assignedNames)
-open SourceBinding (requireSeparated)
 open Lean Elab Term
 
 /-- `triton { … }`: a kernel body, written as Triton source (the user-facing
@@ -22,44 +22,6 @@ error. A scalar argument is a register the launch sets before the body runs.
 `triton (seed : i32 := s) { … }` gives an integer argument the value `s`, an
 `Int` for `i32` and `i64` and a `Nat` for `u32` and `u64`. -/
 syntax (name := tritonTypedSource) "triton " "(" tritonArgument,+ ")" ppSpace RawSourceText.block : term
-
-/-- Move the positions of a syntax tree read from generated text. -/
-private partial def relocate (move : String.Pos.Raw → String.Pos.Raw) (raw : Syntax) : Syntax :=
-  let info : SourceInfo → SourceInfo
-    | .original leading pos trailing stop => .original leading (move pos) trailing (move stop)
-    | other => other
-  match raw with
-  | .node i kind args => .node (info i) kind (args.map (relocate move))
-  | .atom i value => .atom (info i) value
-  | .ident i text name resolved => .ident (info i) text name resolved
-  | .missing => .missing
-
-/-- The modules this file is built on: their syntax is the grammar of a
-handwritten body. -/
-private def grammarModules : List Name := by_elab do
-  return toExpr ((← getEnv).header.moduleNames.toList.filter (`VeriTile).isPrefixOf)
-
-/-- A module that reads pasted bodies declares forms of its own beside those of
-the grammar, and where both read a text the parser returns both. The forms of
-the grammar are the ones that a handwritten body means, whatever else is
-imported. -/
-private partial def resolveChoices (environment : Environment) (raw : Syntax) : Syntax :=
-  let known (kind : SyntaxNodeKind) : Bool := match environment.getModuleIdxFor? kind with
-    | some index => grammarModules.contains environment.header.moduleNames[index.toNat]!
-    | none => Bool.true
-  let rec inGrammar (raw : Syntax) : Bool := match raw with
-    | .node _ kind args =>
-        if kind == choiceKind then args.any inGrammar else known kind && args.all inGrammar
-    | _ => Bool.true
-  match raw with
-  | .node info kind args =>
-      if kind == choiceKind then
-        let kept := args.filter inGrammar
-        if kept.isEmpty then .node info kind (args.map (resolveChoices environment))
-        else if kept.size == 1 then resolveChoices environment kept[0]!
-        else .node info kind (kept.map (resolveChoices environment))
-      else .node info kind (args.map (resolveChoices environment))
-  | other => other
 
 private partial def identifiers (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId] else raw.getArgs.toList.flatMap identifiers
@@ -86,28 +48,6 @@ private def withDefinitions (names : List Name) (act : TermElabM Expr) : TermEla
         synthesizeSyntheticMVarsNoPostponing
         return (← instantiateMVars value).replaceFVar local' (mkConst constant)
 
-/-- Run `act`; where a name of the kernel's own has no constexpr and no value,
-say so, once for each place. -/
-private def explainVariables (assigned : List Name) (act : TermElabM Expr) : TermElabM Expr := do
-  let before ← Core.getAndEmptyMessageLog
-  let explain (log : MessageLog) : TermElabM MessageLog := do
-    let mut out : MessageLog := {}
-    let mut seen := []
-    for message in log.toList do
-      let text ← message.data.toString
-      match assigned.find? fun name => text.startsWith s!"Unknown identifier `{name}`" with
-      | none => out := out.add message
-      | some name =>
-          unless seen.contains (name, message.pos) do
-            seen := (name, message.pos) :: seen
-            out := out.add {message with data := m!"`{name}` is a variable of the kernel; it has no value \
-              before an assignment on every path to this place, and a length, a shape or a count cannot read it"}
-    return out
-  try act
-  finally
-    let log ← explain (← Core.getMessageLog)
-    Core.setMessageLog (before ++ log)
-
 /-- The header with each value `:= v` as it reads under `withHidden`. -/
 private partial def closeValues (assigned : List Name) (raw : Syntax) : Syntax := Id.run do
   let args := raw.getArgs
@@ -117,6 +57,53 @@ private partial def closeValues (assigned : List Name) (raw : Syntax) : Syntax :
     out := out.push (if value then SourceBinding.renameHidden assigned args[i]! else closeValues assigned args[i]!)
   return raw.setArgs out
 
+/-- The value `v` of `n : i32 := v` is an `Int` (or a `Nat`), and that of an
+unsigned argument a `Nat`. -/
+private def checkValue (argument : Syntax) : TermElabM Unit := do
+  let value := argument[4][1]
+  let type := (ErrorText.shown argument[3])
+  unless ["i32", "i64", "u32", "u64"].contains type do return
+  let lean := if type.startsWith "u" then "Nat" else "Int"
+  try withoutModifyingState <| withoutErrToSorry do
+    discard <| elabTermEnsuringType value (mkConst lean.toName)
+    synthesizeSyntheticMVarsNoPostponing
+  catch error =>
+    if (← error.toMessageData.toString).startsWith "Unknown identifier" then throw error
+    throwErrorAt value "`{ErrorText.shown value}` is no value of type `{lean}`, which an argument of type {type} takes"
+
+/-- The names of the header are parameters of the definition: a pointer is
+declared with `*`, and a number without it. -/
+private def checkHeader (arguments : List Syntax) : TermElabM Unit := do
+  for argument in arguments do
+    let name := argument[0].getId
+    let pointer := isPointerArgument ⟨argument⟩
+    if argument[4].getNumArgs != 0 then
+      checkValue argument
+      continue
+    let type? ← match (← getLCtx).findFromUserName? name with
+      | some decl => some <$> Meta.whnfR (← instantiateMVars decl.type)
+      | none => match ← resolveGlobalName name with
+        | [(constant, [])] => some <$> Meta.whnfR (← getConstInfo constant).type
+        | _ => pure none
+    match type? with
+    | none =>
+        if pointer then throwErrorAt argument[0] "`{name}` is not defined; give the definition a parameter \
+          `({name} : RegionName)`"
+    | some type =>
+        if SourceBinding.isPointer type && !pointer then
+          throwErrorAt argument "`{name}` is a pointer; write its type with a star, `{name} : *fp32`"
+        if pointer && !SourceBinding.isPointer type && !type.hasExprMVar then
+          throwErrorAt argument "`{name}` is declared as a pointer, and its Lean type is not `RegionName`"
+
+/-- The parameters of the definition that are pointers. -/
+private def pointersInScope : TermElabM (List String) := do
+  let mut names := []
+  for decl in ← getLCtx do
+    unless decl.isImplementationDetail do
+      if SourceBinding.isPointer (← Meta.whnfR (← instantiateMVars decl.type)) then
+        names := decl.userName.toString :: names
+  return names
+
 /-- Read the body of `stx`, its last part, and elaborate the internal form that
 `build` makes of `stx` and the statements. -/
 def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) → MacroM Term)
@@ -125,57 +112,32 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
   if (identifiers stx).any (·.hasMacroScopes) then
     throwErrorAt stx "the text of a `triton` body does not follow the names of a hygienic macro; \
       write `lowered_triton \{ … }` in the macro"
-  let text := raw.getAtomVal
-  let start := (raw.getPos? (canonicalOnly := Bool.true)).getD ⟨0⟩
-  let stop := (raw.getTailPos? (canonicalOnly := Bool.true)).getD ⟨0⟩
-  let locate (pos : String.Pos.Raw) : Syntax :=
-    if stop.byteIdx == 0 then raw else
-      let here : String.Pos.Raw := ⟨min (start.byteIdx + pos.byteIdx) stop.byteIdx⟩
-      .atom (.synthetic here here Bool.true) ""
-  if let some (message, pos) := RawSourceText.firstAbsent? (← getEnv) text then
-    throwErrorAt (locate pos) "{message}"
-  let (source, places) ← match RawSourceText.normalizeWithPositions (← getEnv) text with
-    | .ok result => pure result
-    | .error (message, pos) => throwErrorAt (locate pos) "{message}"
-  let generated := "lowered_triton {\n" ++ source ++ "\n}"
-  let context := Parser.mkInputContext generated "<triton>"
-  let lines := context.fileMap
-  -- The first line of `generated` is the opening one; each other one is a
-  -- statement or a header.
-  let position (pos : String.Pos.Raw) : String.Pos.Raw :=
-    let line := (lines.toPosition pos).line
-    let column := pos.byteIdx - (lines.lineStart line).byteIdx
-    if line < 2 then ⟨0⟩ else match places[line - 2]? with
-    | some bytes => bytes[column]?.getD ((bytes.back?.map fun last => ⟨last.byteIdx + 1⟩).getD ⟨0⟩)
-    | none => ⟨text.utf8ByteSize - 1⟩
-  let state := (Parser.andthenFn Parser.whitespace (Parser.categoryParserFnImpl `term)).run context
-    {env := ← getEnv, options := ← getOptions} (Parser.getTokenTable (← getEnv))
-    (Parser.mkParserState generated)
-  if let some (pos, _, error) := state.allErrors[0]? then
-    throwErrorAt (locate (position pos)) "{toString error}"
-  unless context.atEnd state.pos do
-    throwErrorAt (locate (position state.pos)) "unexpected text in a Triton body"
-  let parsed := state.stxStack.back
-  if let .error (statement, message) := requireSeparated (fun pos => (lines.toPosition pos).line) parsed then
-    throwErrorAt (locate (position (statement.getPos?.getD ⟨0⟩))) "{message}"
-  let parsed := resolveChoices (← getEnv) parsed
-  let parsed := if stop.byteIdx == 0 then parsed else
-    relocate (fun pos => ⟨min (start.byteIdx + (position pos).byteIdx) stop.byteIdx⟩) parsed
+  let arguments := headerArguments stx
+  let names : PythonReader.Names := {locals := arguments.map (·[0].getId.toString) ++ (← pointersInScope)
+                                     defined := ← BodyReader.definedNames}
+  let parsed := BodyReader.ownForms own_modules% (← getEnv) (← BodyReader.read raw names)
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed
     | throwErrorAt raw "expected a complete Triton body"
   -- A scalar of the header is a run-time argument, not the Lean value of its name.
-  let arguments := headerArguments stx
+  checkHeader arguments
+  SourceBinding.checkPointers (stmts.map (·.raw))
   let scalars := (arguments.filter fun argument => argument[2].getNumArgs == 0).map (·[0].getId)
+  -- The arguments of the kernel are those of the header and the parameters of
+  -- the definition.
+  let parameters := (← getLCtx).foldl (init := []) fun names decl =>
+    if decl.isLet then names else decl.userName.eraseMacroScopes :: names
+  liftMacroM <| ConstexprAnnotations.check (arguments.map (·[0].getId) ++ parameters) scalars (stmts.map (·.raw))
   let targets := (stmts.toList.flatMap fun st => assignedNames st.raw).eraseDups
   let read := (stmts.toList.flatMap fun st => identifiers st.raw).eraseDups
   withDefinitions (read.filter fun name => !(arguments.map (·[0].getId)).contains name) do
+  let undefined ← SourceBinding.undefined (arguments.map (·[0].getId)) (stmts.toList.map (·.raw))
   let scope ← SourceBinding.initial scalars targets read
   let stmts ← SourceBinding.bindStatements scope (stmts.toList.map (·.raw))
   let hidden := scalars ++ targets
   -- The values in the header are terms of the surrounding context.
   let stx := closeValues hidden stx
   let lowered ← liftMacroM (build stx (stmts.map (⟨·⟩)))
-  explainVariables hidden <| SourceBinding.withHidden scalars targets do
+  ElaborationErrors.explained hidden undefined stx raw <| SourceBinding.withHidden scalars targets do
     withMacroExpansion stx lowered (elabTerm lowered expected)
 
 @[term_elab tritonSource] def elaborateSource : TermElab := fun stx expected =>
