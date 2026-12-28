@@ -29,8 +29,8 @@ private partial def value (used : List Name) (next : Nat) (raw : Syntax)
     | `(tritonExpr| $_:tritonExpr and $_:tritonExpr) => Bool.true
     | `(tritonExpr| $_:tritonExpr or $_:tritonExpr) => Bool.true
     | _ => Bool.false
-  if conditional && containsLoad raw then
-    Macro.throwErrorAt raw "a load inside `and`, `or` or a conditional expression is not supported here; load it into a variable first"
+  -- Whether such a load runs may depend on the condition, so it keeps its place.
+  if conditional && containsLoad raw then return ([], raw, next)
   let mut prelude := []
   let mut next := next
   let mut args := #[]

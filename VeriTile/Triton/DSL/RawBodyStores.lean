@@ -1,4 +1,5 @@
 import VeriTile.Triton.DSL.SourceDType
+import VeriTile.Triton.DSL.Expansion.Constants
 namespace VeriTile.Triton.DSL.RawBodyStores
 open Lean
 
@@ -17,20 +18,28 @@ private partial def pointer (aliases : List Name) (value : TSyntax `tritonExpr) 
       $_:ident=($_:tritonExpr,*))) => pointer aliases base
   | _ => Bool.false
 
-private partial def hasStore (raw : Syntax) : Bool :=
-  (raw.isAtom && raw.getAtomVal.startsWith "tl.store(") || raw.getArgs.any hasStore
+/-- The names of `aliases` that `raw` assigns another value than an address from
+the same pointer. -/
+private partial def rebound (aliases : List Name) (raw : Syntax) : List Name :=
+  match (⟨raw⟩ : TSyntax `tritonStmt) with
+  | `(tritonStmt| $name:ident = $value:tritonExpr) =>
+      if pointer aliases value then [] else aliases.filter (· == name.getId.eraseMacroScopes)
+  | `(tritonStmt| $_:ident += $_:tritonExpr) | `(tritonStmt| $_:ident -= $_:tritonExpr) => []
+  | _ =>
+      let suite := raw.getArgs.any fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString == "{"
+      if suite || raw.getKind == nullKind then raw.getArgs.toList.flatMap (rebound aliases)
+      else aliases.filter ((Constants.assignedNames raw).map (·.eraseMacroScopes)).contains
 
-/-- An incoming pointer alias may not acquire a different source type along
-one dynamic arm. Fresh aliases are local to that arm/iteration. -/
-private partial def rejectRebind (aliases : List Name) (raw : Syntax) : MacroM Unit := withRef raw do
-  if let `(tritonStmt| $name:ident = $value:tritonExpr) := raw then
-    if aliases.contains name.getId.eraseMacroScopes && !pointer aliases value then
-      Macro.throwErrorAt name "pointer alias is rebound under runtime control flow"
-  for arg in raw.getArgs do rejectRebind aliases arg
+/-- The names of `aliases` that keep their pointer through every run of `raws`,
+in any order. -/
+private partial def kept (aliases : List Name) (raws : Array Syntax) : List Name :=
+  let lost := raws.toList.flatMap (rebound aliases)
+  if lost.isEmpty then aliases else kept (aliases.filter (!lost.contains ·)) raws
 
 /-- Follow pointer bases, including local block pointers, and lower only the
-implicit destination conversion. Unsupported escaping aliases remain untyped
-and are rejected by the caller's complete store-coverage check. -/
+implicit destination conversion. The expansion of a store converts the value
+itself where this pass does not know the pointer: one that depends on the path,
+or a component of a tuple. -/
 partial def lower (convert : TSyntax `tritonExpr → MacroM (TSyntax `tritonExpr))
     (aliases : List Name) (body : List (TSyntax `tritonStmt)) :
     MacroM (List (TSyntax `tritonStmt)) := do
@@ -38,7 +47,7 @@ partial def lower (convert : TSyntax `tritonExpr → MacroM (TSyntax `tritonExpr
   | [] => return []
   | stmt :: tail => withRef stmt do
     let mut stmt := stmt
-    let mut next := aliases
+    let mut next := kept aliases #[stmt.raw]
     match stmt with
     | `(tritonStmt| $name:ident = $value:tritonExpr) =>
       let key := name.getId.eraseMacroScopes
@@ -61,22 +70,17 @@ partial def lower (convert : TSyntax `tritonExpr → MacroM (TSyntax `tritonExpr
         stmt ← `(tritonStmt| tl.store($destination:tritonExpr, $value:tritonExpr,
           $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*))
     | `(tritonStmt| if $condition:tritonExpr { $yes:tritonStmt* } else { $no:tritonStmt* }) =>
-      for st in yes do rejectRebind aliases st.raw
-      for st in no do rejectRebind aliases st.raw
       let yes := (← lower convert aliases yes.toList).toArray
       let no := (← lower convert aliases no.toList).toArray
       stmt ← `(tritonStmt| if $condition:tritonExpr { $yes* } else { $no* })
     | `(tritonStmt| if $condition:tritonExpr { $yes:tritonStmt* }) =>
-      for st in yes do rejectRebind aliases st.raw
       let yes := (← lower convert aliases yes.toList).toArray
       stmt ← `(tritonStmt| if $condition:tritonExpr { $yes* })
     | `(tritonStmt| for $index:ident in range($stop:tritonExpr) { $inner:tritonStmt* }) =>
-      for st in inner do rejectRebind aliases st.raw
-      let inner := (← lower convert aliases inner.toList).toArray
+      let inner := (← lower convert next inner.toList).toArray
       stmt ← `(tritonStmt| for $index:ident in range($stop:tritonExpr) { $inner* })
     | `(tritonStmt| for $index:ident in range($start:tritonExpr, $stop:tritonExpr, $stride:tritonExpr) { $inner:tritonStmt* }) =>
-      for st in inner do rejectRebind aliases st.raw
-      let inner := (← lower convert aliases inner.toList).toArray
+      let inner := (← lower convert next inner.toList).toArray
       stmt ← `(tritonStmt| for $index:ident in range($start:tritonExpr, $stop:tritonExpr, $stride:tritonExpr) { $inner* })
     | _ =>
       let args := stmt.raw.getArgs
@@ -89,10 +93,7 @@ partial def lower (convert : TSyntax `tritonExpr → MacroM (TSyntax `tritonExpr
         for i in [1:args.size] do
           if word (i-1) == "{" then
             let inner : Array (TSyntax `tritonStmt) := args[i]!.getArgs.map (⟨·⟩)
-            for st in inner do rejectRebind aliases st.raw
-            out := out.set! i (args[i]!.setArgs ((← lower convert aliases inner.toList).toArray.map (·.raw)))
+            out := out.set! i (args[i]!.setArgs ((← lower convert next inner.toList).toArray.map (·.raw)))
         return ⟨stmt.raw.setArgs out⟩ :: (← lower convert next tail)
-      rejectRebind aliases stmt.raw
-      if hasStore stmt.raw then Macro.throwErrorAt stmt "the DSL does not support a store inside this statement of a call"
     return stmt::(← lower convert next tail)
 end VeriTile.Triton.DSL.RawBodyStores

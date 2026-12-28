@@ -892,6 +892,12 @@ partial def expandBoolBin (expandExpr : ExprExpander) (env : Env) (ctx : String)
   let b' ← expandExpr env b
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
+  -- A name that nothing in the kernel gives a value.
+  for (e, out) in [(a, a'), (b, b')] do
+    if let `(tritonExpr| $name:ident) := e then
+      let name := name.getId.toString
+      unless out.dtype == .bool || env.any (fun entry => entry.1 == name || entry.1 == integerConstantKey name) do
+        Macro.throwErrorAt e s!"{ctx}: `{ErrorText.authorWord name}` is not a variable of the kernel or a constexpr integer"
   ensureDType .bool a'.dtype ctx
   ensureDType .bool b'.dtype ctx
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
@@ -1639,7 +1645,7 @@ partial def parseAxisOnlyKwargs (ctx : String) (dims : List (TSyntax `term))
   -- Triton 3.7.1 declares `argmax(input, axis, ...)` and
   -- `argmin(input, axis, ...)` with no default axis.
   unless seenAxis do
-    Macro.throwError (ctx ++ ": Triton requires an axis argument")
+    Macro.throwError (ctx ++ ": Triton needs an axis, an integer constant")
   pure axisIdx
 
 /-- `tl.sort(x, dim=None, descending=False)` in Triton 3.7.1
@@ -1692,7 +1698,7 @@ partial def expandArgReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
     | `(tritonReduceKwarg| - $_:num) | `(tritonReduceKwarg| axis = - $_:num) => Bool.true
     | _ => Bool.false
   unless hasAxis do
-    Macro.throwError (ctx ++ ": Triton requires an axis argument")
+    Macro.throwError (ctx ++ ": Triton needs an axis, an integer constant")
   if ctx != "tl.argmax" then
     -- The least integer is where the negated values are largest, the first of
     -- equal ones in both readings.

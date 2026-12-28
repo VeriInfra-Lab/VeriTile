@@ -232,16 +232,6 @@ private partial def specializeRanges (constants assigned : List Name) (raw : Syn
           return (← liftMacroM `(tritonStmt| for $i in range($($a), $($b), $($c)) { $body* })).raw
   return next
 
-/-- The pointer and the value of each store. -/
-private partial def storeOperands (raw : Syntax) : List (Syntax × Syntax) :=
-  match raw with
-  | `(tritonStmt| tl.store($pointer:tritonExpr, $value:tritonExpr)) => [(pointer.raw, value.raw)]
-  | `(tritonStmt| tl.store($pointer:tritonExpr, $value:tritonExpr, $_:tritonMemKwarg $[, $_:tritonMemKwarg]*)) =>
-      [(pointer.raw, value.raw)]
-  | `(tritonStmt| tl.store($pointer:tritonExpr, $value:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*)) =>
-      [(pointer.raw, value.raw)]
-  | _ => raw.getArgs.toList.flatMap storeOperands
-
 private partial def withoutPlace : Syntax → Syntax
   | .node _ kind args => .node .none kind (args.map withoutPlace)
   | .atom _ value => .atom .none value
@@ -560,7 +550,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
             let `(term| $id:ident) := region | throwErrorAt region "expected a pointer parameter"
             unless ports.contains id.getId.eraseMacroScopes.toString do
               throwErrorAt region "observed memory access is missing from the declared call ports"
-      let build (checkStores : Bool) := liftMacroM do
+      let term ← liftMacroM do
         let mut declarations : Array (TSyntax `tritonStmt) := #[← `(tritonStmt| tl.call_signature)]
         unless readPorts.isEmpty && writePorts.isEmpty do
           let explicitPorts (names : List String) : Array (TSyntax `term) :=
@@ -613,14 +603,6 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
           for (name, dtype) in floatingPointers do
             body ← RawBodyStores.lower (fun value => withRef value
               `(tritonExpr| tl.implicit_store_cast($value:tritonExpr, storage_dtype($dtype:ident)))) [Name.mkSimple name] body
-          let originalStores := selected.flatMap (fun st => storeOperands st.raw)
-          let convertedStores := body.flatMap (fun st => storeOperands st.raw)
-          unless originalStores.length == convertedStores.length do
-            Macro.throwError "implicit store conversion changed the source store count"
-          for (original, converted) in originalStores.zip convertedStores do
-            if checkStores && original.2 == converted.2 then
-              Macro.throwErrorAt original.1 s!"tl.store pointer: `{ErrorText.shown original.1}` is not an address \
-                with a known element type; a store starts from a pointer argument of the call"
           body ← RawBodyNestedLoads.lower body
           let emitted := declarations ++ body.toArray
           `(lowered_triton { $emitted* })) stmts.toList
@@ -631,16 +613,6 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
           `(let $name:ident : FloatDType := $value:term; $body:term)
         let term : TSyntax `term := ⟨← specializeRanges (constants.map Name.mkSimple) [] term.raw⟩
         ElaborationErrors.explained assigned undefined (← getRef) raw (elabTerm term expected)
-      let saved ← saveState
-      let term ← try build Bool.true catch failure =>
-        -- A store address of unknown type may come from a statement above that
-        -- is itself at fault. Then the error of that statement is the cause.
-        let cause ← try discard <| Term.withoutErrToSorry (elaborate (← build Bool.false)); pure none catch cause => pure (some cause)
-        saved.restore
-        let place (error : Exception) := (error.getRef.getPos?.getD ⟨0⟩).byteIdx
-        match cause with
-        | some cause => throw (if place cause < place failure then cause else failure)
-        | none => throw failure
       let result ← elaborate term
       let result ← if fp32Values then do
         synthesizeSyntheticMVarsNoPostponing

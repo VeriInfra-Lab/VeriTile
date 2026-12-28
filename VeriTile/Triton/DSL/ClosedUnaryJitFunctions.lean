@@ -32,12 +32,12 @@ private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 private partial def firstChoice (raw : Syntax) : Syntax :=
   if raw.getKind==choiceKind then firstChoice raw[0]! else raw.setArgs (raw.getArgs.map firstChoice)
-private def parse (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
-  let parsed ← BodyReader.readWritten .missing source
+private def parse (body : Syntax) (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
+  let parsed ← BodyReader.readWritten body source
   let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete helper/caller body required"
   return body.map (fun stmt=>⟨firstChoice stmt.raw⟩)
-private def returnExpression (source : String) : TermElabM Syntax := do
-  let body ← parse source
+private def returnExpression (text : Syntax) (source : String) : TermElabM Syntax := do
+  let body ← parse text source
   unless body.size==1 do throwError "closed unary helper requires exactly one return statement"
   let `(tritonStmt| return $results:tritonExpr,*):=body[0]!
     | throwError "closed unary helper requires exactly one return statement"
@@ -53,7 +53,7 @@ def elaborateFunction : TermElab := fun stx expected=>do
       simple parameters[0]!.getId.eraseMacroScopes do
     throwError "closed unary helper requires one unannotated parameter"
   let source ← BodyReader.normalized stx.getArgs.back!
-  discard <| returnExpression source
+  discard <| returnExpression stx.getArgs.back! source
   ensureHasType expected (mkApp2 (mkConst ``ClosedUnaryJitFunction.mk)
     (mkStrLit parameters[0]!.getId.eraseMacroScopes.toString) (mkStrLit source))
 
@@ -154,7 +154,7 @@ private partial def lowerStatements (functions : Functions) (used : List Name)
 def elaborateInvocation : TermElab := fun stx expected=>do
   let stx ← PythonFullConstructors.prepareSource stx
   let source ← BodyReader.normalized stx.getArgs.back!
-  let body ← parse source
+  let body ← parse stx.getArgs.back! source
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
   let mut parameters : List Name:=[]
   for field in [``CallSignature.pointers,``CallSignature.floatingPointers,``CallSignature.scalars] do
@@ -174,7 +174,7 @@ def elaborateInvocation : TermElab := fun stx expected=>do
     let value ← elabTermEnsuringType value (mkConst ``ClosedUnaryJitFunction)
     let parameter:=(← textValue (← mkAppM ``ClosedUnaryJitFunction.parameter #[value])).toName
     let source ← textValue (← mkAppM ``ClosedUnaryJitFunction.source #[value])
-    functions:=functions++[(key,parameter,← returnExpression source)]
+    functions:=functions++[(key,parameter,← StatementJitFunctions.atBinding binding (returnExpression .missing source))]
   unless !functions.isEmpty do throwError "JIT helper bindings cannot be empty"
   for (name,parameter,body) in functions do validateExpression functions constants parameter [name] body
   let used:=ids stx ++ (body.toList.flatMap (ids ·.raw)) ++ parameters ++ constants ++

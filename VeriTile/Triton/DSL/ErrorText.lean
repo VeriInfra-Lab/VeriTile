@@ -39,11 +39,19 @@ private partial def withoutElementType (args : Array Syntax) : Array Syntax := I
     else out := out.push arg
   return out
 
+/-- Component `k` of a tuple variable `t`, which has the register `__tuple_t_k`
+(`tupleSlot`), as `t[k]`. -/
+def tupleComponent? (register : String) : Option String := do
+  guard (register.startsWith "__tuple_")
+  match ((register.drop 8).toString.splitOn "_").reverse with
+  | index :: rest@(_ :: _) => some s!"{String.intercalate "_" rest.reverse}[{index}]"
+  | _ => none
+
 /-- A name or word as the author wrote it: a pass spells `True` as Lean does and
 names the registers it adds. -/
 def authorWord (word : String) : String :=
   if word == "true" then "True" else if word == "false" then "False"
-  else if word.startsWith "__" then "…" else word
+  else if word.startsWith "__" then (tupleComponent? word).getD "…" else word
 
 /-- The words of a text by `authorWord`. -/
 def authorText (text : String) : String := Id.run do

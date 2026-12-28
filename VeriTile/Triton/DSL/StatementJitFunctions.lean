@@ -46,8 +46,8 @@ private def simpleName (name : Name) : Bool :=
 private partial def firstChoice (raw : Syntax) : Syntax :=
   if raw.getKind==choiceKind then firstChoice raw[0]! else raw
 
-private def parse (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
-  let raw ← BodyReader.readWritten .missing source
+private def parse (body : Syntax) (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
+  let raw ← BodyReader.readWritten body source
   let `(lowered_triton { $stmts:tritonStmt* }) := raw | throwError "expected a complete JIT body"
   return ← stmts.mapM fun stmt=>return ⟨← liftMacroM (PythonBitcastBooleans.lowerBitcasts (firstChoice stmt.raw))⟩
 
@@ -75,13 +75,21 @@ private partial def checkExpression (bound : List Name) (raw : Syntax) : TermEla
       (fun token=>token.isAtom && token.getAtomVal.trimAscii.toString=="=")
     unless key do checkExpression bound args[i]!
 
-private def validate (parameters constants : List Name) (source : String) :
+/-- An error in the text of a helper function that a call names stands at the
+binding of the function: the text has no place in the file of the call. -/
+def atBinding {α : Type} (binding : Syntax) (action : TermElabM α) : TermElabM α := do
+  try action catch
+    | .error _ message => throwErrorAt binding message
+    | other => throw other
+
+/-- `text` is the body in the file, or `.missing` for a helper that a call names. -/
+private def validate (text : Syntax) (parameters constants : List Name) (source : String) :
     TermElabM (Array (TSyntax `tritonStmt) × Array (TSyntax `tritonExpr) × List Name) := do
   unless !parameters.isEmpty && parameters.all simpleName && parameters.eraseDups==parameters do
     throwError "JIT helper parameters must be distinct unreserved simple names"
   unless constants.eraseDups==constants && constants.all parameters.contains do
     throwError "JIT helper constexpr parameters must be a distinct subset of its parameters"
-  let stmts ← parse source
+  let stmts ← parse text source
   let some last:=stmts.back? | throwError "JIT helper needs a final return"
   let `(tritonStmt| return $results:tritonExpr,*) := last
     | throwError "JIT helper needs one final scalar or tuple return"
@@ -93,7 +101,7 @@ private def validate (parameters constants : List Name) (source : String) :
   let mut locals:List Name:=[]
   for stmt in body do
     let some (id,rhs,constant):=assignment? stmt
-      | throwErrorAt stmt "statement JIT helpers currently require straight-line assignments"
+      | throwErrorAt stmt "the DSL does not read the statement `{ErrorText.shown stmt}` in a helper function"
     let name:=id.getId.eraseMacroScopes
     unless simpleName name do throwErrorAt id "reserved JIT local name"
     if immutable.contains name || (constant && bound.contains name) then
@@ -110,7 +118,7 @@ private def validate (parameters constants : List Name) (source : String) :
   let parameters:=stx[2].getSepArgs.toList.map (·.getId.eraseMacroScopes)
   let constants:=stx[6].getSepArgs.toList.map (·.getId.eraseMacroScopes)
   let source ← sourceText stx.getArgs.back!
-  let _ ← validate parameters constants source
+  let _ ← validate stx.getArgs.back! parameters constants source
   let strings (names : List Name) := mkListLit (mkConst ``String) (names.map (mkStrLit ∘ Name.toString))
   let value:=mkApp3 (mkConst ``StatementJitFunction.mk) (← strings parameters)
     (← strings constants) (mkStrLit source)
@@ -258,9 +266,13 @@ private def expand (f : Function) (constants used : List Name)
     result:=result.push (← `(tritonStmt| $destination:ident = $value:ident))
   return result
 
-private partial def noEscapes (functions : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
-  if (ids raw).any functions.contains then
-    throwErrorAt raw "JIT helpers may occur only in direct, plain assignments"
+/-- A call of a helper function is the whole value of an assignment. -/
+partial def rejectNestedCall (functions : List Name) (raw : Syntax) : TermElabM Unit := do
+  if raw.isIdent && functions.contains raw.getId.eraseMacroScopes then
+    let name := raw.getId.eraseMacroScopes
+    throwErrorAt raw "the DSL reads the helper function `{name}` only in a statement `v = {name}(…)` of its own, \
+      and inside an `if` or a loop only where the call signature has a form for it"
+  for part in raw.getArgs do rejectNestedCall functions part
 
 private partial def immutableArguments (constants : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args:=raw.getArgs.toList
@@ -293,9 +305,10 @@ private partial def immutableArguments (constants : List Name) (raw : Syntax) : 
     let parameters ← names (← mkAppM ``StatementJitFunction.parameters #[value])
     let helperConstants ← names (← mkAppM ``StatementJitFunction.constexpr #[value])
     let source ← stringValue (← mkAppM ``StatementJitFunction.source #[value])
-    let (body,results,locals) ← validate parameters helperConstants source
+    let (body,results,locals) ← StatementJitFunctions.atBinding binding
+      (validate .missing parameters helperConstants source)
     functions:=functions++[⟨name,parameters,helperConstants,body,results,locals⟩]
-  let body ← parse (← sourceText stx.getArgs.back!)
+  let body ← parse stx.getArgs.back! (← sourceText stx.getArgs.back!)
   let body ← liftMacroM (tupleCallBody
     (fun callee => (functions.find? (·.name == callee)).map (·.results.size)) body)
   for stmt in body do immutableArguments constants stmt
@@ -320,13 +333,13 @@ private partial def immutableArguments (constants : List Name) (raw : Syntax) : 
       | _ => pure none
     if let some (destinations,callee,args):=call then
       if let some f:=functions.find? (·.name==callee.getId.eraseMacroScopes) then
-        for value in args do noEscapes (functions.map (·.name)) value
-        for destination in destinations do noEscapes (functions.map (·.name)) destination
-        let (expanded,n) ← (expand f constants used args destinations).run next
+        for value in args do rejectNestedCall (functions.map (·.name)) value
+        for destination in destinations do rejectNestedCall (functions.map (·.name)) destination
+        let (expanded,n) ← withRef stmt <| (expand f constants used args destinations).run next
         next:=n
         lowered:=lowered++expanded
         continue
-    noEscapes (functions.map (·.name)) stmt
+    rejectNestedCall (functions.map (·.name)) stmt
     lowered:=lowered.push stmt
   let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n"
     (lowered.toList.map (PythonFullConstructors.render ·.raw))++"\n}")

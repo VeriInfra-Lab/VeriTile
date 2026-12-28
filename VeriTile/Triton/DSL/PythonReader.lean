@@ -666,6 +666,11 @@ private partial def integer? (tokens : Array Token) (node : Node) : Option Int :
       | _ => none
   | _ => none
 
+/-- The functions that update memory in place: the mask of one is used as it
+stands (`atom_red_typechecking_impl`). -/
+private def atomics : List String :=
+  ["add", "max", "min", "and", "or", "xor", "xchg"].map ("atomic_" ++ ·)
+
 /-- What a call gives, beside its text. -/
 private structure Written where
   text : Text
@@ -705,6 +710,59 @@ private partial def isConstant? (node : Node) : R (Option Bool) := do
       return some Bool.false
   | .starred => return some Bool.false
   | _ => all node.parts
+
+/-- What a value of `and`, `or`, `not` and conditional expressions can be, over
+all values of the constexprs: a tensor, or the constant `True` or `False`. -/
+private structure Outcomes where
+  tensor : Bool := Bool.false
+  yes : Bool := Bool.false
+  no : Bool := Bool.false
+
+/-- The outcomes of a value. `visit_BoolOp` returns a constant that decides the
+result as it stands. A parameter of a helper counts as a tensor: the call
+decides it, and the expansion of the call reads it. -/
+private partial def outcomes (node : Node) : R Outcomes := do
+  let context ← read
+  let word := (context.tokens[node.first]?.map (·.text)).getD ""
+  if node.kind == .group then return ← outcomes node.parts[0]!
+  match ← isConstant? node with
+  | none => return {tensor := Bool.true}
+  | some Bool.true =>
+      -- A comparison of numbers.
+      if let .binary operator := node.kind then
+        if let (some a, some b) := (integer? context.tokens node.parts[0]!, integer? context.tokens node.parts[1]!) then
+          let truth? : Option Bool := match operator with
+            | "<" => some (a < b)
+            | "<=" => some (a ≤ b)
+            | ">" => some (a > b)
+            | ">=" => some (a ≥ b)
+            | "==" => some (a == b)
+            | "!=" => some (a != b)
+            | _ => none
+          if let some truth := truth? then return {yes := truth, no := !truth}
+      if node.kind == .atom && word == "True" then return {yes := Bool.true}
+      if node.kind == .atom && word == "False" then return {no := Bool.true}
+      return {yes := Bool.true, no := Bool.true}
+  | some Bool.false => match node.kind with
+    | .unary "not" =>
+        let value ← outcomes node.parts[0]!
+        return {value with yes := value.no, no := value.yes}
+    | .binary "and" =>
+        let (a, b) := (← outcomes node.parts[0]!, ← outcomes node.parts[1]!)
+        return {yes := a.yes && b.yes, no := a.no || ((a.yes || a.tensor) && b.no)
+                tensor := (a.tensor && (b.yes || b.tensor)) || (a.yes && b.tensor)}
+    | .binary "or" =>
+        let (a, b) := (← outcomes node.parts[0]!, ← outcomes node.parts[1]!)
+        return {no := a.no && b.no, yes := a.yes || ((a.no || a.tensor) && b.yes)
+                tensor := (a.tensor && (b.no || b.tensor)) || (a.no && b.tensor)}
+    | .conditional =>
+        let condition ← outcomes node.parts[1]!
+        if condition.tensor then return {tensor := Bool.true}
+        let (a, b) := (← outcomes node.parts[0]!, ← outcomes node.parts[2]!)
+        return {yes := (condition.yes && a.yes) || (condition.no && b.yes)
+                no := (condition.yes && a.no) || (condition.no && b.no)
+                tensor := (condition.yes && a.tensor) || (condition.no && b.tensor)}
+    | _ => return {tensor := Bool.true}
 
 /-- `-0.0` as the source writes it. The integer `-0` is `0`. -/
 private partial def negativeZero (tokens : Array Token) (node : Node) : Bool :=
@@ -769,13 +827,26 @@ private def message (node : Node) : R Message := do
     names := names ++ readNames tokens value
   return {text, reads := (names.filter (!["tl", "triton", "libdevice"].contains ·)).eraseDups}
 
+/-- Reject a condition that Triton 3.7.1 needs as a tensor and that is, or for
+some constexprs is, a constant. -/
+private def requireTensor (what : String) (node : Node) : R Unit := do
+  let value ← outcomes node
+  unless value.yes || value.no do return
+  unless value.tensor do reject node s!"{what} is known when the kernel is compiled; Triton rejects this"
+  reject node s!"{what} is a constant for some values of the constexprs, and Triton rejects those kernels; \
+    the DSL reads one kernel for every value. Write `|` for `or` and `&` for `and`, or an `if` on the constexprs"
+
 private def isMessage (tokens : Array Token) (node : Node) : Bool :=
   node.kind == .prefixed || (node.kind == .atom && tokens[node.first]?.any (·.kind == .string))
 
 /-- A name for the tuple that `call` gives, from a statement before this one.
 The grammar has `keep_dims` where the two results get names of their own. -/
 private def hold (place : Nat) (call : Written) : R Text := do
-  let fresh := (← get).fresh.components
+  let locals := (← read).names.locals
+  let mut free := (← get).fresh.components
+  while (List.range 3).any fun i => locals.contains s!"__component_{free + i}" do free := free + 1
+  let fresh := free
+  modify fun p => {p with fresh.components := fresh}
   let name (i : Nat) := written s!"__component_{fresh + i}" place
   let assign (target value : Text) : R Unit :=
     modify fun p => {p with fresh.components := p.fresh.components + 1, before := p.before.push (target ++ written " = " place ++ value)}
@@ -815,6 +886,7 @@ private partial def render (node : Node) : R Text := do
       | .tuple _ => reject node s!"`{← sourceText node.parts[0]!}(…)` gives a tuple; choose a component, `(…)[0]`, or unpack it in an assignment"
   | .index =>
       let value := node.parts[0]!
+      if value.kind == .tuple || value.kind == .list then return ← writtenComponent node
       if let some part := node.parts[1]? then
         if node.parts.size == 2 && part.kind matches .binary _ && (path? context.tokens value).isSome then
           reject part "the DSL reads an index as a number or the name of a constexpr"
@@ -882,6 +954,30 @@ private partial def render (node : Node) : R Text := do
   | .prefixed => reject node "a string is read as the message of a call only"
   | .starred => reject node "the DSL does not read `*` before an argument; write the arguments"
   | _ => inner node
+
+/-- `(a, b)[i]`. Python computes every component and takes one, which stays as it
+is written: a number has no type yet. The others get a name before the
+statement. -/
+private partial def writtenComponent (node : Node) : R Text := do
+  let context ← read
+  let value := node.parts[0]!
+  let some part := node.parts[1]? | inner node
+  let some i := if node.parts.size == 2 then integer? context.tokens part else none |
+    reject part "the DSL reads the index of a tuple as one number"
+  let size : Int := value.parts.size
+  unless -size ≤ i && i < size do reject part s!"this tuple has {size} components"
+  let chosen := (if i < 0 then i + size else i).toNat
+  if let some inside := value.parts.find? (·.kind matches .tuple | .list) then
+    reject inside "the DSL has no tuple in a tuple; assign the inner values to variables"
+  let mut out := #[]
+  for k in [0:value.parts.size] do
+    let part := value.parts[k]!
+    let place ← place part
+    let text ← render part
+    if k == chosen then out := written "(" place ++ text ++ written ")" place
+    else unless part.kind == .atom && context.tokens[part.first]?.any (fun t => t.kind != .word || isConstant t.text) do
+      discard <| hold place {text}
+  return out
 
 /-- The arguments of a call for `Signatures.bind`. -/
 private partial def callArguments (nodes : Array Node) : R (List (Argument Text)) :=
@@ -973,6 +1069,15 @@ private partial def renderCall (node : Node) : R Written := do
   let shown := (← sourceText function)
   let path := (path? context.tokens function).getD []
   if context.names.functions.contains (String.intercalate "." path) then return {text := ← inner node}
+  let name := match function.kind with
+    | .member name => name
+    | _ => ""
+  if atomics.contains name && !context.names.descriptors.contains (path.headD "") then
+    let position := if modules.contains (path.headD "") then 2 else 1
+    let mask? := (nodes.find? (·.kind == .keyword "mask")).map (·.parts[0]!) <|>
+      nodes[position]?.filter fun node => !(node.kind matches .keyword _)
+    if let some mask := mask? then
+      unless (← sourceText mask) == "None" do requireTensor s!"tl.{name}: the mask" mask
   if modules.contains (path.headD "") || path.length == 1 then
     if path.getLast? == some "device_assert" && path.length > 1 then return ← printed node "device_assert"
     match Signatures.meaning path with
@@ -1027,6 +1132,7 @@ private partial def renderCall (node : Node) : R Written := do
     return ← written? node shown (written shown start) method (← callArguments nodes)
   if name == "to" then
     let receiver ← render value
+    if (← isConstant? value) == some Bool.false then requireTensor "the value before `.to`" value
     let stop := context.tokens[function.last - 1]!.start
     return ← written? node "x.to" (receiver ++ written ".to" stop) Signatures.conversion (← callArguments nodes)
   unless owned do
@@ -1224,6 +1330,8 @@ private def renderStatement (s : Statement) : R Text := do
   | .assertion =>
       -- `visit_Assert` calls `tl.device_assert`.
       if let some extra := s.values[2]? then reject extra "`assert` takes a condition and a message"
+      if s.values[0]!.kind == .tuple then
+        reject s.values[0]! "assert: the condition is a tuple; Triton rejects this. Write `assert condition, message`"
       let place := (← place s.values[0]!)
       return (← asserted s.values[1]? none s.values[0]! fun arguments reads =>
         let comma := written ", " place
@@ -1272,6 +1380,7 @@ private def renderStatement (s : Statement) : R Text := do
       inner whole
   | .branch "while" =>
       let tested ← whileCondition s.values[0]!
+      requireTensor "while: the condition" tested
       let start := context.tokens[s.values[0]!.first]!.start
       let stop := context.tokens[s.values[0]!.last - 1]!.stop
       return context.chars.extract 0 start ++ (← render tested) ++ context.chars.extract stop context.chars.size
@@ -1521,6 +1630,7 @@ private def inOrder? (s : Statement) : R (Option Text) := do
   match s.kind with
   | .branch "while" =>
       let tested ← whileCondition value
+      requireTensor "while: the condition" tested
       let name ← freshName "__while_condition_" (← place value)
       assign name tested
       return some (line value name)

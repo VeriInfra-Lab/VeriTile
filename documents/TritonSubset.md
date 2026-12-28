@@ -497,7 +497,9 @@ An operand of a type that Triton 3.7.1 rejects is rejected here as well
 An error stands at the smallest statement or expression that is wrong, in the
 text the author wrote (`tests/lean/ErrorMessages.lean`). This holds for
 `triton { … }` and for the body of a call, also where a pass writes the body
-anew (`tests/lean/PastedErrorPlaces.lean`). A function that Triton 3.7.1 does
+anew (`tests/lean/PastedErrorPlaces.lean`), and for the text of a helper
+function where it is defined; what only a call shows about that text stands at
+the name of the function in the call. A function that Triton 3.7.1 does
 not have and one that the DSL does not support have different messages.
 
 The types of the arguments and the ports come with the call, not with the
@@ -2416,12 +2418,18 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `%` on fp64 | The remainder is defined at fp32. | |
 | `<<`, `>>` of an int8 or Bool value, `>>` of an int64 value by a uint64 count | The shifts of signed values are defined at 32 and 64 bits. | an int8 or Bool value `.to(tl.int32)`; a uint64 count `.to(tl.int64)` |
 | `//`, `%` and `tl.cdiv` on Bools, `tl.min` of a Bool tensor, `tl.atomic_add` of a Bool, a Bool `other=` for a load of another type | Arithmetic with a Bool as a number. | `.to(tl.int32)` first; the number `1` for `other=True` |
-| Arithmetic whose operands are all Python constants, written with a Bool, a function or `**`: `True + 1`, `tl.add(1, 1)`, `2 ** 3`, `min(1, True)`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, and `//`, `%` and `tl.cdiv` of integers. | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
+| Arithmetic whose operands are all Python constants, written with a function or `**`: `tl.add(1, 1)`, `2 ** 3`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, `//`, `%` and `tl.cdiv` of integers, and `&`, `\|`, `^`, `~`, `<<` and `>>` of integers written as numbers; `True` is 1 in them. | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
 | A function of three operands with only Python numbers (`tl.fma(1, 1.5, 1.5)`) | No operand states a type. | `tl.full([], v, dtype)` for one operand |
 | `x if c else 3` for a constexpr `c` and a tensor `x` of an integer type other than int32 | Triton visits the chosen branch only, so the type of the result is the tensor's or that of a Python integer, depending on `c`; one Lean definition covers both values. | `tl.full([], 3, tl.int64)`, in the type of `x`, for the integer |
-| `X and c`, `X or c`, `not X`, `if X:` on a pointer; `tl.add(i, X)`; `tl.to_tensor(X)`; `X.to(tl.int64)` | A pointer is a region and an offset, not a number. | `X + i` in place |
+| `1.5 if c else h` for a constexpr `c` and an fp16, bf16 or fp64 tensor `h`, assigned to a variable or beside a tensor of a narrower type; `2 if c else x` for a floating tensor `x`, where it does not take the type of a floating tensor beside it | The same: a Python float alone becomes an fp32 tensor and a Python integer an int32 tensor, so the type of the result depends on `c`. Stored in place it is accepted. | `tl.full([], 1.5, tl.float16)`, in the type of the tensor |
+| A mask of an atomic operation, a `while` condition or a value before `.to` that is a constant for some values of the constexprs: `mask=n > 3 and c`, `while x > 0 or n > 3` | Triton rejects the kernels where `and` or `or` gives the constant `False` or `True`, and compiles the others; one Lean definition covers every value. | `(n > 3) & c`, `(x > 0) \| (n > 3)`, or an `if` on the constexprs |
+| An `if` on constexprs whose two paths give a variable different types, `if n > 3: v = i else: v = l` with int32 and int64 | Triton compiles one path; one Lean definition covers both, and a variable has one type. | an explicit conversion on one path |
+| `p = X if n > 3 else H` for pointers to different element types | A pointer variable has one element type. | the loads or stores on each path of an `if` |
+| A call of a helper function inside an expression, `tl.store(J, f(x) + 1)`, or as a statement without a result, and a `tl.store` in a helper function | A call is replaced by the statements of the function, which stand before a statement `v = f(x)`. | `v = f(x)` as a statement of its own; the store in the kernel |
+| A name of the DSL's own: `__tuple_t_0`, `__atomic_value_0`, `__component_0`, `__while_condition_0`, `__swizzle_0` | The reader gives these names to values it holds, such as the components of a tuple. | another name |
+| `X and c`, `X or c`, `not X`, `if X:` on a pointer; `tl.add(i, X)`; `tl.to_tensor(X)`; `X.to(tl.int64)`; a pointer stored to int64 memory, `tl.store(L, X)` | A pointer is a region and an offset, not a number. | `X + i` in place |
 | `assert c, m` and `tl.static_assert(c, m)` with a message `m` that is not one string or f-string | A message has no meaning in the model, so the reader takes its text only. | one string |
-| `True + True`, `(n > 3) + (n > 5)`: a sum or a difference of two Bools that are Python constants | Python gives an integer, and the DSL has no Python integer made from Bools. | the integer, such as `2` |
+| `(n > 3) + (n > 5)`: a sum or a difference of two comparisons of constexprs | Python gives an integer, and the DSL has no Python integer made from Bools with a name. | an `if` on the constexprs |
 | `K and tl.atomic_add(p, 1) > 0` in a helper function, for a parameter `K` | Whether the atomic runs depends on whether the call gives a constant for `K`; one body stands for every call. | an `if` statement |
 | A variable read after an `if` on constexprs that alone assigns it | Triton compiles one kernel for each value of the constexprs and rejects the ones without a value; one Lean definition covers every value. | assign it before the `if` too |
 | `x.shape` and `x.dtype` as a value (`s = x.shape`, `t = x.dtype`) | A shape or a type is known when the kernel is read and is not a value of the model. | `x.shape[0]` or `a, b = x.shape`; `x.to(y.dtype)` |

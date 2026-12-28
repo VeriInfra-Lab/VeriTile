@@ -39,9 +39,22 @@ inductive SInfo where
 
 abbrev Env := List (String × DInfo × SInfo × Option DInfo)
 
+/-- The number that a length written with numbers only stands for. -/
+private partial def closedNat? (term : Syntax) : Option Nat :=
+  if term.isOfKind ``Lean.Parser.Term.paren then closedNat? term[1]
+  else if term.isOfKind ``Lean.Parser.Term.typeAscription &&
+      term[3][0].getId.eraseMacroScopes == ``Nat then closedNat? term[1]
+  else match (⟨term⟩ : TSyntax `term) with
+    | `($n:num) => some n.getNat
+    | `($a + $b) => return (← closedNat? a) + (← closedNat? b)
+    | `($a - $b) => return (← closedNat? a) - (← closedNat? b)
+    | `($a * $b) => return (← closedNat? a) * (← closedNat? b)
+    | _ => none
+
 /-- `term` without its parentheses and `: Nat` ascriptions, which do not change
-the number that a length stands for. -/
+the number that a length stands for, and with its numbers computed. -/
 private partial def bareNat (term : Syntax) : Syntax :=
+  if let some value := closedNat? term then Syntax.mkNumLit (toString value) else
   if term.isOfKind ``Lean.Parser.Term.paren then bareNat term[1]
   else if term.isOfKind ``Lean.Parser.Term.typeAscription &&
       term[3][0].getId.eraseMacroScopes == ``Nat then bareNat term[1]

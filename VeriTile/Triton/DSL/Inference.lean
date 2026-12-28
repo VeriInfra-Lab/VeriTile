@@ -1086,16 +1086,18 @@ partial def rootedPtrDType (regionDTypes : RegionDTypes)
   | `(tritonExpr| tl.advance($p:tritonExpr, ($_:tritonExpr,*)))
   | `(tritonExpr| tl.advance($p:tritonExpr, $_:ident=($_:tritonExpr,*))) =>
       rootedPtrDType regionDTypes ptrElems p
+  -- A pointer argument that the body assigns again is that variable.
   | `(tritonExpr| $r:ident) =>
       let name := r.getId.toString
-      match lookupRegionDType regionDTypes name with
-      | some d => some d
-      | none =>
-          match List.find? (fun entry : String × DInfo => entry.1 == name) ptrElems with
-          | some entry => some entry.2
-          | none => none
-  | `(tritonExpr| $a:tritonExpr + $_:tritonExpr) =>
-      rootedPtrDType regionDTypes ptrElems a
+      match List.find? (fun entry : String × DInfo => entry.1 == name) ptrElems with
+      | some entry => some entry.2
+      | none => lookupRegionDType regionDTypes name
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) =>
+      rootedPtrDType regionDTypes ptrElems a <|> rootedPtrDType regionDTypes ptrElems b
+  | `(tritonExpr| ($a:tritonExpr if $_:tritonExpr else $b:tritonExpr)) => do
+      let first ← rootedPtrDType regionDTypes ptrElems a
+      guard ((← rootedPtrDType regionDTypes ptrElems b) == first)
+      return first
   -- Subtracting an offset keeps the pointer's element type.
   | `(tritonExpr| $a:tritonExpr - $_:tritonExpr) =>
       rootedPtrDType regionDTypes ptrElems a
@@ -1119,6 +1121,14 @@ partial def rootedPtrDType (regionDTypes : RegionDTypes)
         $_:ident=($_:tritonExpr,*), $_:ident=($_:tritonExpr,*),
         $_:ident=($_:tritonExpr,*), $_:ident=($_:tritonExpr,*))) =>
       rootedPtrDType regionDTypes ptrElems base
+  | _ => none
+
+/-- The targets and the values of `a, b = e, f`. -/
+def tupleAssignment? (stx : TSyntax `tritonStmt) : Option (List (Ident × TSyntax `tritonExpr)) :=
+  match stx with
+  | `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)
+  | `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* := $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*) =>
+      if more.size == rest.size then some ((a, x) :: (b, y) :: (more.zip rest).toList) else none
   | _ => none
 
 mutual
@@ -1163,9 +1173,73 @@ private partial def ptrElemsFromStmt (regionDTypes : RegionDTypes)
   | `(tritonStmt| while $_:tritonExpr { $stmts:tritonStmt* })
   | `(tritonStmt| if $_:tritonExpr { $stmts:tritonStmt* }) =>
       ptrElemsFromStmts regionDTypes acc stmts.toList
-  | _ => acc
+  | _ =>
+      ((tupleAssignment? stx).getD []).filterMap (fun (i, e) =>
+        (rootedPtrDType regionDTypes acc e).map (i.getId.toString, ·)) ++ acc
 
 end
+
+/-- The keys of the integer types of storage. -/
+private def integerKeys (name : String) : List String :=
+  [8, 16, 32, 64].flatMap fun width => [signedKey width name, unsignedKey width name]
+
+private partial def identNames (raw : Syntax) : List String :=
+  if raw.isIdent then [raw.getId.toString] else raw.getArgs.toList.flatMap identNames
+
+/-- The integer type of the storage that a pointer expression points into, as
+the place of its key in `integerKeys`. -/
+private def integerStorage? (decls : RegionDTypes) (e : TSyntax `tritonExpr) : Option Nat := do
+  let ofName (name : String) : Option Nat :=
+    (integerKeys name).findIdx? fun key => decls.any (·.1 == key)
+  let known := (identNames e.raw).eraseDups.filterMap fun name =>
+    (ofName name).map fun index => (name, DInfo.floatVar (toString index))
+  match ← rootedPtrDType [] known e with
+  | .floatVar index => index.toNat?
+  | _ => none
+
+private partial def ifBranches (e : TSyntax `tritonExpr) : List (TSyntax `tritonExpr) :=
+  match e with
+  | `(tritonExpr| ($e:tritonExpr)) => ifBranches e
+  | `(tritonExpr| ($a:tritonExpr if $_:tritonExpr else $b:tritonExpr)) => ifBranches a ++ ifBranches b
+  | _ => [e]
+
+/-- The declarations with a record of the integer type that each pointer
+variable points to after `stx`, so that a variable is read as its pointer
+argument is. -/
+partial def pointerIntegersAfterStmt (decls : RegionDTypes) (stx : TSyntax `tritonStmt) :
+    MacroM RegionDTypes := do
+  let conflict {α : Type} (name : String) : MacroM α := Macro.throwErrorAt stx
+    s!"`{name}` points to elements of one integer type on one path and of another type on another path; \
+      the DSL needs one type. Use a variable for each"
+  let assign (out : RegionDTypes) (i : Ident) (e : TSyntax `tritonExpr) : MacroM RegionDTypes := do
+    let name := i.getId.toString
+    let branches := (ifBranches e).map (integerStorage? decls)
+    if branches.eraseDups.length > 1 then conflict name
+    let kept := out.filter fun entry => !(integerKeys name).contains entry.1
+    let some key := (integerStorage? decls e).bind ((integerKeys name)[·]?) | return kept
+    return (key, .int) :: kept
+  match stx with
+  | `(tritonStmt| $i:ident = $e:tritonExpr) | `(tritonStmt| $i:ident := $e:tritonExpr) => assign decls i e
+  | _ =>
+      if let some parts := tupleAssignment? stx then
+        return ← parts.foldlM (fun out (i, e) => assign out i e) decls
+      let args := stx.raw.getArgs
+      let suites := (List.range args.size).filterMap fun k =>
+        if k > 0 && args[k-1]!.isAtom && args[k-1]!.getAtomVal.trimAscii.toString == "{" then
+          some (args[k]!.getArgs.toList.map fun raw => (⟨raw⟩ : TSyntax `tritonStmt))
+        else none
+      if suites.isEmpty then return decls
+      let results ← suites.mapM fun suite => suite.foldlM pointerIntegersAfterStmt decls
+      let index (records : RegionDTypes) (key : String) : Bool := records.any (·.1 == key)
+      let mut out := decls
+      for result in results do
+        for (key, dtype) in result do
+          unless index out key do
+            -- Another record of the same name is another type.
+            let name := (key.splitOn ": ").getLastD key
+            if (integerKeys name).any (index out ·) then conflict name
+            out := (key, dtype) :: out
+      return out
 
 /-- Pre-pass: from the body and the declared region dtypes, propagate
 element dtypes to every `name = staticRegion + offset` binding (and
@@ -1174,7 +1248,8 @@ chains thereof). The DSL macro consults the resulting map at
 the direct `tl.load(staticRegion + offset)` case. -/
 def collectPtrElems (regionDTypes : RegionDTypes)
     (stmts : List (TSyntax `tritonStmt)) : PtrElems :=
-  ptrElemsFromStmts regionDTypes [] stmts
+  -- A pointer argument has its declared type before the body assigns it.
+  (ptrElemsFromStmts regionDTypes [] stmts).filter fun entry => (lookupRegionDType regionDTypes entry.1).isNone
 
 /-- **Program-point update.** The element dtypes in effect *after* `stx`, given
 those in effect before it. `collectPtrElems` gives the whole body's bindings as a

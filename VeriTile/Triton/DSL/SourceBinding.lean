@@ -259,6 +259,11 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
     let some (equal, operator) := assignment? args
       | return #[← liftMacroM (bindConstants scope st)] ++ (← bindStatements after rest)
     let mut st := st
+    -- `X -= 1` for a pointer argument `X`, which `+=` reads itself.
+    if !["", "+"].contains operator && args[0]!.isIdent && scope.pointers.contains args[0]!.getId then
+      let target : Ident := ⟨args[0]!⟩
+      let value ← liftMacroM <| withRef st (augmentedValue operator target ⟨args[equal+1]!⟩)
+      st := (← withRef st `(tritonStmt| $target:ident = $value:tritonExpr)).raw
     -- `n += 1` for a constexpr `n` reads the constexpr and binds a variable.
     if operator != "" && args[0]!.isIdent && (scope.arguments.lookup args[0]!.getId).isSome then
       let target : Ident := ⟨args[0]!⟩

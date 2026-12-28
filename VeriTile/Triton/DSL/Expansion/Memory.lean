@@ -547,6 +547,11 @@ def shapedComputeValue (ctx : String) (v : EOut) (valueExpr : TSyntax `term)
         | _ => Macro.throwError (ctx ++ ": broadcasting this compute operation is unsupported")
     | _ => Macro.throwError (ctx ++ ": broadcasting this compute expression is unsupported")
 
+/-- A pointer has no conversion to the element type of another. -/
+def rejectPointerValue (what : String) (dtype : DInfo) : MacroM Unit := do
+  if dtype == .ptr || dtype == .blockPtr then
+    Macro.throwError s!"{what} is a pointer; Triton converts one only to int64, and in the DSL an address is not a number"
+
 partial def expandStore (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
@@ -674,6 +679,7 @@ partial def expandStore (expandExpr : ExprExpander)
     match ← expandLeanAntiquoteAs? storeExpected v with
     | some out => pure out
     | none => expandExpr env v
+  withRef v <| rejectPointerValue "tl.store: the value" v'.dtype
   -- Triton converts a stored value to the element type of the pointer. When
   -- the destination region has a declared element type that differs from the
   -- value's, apply the same conversion as an explicit `tl.cast`. An integer
@@ -913,6 +919,12 @@ def atomicOrderingKwarg (op : String) (kw : TSyntax `tritonMemKwarg) : MacroM Bo
       return Bool.true
   | _ => return Bool.false
 
+/-- Triton 3.7.1 uses the mask of an atomic as it stands, and a constant is no
+tensor. -/
+def rejectConstantMask (env : Env) (op : String) (mask : TSyntax `tritonExpr) : MacroM Unit := do
+  if compileTimeConstant env mask then
+    Macro.throwErrorAt mask (op ++ ": the mask is known when the kernel is compiled; Triton rejects this")
+
 partial def expandAtomicAdd (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p v : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
@@ -938,6 +950,7 @@ partial def expandAtomicAdd (expandExpr : ExprExpander)
             if isNoneMask kval then continue
             let kval' ← expandExpr env kval
             ensureMask kval kval'.dtype "tl.atomic_add mask"
+            rejectConstantMask env "tl.atomic_add" kval
             maskRef := kval
             maskTerm := some (kval'.term, kval'.shape)
         | unknown =>

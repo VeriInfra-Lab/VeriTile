@@ -36,8 +36,8 @@ private def render (raw : Syntax) : String := Id.run do
 
 private partial def first (raw : Syntax) : Syntax :=
   if raw.getKind==choiceKind then first raw[0]! else raw.setArgs (raw.getArgs.map first)
-private def parse (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
-  let raw ← BodyReader.readWritten .missing source
+private def parse (body : Syntax) (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
+  let raw ← BodyReader.readWritten body source
   let `(lowered_triton { $body:tritonStmt* }) := raw | throwError "expected complete JIT source"
   return body.map (fun statement=>⟨first statement.raw⟩)
 
@@ -109,7 +109,7 @@ private partial def select (values : List (Name × Int)) (body : Array (TSyntax 
   unless parameters.eraseDups==parameters && constants.eraseDups==constants && constants.all parameters.contains do
     throwError "distinct helper parameters and a constexpr subset are required"
   let source ← text stx.getArgs.back!
-  for statement in ← parse source do immutable constants statement
+  for statement in ← parse stx.getArgs.back! source do immutable constants statement
   let strings (names : List Name):=mkListLit (mkConst ``String) (names.map (mkStrLit ∘ Name.toString))
   ensureHasType expected (mkApp3 (mkConst ``SpecializedStatementJitFunction.mk)
     (← strings parameters) (← strings constants) (mkStrLit source))
@@ -156,7 +156,7 @@ private structure Function where
     let value ← elabTerm (mkIdent name) none
     if ← isDefEq (← inferType value) (mkConst ``Nat) then
       if let .lit (.natVal n) ← whnf value then values:=values++[(name,(n : Int))]
-  let body ← parse (← text stx.getArgs.back!)
+  let body ← parse stx.getArgs.back! (← text stx.getArgs.back!)
   let used:=body.toList.flatMap (ids ∘ TSyntax.raw)
   let mut underscore:=Name.mkSimple "__veritile_python_underscore"
   let mut suffix:=0
@@ -195,7 +195,7 @@ private structure Function where
           normalized:=normalized.push (← liftMacroM (match key with
             | some key=>`(statementJitArgument| $key:ident = $value:tritonExpr)
             | none=>`(statementJitArgument| $value:tritonExpr)))
-        let selected ← liftMacroM (select fixed (← parse f.source))
+        let selected ← liftMacroM (select fixed (← parse .missing f.source))
         let source:=String.intercalate "\n" (selected.toList.map (render ∘ TSyntax.raw))
         let strings (ns : List Name):=mkListLit (mkConst ``String) (ns.map (mkStrLit ∘ Name.toString))
         let value:=mkApp3 (mkConst ``StatementJitFunction.mk) (← strings f.parameters)

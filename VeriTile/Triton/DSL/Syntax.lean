@@ -416,9 +416,11 @@ syntax:50 tritonExpr:51 " > "  tritonExpr:51 : tritonExpr
 syntax:50 tritonExpr:51 " >= " tritonExpr:51 : tritonExpr
 syntax:50 tritonExpr:51 " != " tritonExpr:51 : tritonExpr
 
+-- Python binds `|`, `^`, `&`, the shifts, `+` and `*` in this order, `*` most
+-- strongly.
 syntax:60 tritonExpr:60 " + " tritonExpr:61 : tritonExpr
 syntax:60 tritonExpr:60 " - " tritonExpr:61 : tritonExpr
-syntax:55 tritonExpr:55 " & " tritonExpr:56 : tritonExpr
+syntax:56 tritonExpr:56 " & " tritonExpr:57 : tritonExpr
 syntax:45 tritonExpr:45 " and " tritonExpr:46 : tritonExpr
 syntax:40 tritonExpr:40 " or " tritonExpr:41 : tritonExpr
 syntax:55 tritonExpr:55 " ^ " tritonExpr:56 : tritonExpr
@@ -427,8 +429,8 @@ syntax:75 "~" tritonExpr:75 : tritonExpr
 -- Python: `not a == b` is `not (a == b)`.
 syntax:48 "not " tritonExpr:48 : tritonExpr
 syntax:75 "-" tritonExpr:75 : tritonExpr
-syntax:65 tritonExpr:65 " << " tritonExpr:66 : tritonExpr
-syntax:65 tritonExpr:65 " >> " tritonExpr:66 : tritonExpr
+syntax:58 tritonExpr:58 " << " tritonExpr:59 : tritonExpr
+syntax:58 tritonExpr:58 " >> " tritonExpr:59 : tritonExpr
 syntax:70 tritonExpr:70 " * " tritonExpr:71 : tritonExpr
 syntax:70 tritonExpr:70 " / " tritonExpr:71 : tritonExpr
 syntax:70 tritonExpr:70 " // " tritonExpr:71 : tritonExpr

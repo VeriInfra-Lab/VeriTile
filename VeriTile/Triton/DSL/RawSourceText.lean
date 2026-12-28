@@ -795,6 +795,32 @@ private def align (text : String) (source : Array Char) (start : Nat) : Array Na
     before := ch
   return out
 
+/-- How the names start that the DSL gives to the values it computes on the way. -/
+private def generatedNames : List String :=
+  ["__assertion", "__call_", "__desc_", "__held_", "__pair_", "__part_", "__reduced_",
+   "__rev_", "__unused_"]
+
+/-- The first use of a name that the DSL makes itself: the line, the character,
+and the message. A name for the value of a call is one that the author does not
+assign, so only reading it is an error. The components of a tuple `t` are `__tuple_t_0`, …, and the
+coordinates of a `tl.swizzle2d` start with `__swizzle_`. -/
+private def generatedName? (lines : List String) : Option (Nat × Nat × String) := Id.run do
+  let tokens := lines.map PythonReader.tokens
+  let words := tokens.flatMap fun line => line.toList.map (·.name)
+  let assigned := (lines.map fun line => (PythonReader.assigned line).locals).flatten
+  let made (name : String) : Bool :=
+    generatedNames.any (name.startsWith ·) ||
+      (["__atomic_", "__component_", "__while_condition_"].any (name.startsWith ·) && !assigned.contains name) ||
+      (name.startsWith "__swizzle_" && (words.contains "swizzle2d" || !assigned.contains name)) ||
+      (name.startsWith "__tuple_" && (!assigned.contains name ||
+        words.contains ("_".intercalate (((name.drop 8).toString.splitOn "_").dropLast))))
+  for (line, i) in tokens.zipIdx do
+    for k in [0:line.size] do
+      let token := line[k]!
+      if token.kind == .word && !(k > 0 && line[k-1]!.text == ".") && made token.name then
+        return some (i, token.start, s!"the DSL uses the name `{token.name}` for a value it computes itself; write another name")
+  return none
+
 /-- What Python's grammar asks of the lines of a body and the statement parser
 of the DSL does not: Lean reads a line end as a space. -/
 private def checkLayout (raw : String) : Located Unit := do
@@ -834,11 +860,13 @@ private def checkLayout (raw : String) : Located Unit := do
           throw ("unexpected indentation in Triton body", next.left)
   let lines := splitInlineSuites lines
   let characters := source.toList.toArray
+  let leftAt (line : Line) (i : Nat) : Nat :=
+    let places := align line.text characters (characters.size - line.left)
+    let byte := (line.text.toList.take i).foldl (fun n c => n + c.utf8Size) 0
+    characters.size - places[byte]?.getD (characters.size - line.left)
   for line in lines do
-    if let .error {message, start := i, ..} := PythonReader.check line.text then
-      let places := align line.text characters (characters.size - line.left)
-      let byte := (line.text.toList.take i).foldl (fun n c => n + c.utf8Size) 0
-      throw (message, characters.size - places[byte]?.getD (characters.size - line.left))
+    if let .error {message, start := i, ..} := PythonReader.check line.text then throw (message, leftAt line i)
+  if let some (k, i, message) := generatedName? (lines.toList.map (·.text)) then throw (message, leftAt lines[k]! i)
   if lines.isEmpty then return
   let (_,after) ← suite lines 0 lines[0]!.indent
   if let some line := lines[after]? then

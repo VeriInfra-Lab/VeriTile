@@ -44,6 +44,8 @@ private def isInternal (text : String) : Bool :=
 /-- The message for `text`, which Lean reports at `written` in the body. -/
 private def explanation? (assigned : List Name) (written text : String) : Option String := do
   if let some spelled := between? text "Unknown identifier `" "`" then
+    if let some component := ErrorText.tupleComponent? spelled then
+      return s!"`{component}` is not defined on every path to this place"
     let name := spelled.toName
     if assigned.contains name then
       return s!"`{name}` is a variable of the kernel, and a length, a shape or a count needs a constexpr"
@@ -53,6 +55,10 @@ private def explanation? (assigned : List Name) (written text : String) : Option
     if name.getRoot == `tl then return ErrorText.languageName spelled
     let .str receiver member := name | return s!"`{name}` is not defined"
     if receiver.isAnonymous then return s!"`{name}` is not defined"
+    -- A value that a pass gave a name, such as a call.
+    if receiver.toString.startsWith "__" then
+      return if Signatures.isTensorMember member then s!"the DSL does not support `.{member}` of this value; assign the value to a variable first"
+        else s!"a tensor of Triton 3.7.1 has no member `{member}`"
     if assigned.contains receiver then
       return if Signatures.isTensorMember member then s!"the DSL does not support `{name}`"
         else s!"a tensor of Triton 3.7.1 has no member `{member}`"
