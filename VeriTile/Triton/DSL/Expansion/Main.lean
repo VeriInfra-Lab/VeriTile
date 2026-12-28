@@ -5931,9 +5931,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
           unless isNoneMask value do mask := some value
       | _ => Macro.throwError (op ++ ": the keywords are `mask`, `sem` and `scope`")
     return mask
-  -- The atomics kept as opaque markers take `mask`, `sem` and `scope`; Triton
-  -- rejects any other keyword.
-  -- Whether an atomic on `p` acts on fp32 or declared fp64 storage.
+  -- Whether an atomic on `p` acts on fp32 or declared fp64 storage. A Python
+  -- number given to such an atomic is converted as `pythonNumberThroughFP32`
+  -- says.
   let floatingAtomic (p : TSyntax `tritonExpr) : Bool :=
     [some DInfo.fp32, some DInfo.real].contains (fpPointerDType? pointers p)
   let expandAtomicRMWCore (opName : String) (opTerm : TSyntax `term)
