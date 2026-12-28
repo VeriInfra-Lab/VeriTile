@@ -19,7 +19,7 @@ removes it (`usesLoop`).
 
 An `if` with a `return` in it becomes a branch between blocks (`visit_if_top_level`),
 and there the two pointers must be one: a pointer moved on one path only is lost
-as well. Where one of the paths returns, the other one alone decides the pointer,
+as well, and so is `q if c else q`. Where one of the paths returns, the other one alone decides the pointer,
 but Triton keeps a choice between the two when that path ends with nothing: the
 pointer is read only where a store or the assignment of the pointer stands on it
 after the last `if` with a `return`, or at the end of the path of that `if` that
@@ -45,10 +45,15 @@ inductive Origin where
   deriving BEq, Inhabited
 
 /-- The origins of the variables that a path assigns, and the value that a
-variable has before it: two names of one block pointer have one value. -/
+variable has before it: two names of one block pointer have one value. With
+`branches` the path belongs to an `if` that becomes a branch between blocks:
+there a runtime choice between two names of one pointer is another value than
+that pointer. `static` tells which conditions Triton decides itself. -/
 structure Origins where
   assigned : List (Name × Origin) := []
   value : Name → Name := id
+  branches : Bool := Bool.false
+  static : TSyntax `tritonExpr → Bool := fun _ => Bool.false
 
 /-- Whether the choice between the values of two paths cannot be read. -/
 def lost : Origin → Origin → Bool
@@ -62,6 +67,11 @@ private def join (first second : Origin) : Origin :=
 private def Origins.of (origins : Origins) (name : Name) : Origin :=
   (origins.assigned.lookup name).getD (.before (origins.value name))
 
+/-- The origin of what a runtime condition chooses on both of its paths. -/
+private def Origins.chosen (origins : Origins) (condition : Syntax) : Origin → Origin
+  | .before name => if origins.branches && !origins.static ⟨condition⟩ then .moved else .before name
+  | other => other
+
 private def Origins.add (origins : Origins) (assigned : List (Name × Origin)) : Origins :=
   {origins with assigned := assigned ++ origins.assigned}
 
@@ -70,8 +80,8 @@ private def word (raw : Syntax) : String := if raw.isAtom then raw.getAtomVal.tr
 /-- The origin of the value of `e`, which is a block pointer. -/
 partial def origin (origins : Origins) (e : TSyntax `tritonExpr) : Origin :=
   match e with
-  | `(tritonExpr| ($a:tritonExpr if $_:tritonExpr else $b:tritonExpr)) =>
-      join (origin origins a) (origin origins b)
+  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+      origins.chosen c (join (origin origins a) (origin origins b))
   | `(tritonExpr| ($e:tritonExpr)) => origin origins e
   | `(tritonExpr| $i:ident) => origins.of i.getId.eraseMacroScopes
   | _ =>
@@ -96,11 +106,13 @@ private partial def walk (origins : Origins) (statements : List Syntax) : Origin
         | first :: rest =>
             if args.any fun arg => (word arg).startsWith "tl.static_range" then first
             else if ["if", "tl.if"].contains (word args[0]!) then
-              let rest := if args.any (word · == "else") then rest else rest ++ [origins]
+              let otherwise := args.any (word · == "else")
+              let rest := if otherwise then rest else rest ++ [origins]
               origins.add <| written.map fun name =>
                 let value := (rest.dropLast.foldr (fun path value => join (path.of name) value)
                   ((rest.getLast?.getD origins).of name))
-                (name, join (first.of name) value)
+                let value := join (first.of name) value
+                (name, if otherwise then origins.chosen args[1]! value else value)
             else
               -- The value that a loop carries was assigned by an earlier iteration.
               origins.add <| written.map fun name => (name, match first.of name with
@@ -138,11 +150,12 @@ private partial def endsWithStatement (name : Name) (path : List (TSyntax `trito
 
 /-- `lostAfter` for an `if` with a `return` in it. `firstLeaves` and
 `secondLeaves` tell which path never goes on after the `if`. -/
-def lostAfterReturn (value : Name → Name) (first second : List (TSyntax `tritonStmt))
-    (firstLeaves secondLeaves : Bool) : MacroM (List Name) := do
+def lostAfterReturn (value : Name → Name) (static : TSyntax `tritonExpr → Bool)
+    (first second : List (TSyntax `tritonStmt)) (firstLeaves secondLeaves : Bool) : MacroM (List Name) := do
   let (firstPath, secondPath) := (first, second)
   let (first, second) := (first.map (·.raw), second.map (·.raw))
-  let (atFirst, atSecond) := (walk {value} first, walk {value} second)
+  let (atFirst, atSecond) := (walk {value, branches := Bool.true, static} first,
+    walk {value, branches := Bool.true, static} second)
   if firstLeaves && secondLeaves then return []
   ((first ++ second).flatMap PythonForms.writtenNames).eraseDups.filterM fun name => do
     let same := match atFirst.of name, atSecond.of name with

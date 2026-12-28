@@ -90,21 +90,21 @@ example (O : RegionName) : ¬ (rangeStop 18446744073709551616 O).ConstantsFit :=
 
 def parentShape (K : Nat) (O : RegionName) : ComputeKernel := triton (O : *i64) {
   p = tl.make_block_ptr(base=O, shape=(K,), strides=(1,), offsets=(0,), block_shape=(8,), order=(0,))
-  tl.store(p, tl.arange(0, 8))
+  tl.store(p, tl.arange(0, 8).to(tl.int64))
 }
 example (O : RegionName) : (parentShape 9223372036854775807 O).ConstantsFit := by fits [parentShape]
 example (O : RegionName) : ¬ (parentShape 9223372036854775808 O).ConstantsFit := by fits [parentShape]
 
 def stride (K : Nat) (O : RegionName) : ComputeKernel := triton (O : *i64) {
   p = tl.make_block_ptr(base=O, shape=(8,), strides=(K,), offsets=(0,), block_shape=(8,), order=(0,))
-  tl.store(p, tl.arange(0, 8))
+  tl.store(p, tl.arange(0, 8).to(tl.int64))
 }
 example (O : RegionName) : (stride 9223372036854775807 O).ConstantsFit := by fits [stride]
 example (O : RegionName) : ¬ (stride 9223372036854775808 O).ConstantsFit := by fits [stride]
 
 def blockOffset (K : Nat) (O : RegionName) : ComputeKernel := triton (O : *i64) {
   p = tl.make_block_ptr(base=O, shape=(8,), strides=(1,), offsets=(K,), block_shape=(8,), order=(0,))
-  tl.store(p, tl.arange(0, 8))
+  tl.store(p, tl.arange(0, 8).to(tl.int64))
 }
 example (O : RegionName) : (blockOffset 2147483647 O).ConstantsFit := by fits [blockOffset]
 example (O : RegionName) : ¬ (blockOffset 2147483648 O).ConstantsFit := by fits [blockOffset]
@@ -112,7 +112,7 @@ example (O : RegionName) : ¬ (blockOffset 2147483648 O).ConstantsFit := by fits
 def advance (K : Nat) (O : RegionName) : ComputeKernel := triton (O : *i64) {
   p = tl.make_block_ptr(base=O, shape=(8,), strides=(1,), offsets=(0,), block_shape=(8,), order=(0,))
   p = tl.advance(p, (K,))
-  tl.store(p, tl.arange(0, 8))
+  tl.store(p, tl.arange(0, 8).to(tl.int64))
 }
 example (O : RegionName) : (advance 2147483647 O).ConstantsFit := by fits [advance]
 example (O : RegionName) : ¬ (advance 2147483648 O).ConstantsFit := by fits [advance]

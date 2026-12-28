@@ -59,7 +59,7 @@ def EOut.floatingTerm (e : EOut) : MacroM (TSyntax `term) := do
       | `(ComputeExpr.fma $_ $_ $_ $_ $_ $_) | `(ComputeExpr.fmaTyped $_ $_ $_ $_ $_ $_) =>
           -- A fused operation is one compute node; it cannot be re-expressed as
           -- separately rounded algebra inside a larger expression.
-          Macro.throwError "tl.fma: assign the result to a variable before using it in another expression or conversion"
+          Macro.throwError "tl.fma, and `%` of fp16, bf16 or fp32 values: assign the result to a variable before using it in another expression or conversion"
       | _ => Macro.throwError "floating composition requires a structural floating expression"
 
 /-- Preserve an operand's local arithmetic context before enclosing promotion.
@@ -874,11 +874,14 @@ where
         else if entry.1.endsWith (": " ++ name) then go rest (entry.1 :: records)
         else go rest []
 
+/-- The environment entry of a pointer argument. -/
+def pointerArgumentKey (name : String) : String := "pointer argument of the kernel: " ++ name
+
 /-- Whether a name is a Python integer where it is read: the index of
 `tl.static_range`, also once the loop is unrolled, and a name that is not a
 kernel variable. -/
 def nameIsPythonInteger (env : Env) (name : String) : Bool :=
-  !env.any (·.1 == name) ||
+  !(env.any fun entry => entry.1 == name || entry.1 == pointerArgumentKey name) ||
     (let records := bindingRecords env name
      records.contains (pythonIntegerKey name) || records.contains (pythonIndexKey name))
 
@@ -941,7 +944,9 @@ partial def pythonIntegerSyntax (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural64 $_:term : Nat)))
   | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer64 $_:term : Int))) => Bool.false
   | `(tritonExpr| $($_:term)) => Bool.true
-  | `(tritonExpr| $i:ident) => !env.any fun entry => entry.1 == i.getId.toString
+  | `(tritonExpr| $i:ident) =>
+      let name := i.getId.toString
+      !env.any fun entry => entry.1 == name || entry.1 == pointerArgumentKey name
   | `(tritonExpr| ($e:tritonExpr)) => pythonIntegerSyntax env e
   | `(tritonExpr| -$e:tritonExpr) => pythonIntegerSyntax env e
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
@@ -1221,9 +1226,6 @@ def keepsOperandType : List String :=
    "tl.max_contiguous(", "tl.multiple_of(", "tl.cat(", "tl.topk(", "tl.bitonic_merge(",
    "tl.gather(", "tl.sort(", "tl.cumprod(", "tl.xor_sum(", "tl.reduce_or(", "tl.abs(",
    "tl.interleave(", "tl.zeros_like(", "tl.__unsanitized(", "tl.__split_part(", "tl.split(", "tl.join("]
-
-/-- The environment entry of a pointer argument. -/
-def pointerArgumentKey (name : String) : String := "pointer argument of the kernel: " ++ name
 
 set_option maxHeartbeats 2000000 in
 /-- The Triton 3.7.1 type of an integer expression: the one place that says
@@ -2259,6 +2261,17 @@ partial def naturalCarrierSyntax (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| tl.program_id($_:tritonExpr)) | `(tritonExpr| tl.program_id(axis=$_:tritonExpr))
   | `(tritonExpr| tl.num_programs($_:tritonExpr)) | `(tritonExpr| tl.num_programs(axis=$_:tritonExpr)) =>
       Bool.true
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr * $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) | `(tritonExpr| $a:tritonExpr % $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) | `(tritonExpr| $a:tritonExpr | $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) | `(tritonExpr| $a:tritonExpr << $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
+      let nonnegative (e : TSyntax `tritonExpr) : Bool :=
+        (writtenIntegerValue? e).any (0 ≤ ·) ||
+          (match e with | `(tritonExpr| $i:ident) => !env.any (·.1 == i.getId.toString) | _ => Bool.false)
+      let first := naturalCarrierSyntax env a
+      let second := naturalCarrierSyntax env b
+      (first && second) || (first && nonnegative b) || (nonnegative a && second)
   | _ => Bool.false
 
 /-- Whether `args[i]` is a Lean term, written `$( … )`. -/

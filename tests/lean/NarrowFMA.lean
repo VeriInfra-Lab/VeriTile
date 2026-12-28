@@ -63,7 +63,7 @@ example (X Y Z : RegionName) :
         (.compute (.alg .fp32 (.castFloat .bf16 .real (.ref .bf16 [] "y"))))
         (.compute (.alg .fp32 (.ref .real [] "z"))))) := rfl
 
-/-- error: tl.fma: assign the result to a variable before using it in another expression or conversion -/
+/-- error: tl.fma, and `%` of fp16, bf16 or fp32 values: assign the result to a variable before using it in another expression or conversion -/
 #guard_msgs (error) in
 def nestedFP32FMA (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   i = tl.arange(0, 4)
@@ -71,7 +71,7 @@ def nestedFP32FMA (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.fma(x, x, x) * 2.0
 }
 
-/-- error: tl.fma: assign the result to a variable before using it in another expression or conversion -/
+/-- error: tl.fma, and `%` of fp16, bf16 or fp32 values: assign the result to a variable before using it in another expression or conversion -/
 #guard_msgs (error) in
 def convertedFP32FMA (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   i = tl.arange(0, 4)
@@ -79,7 +79,7 @@ def convertedFP32FMA (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.fma(x, x, x).to(tl.float16)
 }
 
-/-- error: tl.fma: assign the result to a variable before using it in another expression or conversion -/
+/-- error: tl.fma, and `%` of fp16, bf16 or fp32 values: assign the result to a variable before using it in another expression or conversion -/
 #guard_msgs (error) in
 def convertedFP16FMA (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   i = tl.arange(0, 4)

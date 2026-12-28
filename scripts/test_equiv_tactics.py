@@ -163,8 +163,8 @@ class EquivalenceTacticTests(unittest.TestCase):
 
     def test_dot_does_not_silently_discard_invalid_options(self):
         for options, diagnostic in (
-            ("unknown_mode=True", "unsupported option `unknown_mode`"),
-            ("allow_tf32=True, allow_tf32=False", "repeated option `allow_tf32`"),
+            ("unknown_mode=True", "got an unexpected keyword argument 'unknown_mode'"),
+            ("allow_tf32=True, allow_tf32=False", "multiple values for argument 'allow_tf32'"),
             ('allow_tf32=False, input_precision="ieee"',
              "specify only one of allow_tf32 and input_precision"),
         ):

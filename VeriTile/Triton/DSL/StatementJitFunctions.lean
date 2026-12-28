@@ -1,4 +1,5 @@
 import VeriTile.Triton.DSL.BodyReader
+import VeriTile.Triton.DSL.JitArguments
 import VeriTile.Triton.DSL.PythonBitcastBooleans
 import VeriTile.Triton.DSL.SourceSyntax
 import VeriTile.Triton.DSL.PythonFullConstructors
@@ -238,6 +239,7 @@ private def expand (f : Function) (constants used : List Name)
     args:=args++[(name,value)]
   unless args.length==f.parameters.length do throwError "missing JIT arguments"
   let mut bindings:List (Name × Syntax):=[]
+  let mut numbers:List (Name × TSyntax `tritonExpr):=[]
   let mut result:=#[]
   -- Preserve Python's actual argument evaluation order, including keywords.
   for (name,value) in args do
@@ -249,7 +251,9 @@ private def expand (f : Function) (constants used : List Name)
       bindings:=bindings++[(name,id.raw)]
     else
       let localName ← fresh used
-      result:=result.push (← `(tritonStmt| $localName:ident = $value:tritonExpr))
+      if JitArguments.isConstant constants value.raw then
+        numbers:=numbers++[(localName.getId,value)]
+      else result:=result.push (← `(tritonStmt| $localName:ident = $value:tritonExpr))
       bindings:=bindings++[(name,localName.raw)]
   for localName in f.locals do
     bindings:=bindings++[(localName,(← fresh used).raw)]
@@ -264,7 +268,7 @@ private def expand (f : Function) (constants used : List Name)
     let destination:=destinations[i]!
     let value:=returned[i]!
     result:=result.push (← `(tritonStmt| $destination:ident = $value:ident))
-  return result
+  return ← liftMacroM (JitArguments.place numbers result)
 
 /-- A call of a helper function is the whole value of an assignment. -/
 partial def rejectNestedCall (functions : List Name) (raw : Syntax) : TermElabM Unit := do

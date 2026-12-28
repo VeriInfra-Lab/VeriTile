@@ -28,11 +28,17 @@ structure Scope where
   /-- The variables of the kernel: what it has assigned, and the scalar
   arguments of the call. -/
   runtime : List Name := []
+  /-- The indices of the `tl.static_range` loops around and before this place,
+  which are Python integers until the kernel assigns them. -/
+  indices : List Name := []
+  /-- Those of them that a path of an `if` that Triton decides has assigned. -/
+  mixed : List Name := []
 
 private def Scope.assign (scope : Scope) (names : List Name) : Scope :=
   let keep (name : Name) := !names.contains name
   {constants := scope.constants.filter (keep ·.1), arguments := scope.arguments.filter (keep ·.1)
-   pointers := scope.pointers.filter keep, runtime := names ++ scope.runtime}
+   pointers := scope.pointers.filter keep, runtime := names ++ scope.runtime
+   indices := scope.indices.filter keep, mixed := scope.mixed.filter keep}
 
 private def atomText (raw : Syntax) : String :=
   if raw.isAtom then raw.getAtomVal.trimAscii.toString else ""
@@ -134,7 +140,8 @@ operators and functions of Python. A call of anything else gives a tensor. -/
 private partial def isPythonNumber (scope : Scope) (raw : Syntax) : Bool := Id.run do
   if raw.isIdent then
     let name := raw.getId
-    return name.isAtomic && !scope.runtime.contains name && !scope.pointers.contains name
+    return name.isAtomic &&
+      (scope.indices.contains name || !scope.runtime.contains name && !scope.pointers.contains name)
   if raw.isAtom then
     let text := atomText raw
     return ["(", ")", ",", "+", "-", "*", "/", "//", "%", "<", "<=", ">", ">=", "==", "!=", "and", "or", "not",
@@ -150,19 +157,32 @@ private partial def withoutParentheses (e : TSyntax `tritonExpr) : TSyntax `trit
   | `(tritonExpr| ($e:tritonExpr)) => withoutParentheses e
   | _ => e
 
-/-- `(2 * K).to(tl.float32)` of constexpr numbers: Triton 3.7.1 has a Python
-number there, which has no members. -/
+/-- The value whose method `to` an expression calls. -/
+private def conversionReceiver? (raw : Syntax) : Option Syntax :=
+  if raw[0].isIdent && atomText raw[1] == "(" then
+    match raw[0].getId.eraseMacroScopes with
+    | .str receiver "to" => if receiver.isAnonymous then none else some (mkIdentFrom raw[0] receiver)
+    | _ => none
+  else if atomText raw[1] == "." && atomText raw[2] == "to" then some raw[0]
+  else none
+
+/-- `(2 * K).to(tl.float32)` of constexpr numbers, and `i.to(tl.float32)` of the
+index of a `tl.static_range` loop: Triton 3.7.1 has a Python number there, which
+has no members. -/
 private def rejectNumberMember (scope : Scope) (raw : Syntax) : MacroM Unit := do
-  if raw.getKind == ``tritonMethodCast then
-    let receiver := raw.getArg 0
+  if let some receiver := conversionReceiver? raw then
     if isPythonNumber scope receiver then
       let shown := (PythonSyntaxText.render (withoutParentheses ⟨receiver⟩)).trimAscii.toString
-      Macro.throwErrorAt raw s!"`{shown}` is a constexpr number, which has no members in Triton; write tl.cast({shown}, dtype)"
+      Macro.throwErrorAt raw s!"`{shown}` is a Python number in Triton, which has no members; write tl.cast({shown}, dtype)"
 
 /-- Put each constexpr that `raw` reads into the internal form. The name of a
 keyword argument reads nothing. -/
 private partial def bindConstants (scope : Scope) (raw : Syntax) : MacroM Syntax := withRef raw do
   rejectNumberMember scope raw
+  if ["num_stages", "loop_unroll_factor"].contains (atomText raw[0]) && raw[2].isIdent &&
+      scope.runtime.contains raw[2].getId then
+    Macro.throwErrorAt raw[2] s!"tl.range: `{atomText raw[0]}` is a number that Triton knows when it compiles the \
+      kernel, and `{raw[2].getId}` is a tensor; Triton rejects this"
   match (⟨raw⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| $id:ident) =>
       return ((scope.constants.lookup id.getId).map fun value => placeAt raw value).getD raw
@@ -414,6 +434,13 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
       let suite ← bindStatements scope (scopeOf suite)
       result := #[(← liftMacroM <| withRef st <| ifStatement scope condition suite result).raw]
     return result
+  let decided := static || isIf &&
+    (branches st).1.all (isStatic {scope with runtime := scope.runtime.filter (!scope.indices.contains ·)} ·.1)
+  if !decided then
+    if let name :: _ := (scope.mixed.filter assigned.contains).filter (index != some ·) then
+      throwErrorAt ((inner.findSome? (assigning? name)).getD st) "`{name}` is the index of a `tl.static_range` loop, \
+        which an earlier `if` assigns on some of its paths only, and an `if`, `for` or `while` that the kernel \
+        decides at run time assigns it here; Triton rejects this where it is still the index. Use another name"
   let mut out := #[]
   -- A pointer that a suite assigns is a variable from before the statement on,
   -- and so is an argument that an unrolled loop assigns.
@@ -429,6 +456,12 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
         let value := (scope.arguments.lookup name).get!
         out := out.push (← withRef st `(tritonStmt| $id:ident = $value:tritonExpr)).raw
     scopeInside := scopeInside.assign (first ++ index.toList)
+    if static then scopeInside := {scopeInside with indices := index.toList ++ scopeInside.indices}
+  -- What the loop, and an `if` that Triton decides, can leave a number.
+  let stays := if !decided then []
+    else if isIf then scope.indices.filter fun name => assigned.contains name && !alwaysAssigns name [st]
+    else index.toList.filter fun name => !(inner.any fun suite => suite.any fun st => (assignedNames st).contains name)
+  let after := {after with indices := stays ++ after.indices, mixed := (if isIf then stays else []) ++ after.mixed}
   out := out.push (← bindCompound scope scopeInside st)
   return out ++ (← bindStatements after rest)
 

@@ -29,8 +29,8 @@ example (stride : Nat) : (whileCounter stride).surfaceBody.getLast? =
 #guard_msgs (error) in
 def rangeIndex (stride : Nat) : ComputeKernel :=
   with_triton_signature signature in triton {
-    N = tl.cast(N, tl.uint64)
-    i = tl.full((), 0, tl.uint64)
+    N = tl.cast(N, tl.int64)
+    i = tl.full((), 0, tl.int64)
     for i in range(i, N, stride):
       i += stride
     after = i
@@ -39,8 +39,8 @@ def rangeIndex (stride : Nat) : ComputeKernel :=
 /-- Assigned again, the name is readable. -/
 def rangeIndexAssigned (stride : Nat) : ComputeKernel :=
   with_triton_signature signature in triton {
-    N = tl.cast(N, tl.uint64)
-    i = tl.full((), 0, tl.uint64)
+    N = tl.cast(N, tl.int64)
+    i = tl.full((), 0, tl.int64)
     for i in range(i, N, stride):
       i += stride
     i = N

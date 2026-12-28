@@ -13,8 +13,7 @@ loop type, even though the original signature and pins were signed. -/
 def unsignedLoop (stride : Nat) : ComputeKernel :=
   with_triton_signature signature in triton {
     N = tl.cast(N, tl.uint64)
-    i = tl.full([], 0, dtype=tl.uint64)
-    for i in range(i, N, stride):
+    for i in range(0, N, stride):
       i += stride
   }
 
@@ -25,7 +24,7 @@ def signedLoop (stride : Nat) : ComputeKernel :=
   }
 
 theorem latest_unsigned_binding (stride : Nat) :
-    (match (unsignedLoop stride).surfaceBody[2]? with
+    (match (unsignedLoop stride).surfaceBody[1]? with
       | some (ComputeStmt.forRangeDyn _ _ _ _ _) => True
       | _ => False) := by trivial
 

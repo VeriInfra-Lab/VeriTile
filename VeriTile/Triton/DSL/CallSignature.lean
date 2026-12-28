@@ -108,13 +108,11 @@ private partial def normalizeRawBody (parserEnv : Environment) (raw : Syntax) : 
           else return raw
       unless -(2^63 : Int) ≤ n && n < 2^63 do
         Macro.throwErrorAt value "integer literal cast requires a supported signed-64 source literal"
+      -- A negative number stays as written: its cast is a signed integer.
+      if n < 0 then return raw
       let digits : TSyntax `num := ⟨Syntax.mkNumLit (toString n.natAbs)⟩
-      let value ← if n < 0 then do
-          let term ← `(term| (-($digits:num : Int)))
-          `(tritonExpr| $($term))
-        else do
-          let term ← `(term| ($digits:num : Nat))
-          `(tritonExpr| $($term))
+      let term ← `(term| ($digits:num : Nat))
+      let value ← `(tritonExpr| $($term))
       return (← `(tritonExpr| tl.cast($value:tritonExpr, $dtype:tritonDType))).raw
   | `(tritonExpr| $method:ident($target:tritonExpr)) => do
       -- A raw Python token such as x.to is also a legal qualified Lean
@@ -444,7 +442,10 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
         {names := names.map Name.mkSimple, runtime} (stmts.toList.map (·.raw))
       let undefined ← SourceBinding.undefined ((names ++ moduleNames).map Name.mkSimple) runtime (stmts.toList.map (·.raw))
       let changed := (constants.map Name.mkSimple).filter assigned.contains
-      let scope ← SourceBinding.initial runtime changed changed
+      let flags ← (constants.map Name.mkSimple).filterM fun name => do
+        let some decl := (← getLCtx).findFromUserName? name | return Bool.false
+        return (← whnfR (← instantiateMVars decl.type)).isConstOf ``Bool
+      let scope ← SourceBinding.initial runtime changed (changed ++ flags)
       let pointerNames := (pointers.map Prod.fst ++ floatingPointers.map Prod.fst).map Name.mkSimple
       let scope := {scope with pointers := pointerNames}
       let bound ← SourceBinding.bindStatements scope (stmts.toList.map (·.raw))

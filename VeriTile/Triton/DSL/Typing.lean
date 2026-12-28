@@ -826,6 +826,11 @@ def lookupComputeDType? (env : Env) (name : String) : Option DInfo :=
   | some (_, _, _, computeDType?) => computeDType?
   | none => none
 
+/-- A floating element type. -/
+def DInfo.isFloating : DInfo → Bool
+  | .real | .fp32 | .fp16 | .bf16 | .f8e4 | .f8e5 | .floatVar _ => Bool.true
+  | _ => Bool.false
+
 /-- The type of a value as an error message names it. -/
 def DInfo.shown : DInfo → String
   | .real => "a float"

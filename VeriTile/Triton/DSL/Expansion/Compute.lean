@@ -951,7 +951,7 @@ private def signedStorageWidth? : DInfo → Option Nat
 promoted here. An arbitrary mathematical Int does not acquire a machine width. -/
 private def signedBitLiteral (width : Nat) (dtype : DInfo)
     (exprSyntax : TSyntax `tritonExpr) (fallback : EOut) : MacroM EOut := do
-  match exprSyntax with
+  match withoutParens exprSyntax with
   | `(tritonExpr| $n:num) =>
       if n.getNat < 2 ^ (width - 1) then
         pure ⟨← `(Op.constInt $n), dtype, SInfo.scalar, none, none⟩
@@ -2288,8 +2288,13 @@ partial def expandDot (expandExpr : ExprExpander) (env : Env)
   let aRaw ← expandExpr env a
   let bRaw ← expandExpr env b
   -- Triton 3.7.1 on CUDA takes int8 and floating operands only.
-  if aRaw.dtype == .int32 || bRaw.dtype == .int32 then
-    Macro.throwError "tl.dot: an int32 operand: Triton rejects this (its operands are int8 or floating)"
+  for (e, out) in [(a, aRaw), (b, bRaw)] do
+    let wrong := out.dtype == .int32 || match operandInteger? env e with
+      | some (.tensor signed width) => !(signed && width == 8)
+      | some .bool => Bool.true
+      | _ => Bool.false
+    if wrong then
+      Macro.throwErrorAt e "tl.dot: an operand that is neither int8 nor floating: Triton rejects this"
   let a0 := aRaw.forgetStorageWidth
   let b0 ← dotRight a0 bRaw.forgetStorageWidth
   -- Its two floating operands have one type.

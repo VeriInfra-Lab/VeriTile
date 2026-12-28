@@ -371,6 +371,8 @@ syntax:max tritonExpr:max noWs "[" ident "]" : tritonExpr
 syntax:max tritonExpr:max noWs "[" tritonIndex,+,? "]" : tritonExpr
 -- `len(x.shape)`; written by `PythonReader`.
 syntax "tl.__rank(" ident ")" : tritonExpr
+-- A Python number that `tl.cast` converts to a queried type, `tl.cast(1, x.dtype)`.
+syntax "tl.__number(" tritonExpr ")" : tritonExpr
 syntax "tl.expand_dims(" tritonExpr ", " tritonReduceKwarg ")" : tritonExpr
 syntax "tl.expand_dims(" tritonExpr ", " num ")" : tritonExpr
 

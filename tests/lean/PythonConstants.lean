@@ -38,7 +38,7 @@ def computed (I : RegionName) : ComputeKernel := triton (I : *i32) {
 }
 def written (I : RegionName) : ComputeKernel := triton (I : *i32) {
   k = tl.load(I)
-  tl.store(I, k & tl.full([], -4, tl.int32))
+  tl.store(I, k & -4)
   tl.store(I, k * 5)
   tl.store(I, 2)
 }

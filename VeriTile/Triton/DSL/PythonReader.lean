@@ -1065,7 +1065,14 @@ private partial def written? (node : Node) (shown : String) (head : Text) (funct
       let isName := type.text.all fun c => c.isAlphanum || c == '_' || c == '.'
       if isName && !type.text.startsWith "tl." && !["DTYPE", "OUT_DTYPE"].contains type.text then
         let others := arguments.zipIdx.filterMap fun (argument, k) => if k == i || k == j then none else some argument
-        return ← written? node shown (written "(" start ++ value.value ++ written ").to" start) Signatures.conversion
+        -- A number has no method `to`, and `tl.cast` converts it.
+        let number ← match node.parts[i+1]? with
+          | some part =>
+              let part := if part.kind matches .keyword _ then part.parts[0]! else part
+              pure ((← isConstant? part) != some Bool.false)
+          | none => pure Bool.false
+        let value := if number then written "tl.__number(" start ++ value.value ++ written ")" start else value.value
+        return ← written? node shown (written "(" start ++ value ++ written ").to" start) Signatures.conversion
           ({type with keyword := none} :: others)
   match Signatures.bind shown function arguments receiver with
   | .error (message, index?) =>

@@ -55,6 +55,13 @@ def narrowWidened (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *
 /-- bf16 and fp16 operands are widened to fp32 and the result is fp32. -/
 example (X Y : RegionName) : narrowRemainder X Y = narrowWidened X Y := rfl
 
+/-- error: `%` is modeled for integers and for fp16, bf16 and fp32 values; convert this operand with .to(tl.float32) -/
+#guard_msgs in
+example (D : RegionName) : ComputeKernel := triton (D : *fp64) {
+  d = tl.load(D)
+  r = d % 2.0
+}
+
 def integerRemainder (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)
   r = i % 2

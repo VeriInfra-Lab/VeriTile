@@ -530,9 +530,10 @@ whole keyword value. The DSL reads it in parentheses, where it cannot be
 taken for the end of one statement and an `if` statement after it; this
 writes the parentheses Python leaves out. It reads from `i` to the bracket
 that closes the current one (`closing`), and returns the text and the
-position after it. No operand is changed, only grouped. -/
+position after it. No operand is changed, only grouped. A suite in braces is
+`written` in the internal form already, and nothing in it is grouped. -/
 private partial def groupConditionals (chars : Array Char) (i : Nat) (closing : Option Char)
-    (grouping : Bool) : String × Nat := Id.run do
+    (grouping : Bool) (written : Bool := Bool.false) : String × Nat := Id.run do
   let mut o : Operand := {}
   let mut i := i
   -- At the top of a statement only an assigned or returned value is an
@@ -560,15 +561,15 @@ private partial def groupConditionals (chars : Array Char) (i : Nat) (closing : 
       let before := o.text.trimAscii.toString
       let call := before.back?.any (fun c => c.isAlphanum || c == '_' || c == ')' || c == ']')
       let close := if ch == '(' then ')' else if ch == '[' then ']' else '}'
-      let (inner, next) := groupConditionals chars (i + 1) (some close) (ch == '(' && !call)
+      let (inner, next) := groupConditionals chars (i + 1) (some close) (ch == '(' && !call) (written || ch == '{')
       o := {o with text := (o.text.push ch) ++ inner}
       i := next
     else if some ch == closing then
       -- `(a if c else b)` is already grouped.
-      o := o.close (value && !(grouping && operands == 0)) ""
+      o := o.close (value && !written && !(grouping && operands == 0)) ""
       return (o.done.push ch, i + 1)
     else if ch == ',' && (closing.isSome || value) then
-      o := o.close value ","
+      o := o.close (value && !written) ","
       operands := operands + 1
       i := i + 1
     else if ch == '=' && chars[i+1]? != some '=' &&
