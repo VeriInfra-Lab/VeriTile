@@ -300,7 +300,7 @@ def twoNarrowBounds (Z O : RegionName) : ComputeKernel := triton (Z : *i8, O : *
   tl.store(O, acc)
 }
 
-/-- error: range: with three int8 or int16 tensors Triton gives the index that narrow type, which is not modeled; convert a bound with .to(tl.int32) -/
+/-- error: range: with three tensors of 8 or 16 bits Triton gives the index that narrow type, which is not modeled; convert a bound with .to(tl.int32) -/
 #guard_msgs (error) in
 example (Z O : RegionName) : ComputeKernel := triton (Z : *i8, O : *i32) {
   a = tl.load(Z)

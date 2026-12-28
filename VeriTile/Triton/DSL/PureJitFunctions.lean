@@ -181,7 +181,8 @@ private def argumentNames (value : Expr) : TermElabM (List String) := do
     lowered:=(lowered++prepended).push (⟨body⟩ : TSyntax `tritonStmt)
   let body := Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (lowered.toList.map (render ·.raw))++"\n}")
   let base := mkNode ``CallSignature.withCall #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[10],stx[11],body]
-  CallSignature.elaborateInvocation base expected
+  let boundary := (List.range next).map fun n => Name.mkSimple ("__veritile_jit_"++toString n)
+  LoopCarries.withBoundary boundary (CallSignature.elaborateInvocation base expected)
 
 end DSL.PureJitFunctions
 end VeriTile.Triton

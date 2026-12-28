@@ -2,6 +2,7 @@ import VeriTile.Triton.DSL.Expansion.Main
 import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.ElaborationErrors
 import VeriTile.Triton.DSL.SourceBinding
+import VeriTile.Triton.DSL.LoopCarries
 
 /-! `triton { … }` as an author writes it. The text is read by the reader of
 pasted bodies (`RawSourceText`), parsed as the internal form
@@ -135,7 +136,9 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
   withDefinitions (read.filter fun name => !names.contains name) do
   let undefined ← SourceBinding.undefined names names (stmts.toList.map (·.raw))
   let scope ← SourceBinding.initial scalars targets read
-  let stmts ← SourceBinding.bindStatements scope (stmts.toList.map (·.raw))
+  let pointers := (← pointersInScope).map Name.mkSimple
+  let carried ← LoopCarries.apply (names ++ pointers) (stmts.toList.map (·.raw))
+  let stmts ← SourceBinding.bindStatements scope carried
   let hidden := scalars ++ targets
   -- The values in the header are terms of the surrounding context.
   let stx := closeValues hidden stx

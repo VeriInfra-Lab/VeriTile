@@ -237,9 +237,6 @@ under these premises, which a claim about a compiled kernel must state:
 The fused forms and the reduction trees are recorded in
 `experiments/floating_point/triton_source_facts/report.txt`.
 
-The recorded instructions are in
-`experiments/floating_point/triton_source_facts/report.txt`.
-
 ### Reduction order of `tl.sum`
 
 The order in which a floating `tl.sum` adds its elements is chosen by the
@@ -815,11 +812,30 @@ the form written out):
   `a >= b`, and otherwise a step of zero or below never reaches `b`. The DSL
   reads it so: the loop stands under `if a < b`, and there a step that is
   not positive has no value. `range(16, 0, -N)` for a runtime argument `N`
-  therefore runs nothing; it used to count down, and a step loaded from
-  memory used to be rejected. On an RTX 4090 `range(0, 16, s)` with `s = 4`
+  therefore runs nothing. On an RTX 4090 `range(0, 16, s)` with `s = 4`
   loaded from memory visits 0, 4, 8, 12; `range(16, 0, -s)`, `range(16, 0, s)`
   with `s = -4` and `range(16, 0, -N)` with `N = 4` visit nothing
   (`tests/lean/TensorRangeStep.lean`).
+- **An unsigned bound.** Triton gives the index the promoted type of the three
+  bounds and casts each bound to it with the sign of that type, whatever the
+  sign of the bound (`visit_For`); the loop then compares the bits as signed
+  numbers. A uint8 bound of 200 beside int32 is therefore -56, and an int32
+  bound of -1 beside uint64 is 2^32 - 1. `range(n)` runs nothing for a uint32
+  `n` of 2^31 or more. The DSL reads each bound as that signed number, going up
+  and down. An index of an unsigned type is the number with the same bits. A
+  written step that is not positive after the cast is rejected, as the loop
+  does not end (`tests/lean/UnsignedRangeBounds.lean`).
+- **A variable that a loop does not carry.** Triton carries a variable from one
+  iteration to the next when the body leaves it with another object of the
+  compiler than before (`_find_carries`), and `z = y` gives `z` the object of
+  `y`. After `y = x` and `z = y`, the loop body `z = y` followed by `y = y + 1`
+  leaves `z` with the object it had, so each iteration starts with the first
+  value of `z`, and `z` has that value after the loop. The DSL follows the
+  objects through copies, tuples, pointers, casts to the same type,
+  `if`, `tl.static_range` and nested loops, and restores such a variable at the
+  end of the body (`VeriTile/Triton/DSL/LoopCarries.lean`,
+  `tests/lean/LoopAliases.lean`). A cast can return its operand or a new object,
+  which depends on the type of the operand; the text does not always show it.
 - `for i in tl.range(a, b, c, ...):` with one, two or three
   positional arguments is the `range` loop with the same arguments. Triton
   3.7.1 emits the same loop for both; the keywords `num_stages`,
@@ -1140,7 +1156,7 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   accumulates in that type and is rejected. `tl.associative_scan` is rejected:
   Triton 3.7.1 takes `(input, axis, combine_fn)` with a `@triton.jit`
   combine function, which is not modelled, and rejects the form
-  `tl.associative_scan(x, op, axis=N)` the DSL used to accept.
+  `tl.associative_scan(x, op, axis=N)`.
 - Index/order ops: `tl.argmax`, `tl.argmin` on `.real` tiles and `tl.sort` on
   `.real` and integer tiles.
   As in Triton 3.7.1, `tl.argmax` and `tl.argmin` require an axis (positional
@@ -1644,8 +1660,7 @@ Supported stores:
   tensor to any shape, and any other tensor only to a shape of its own rank:
   `tl.broadcast_to(x, [4, 4])` with `x` of shape `[4]` is rejected, and
   `tl.broadcast_to(x[None, :], [4, 4])` is the way to write it. A Python
-  number or bool is rejected too (write the tile with `tl.full`). The DSL
-  used to accept all three.
+  number or bool is rejected too (write the tile with `tl.full`).
 - **The operand of an atomic is converted to the pointer's element type**,
   as Triton 3.7.1 does, whatever type the operand has. A signed operand on an
   unsigned pointer keeps its bits, so -1 is the greatest uint32. `tl.atomic_add(X + o, i)` on an fp32 region converts
@@ -2492,8 +2507,9 @@ is a reason to support it.
 | `tl.cumsum`, `tl.cumprod` of an fp16 tensor | Triton accumulates in fp16, one rounding for each step; the model accumulates in fp32. A bf16 tensor is widened to fp32 first and is accepted. | convert the operand with `.to(tl.float32)` |
 | `tl.min(h, axis, return_indices=True)` on an fp16 tensor | Triton keeps the comparison in the narrow type; only the fp32 form is modeled. | `h.to(tl.float32)` |
 | `tl.store(I, libdevice.finitef(x))` | The classifier gives a Bool register, which a store does not hold inside its own statement. | `c = libdevice.finitef(x)`, then `tl.store(I, c)` |
-| `range(a, n)` with an unsigned `n`, where `a` is not a nonnegative constant or the step is not a positive one | Triton gives the index the unsigned type, extends a negative bound with zeros and compares the bits as signed numbers, so the loop does not count what its bounds say. | `n.to(tl.int32)` or `n.to(tl.int64)` |
-| `range(a, b, c)` with three int8 or three int16 tensors | Triton gives the index that narrow type; the loop statement of the core language has an int32 or an int64 index. | convert a bound with `.to(tl.int32)` |
+| A loop where a cast, a compile-time condition or the iteration of an outer `tl.static_range` loop decides whether Triton carries a variable (`if b: z = y + 1` before a loop with `z = y` in its body), or that needs more than 1024 such cases | In one case each iteration starts with the first value of `z`, and in the other it does not. A cast to the type that a value has returns the value itself, and the text does not show that type. | `z = z + 0` before the loop |
+| `range(a, b, c)` with an unsigned bound beside one whose type the DSL does not know | The other type decides how Triton extends the unsigned bound. | `b.to(tl.int32)` or `b.to(tl.int64)` |
+| `range(a, b, c)` with three tensors of 8 or 16 bits | Triton gives the index that narrow type; the loop statement of the core language has an int32 or an int64 index. | convert a bound with `.to(tl.int32)` |
 | `tl.atomic_and`, `tl.atomic_or`, `tl.atomic_xor` on a float element | They update the bit pattern; a float value of the model is a real number, an infinity or NaN. | |
 | `tl.maximum(x, float("inf"))` | The operation with a written infinity has no form in the model; `tl.minimum(x, float("inf"))` has one. | `i = float("inf")`, then `tl.maximum(x, i)` |
 | `tl.fma` with an integer literal beside a bf16 and an fp16 operand | Triton's result type then depends on the order of the operands. | a float literal |
@@ -2572,9 +2588,8 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `*args` in a call | The number of arguments is not in the call. | the arguments |
 | `x = None` for a variable that is read later | `None` is a value of Triton's compiler and has no type in the model. | an `if` on the constexprs around the uses |
 | `x.sort()`, whose result Triton gives as `None` | The method has no body in Triton 3.7.1. | `tl.sort(x)` |
-| `tl.advance(p, d)` as a statement of its own | It has no effect: the call does not move its argument. | delete it, or `p = tl.advance(p, d)` |
+| `p.advance(d)` as a statement of its own | It has no effect: the call does not move its argument. | delete it, or `p = tl.advance(p, d)` |
 | A call of a helper function inside a `while` or a `tl.static_range` loop; in a helper function a `return` before its end or without a value, a `while` or `tl.static_range` loop, an `assert`, `//=`, the bitwise assignments (`&=`, `<<=`) and a call of another helper | A call is replaced by the statements of the function, written once in the kernel. | the statements in the kernel |
-| An assignment to a parameter of a helper function that takes a number (`y = a` for the call `f(x, 3)`) inside an `if` or a loop, and a member of such a parameter (`y.to(...)`) | The number is a constexpr in Triton. The DSL puts it where the parameter is read, up to an assignment that stands outside every block. The member is an error in Triton too. | another name |
 | `j += 1` after the loop `for j in range(n)` | The index of a finished loop has no defined value in Triton. | an assignment of `j` before it |
 | `t = ()`, `t = (a, (b, c))` | A tuple is one variable for each component, and a component is one value. | variables for the inner values |
 | `tl.where(c, X, X + 1)` between pointers | A pointer has one region, known when the kernel is read. | `X + tl.where(c, 0, 1)` |

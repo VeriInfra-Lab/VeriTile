@@ -218,7 +218,7 @@ private def fresh (used : List Name) : StateRefT Nat TermElabM Ident := do
 
 private def expand (f : Function) (constants used : List Name)
     (arguments : Array (TSyntax `statementJitArgument)) (destinations : Array Ident) :
-    StateRefT Nat TermElabM (Array (TSyntax `tritonStmt)) := do
+    StateRefT Nat TermElabM (Array (TSyntax `tritonStmt) × List Name) := do
   unless destinations.size==f.results.size do throwError "JIT return arity does not match assignment"
   let mut args:List (Name × TSyntax `tritonExpr):=[]
   let mut keyword:=Bool.false
@@ -240,6 +240,8 @@ private def expand (f : Function) (constants used : List Name)
   unless args.length==f.parameters.length do throwError "missing JIT arguments"
   let mut bindings:List (Name × Syntax):=[]
   let mut numbers:List (Name × TSyntax `tritonExpr):=[]
+  -- The names that stand for a parameter or a result.
+  let mut boundary:List Name:=[]
   let mut result:=#[]
   -- Preserve Python's actual argument evaluation order, including keywords.
   for (name,value) in args do
@@ -253,7 +255,9 @@ private def expand (f : Function) (constants used : List Name)
       let localName ← fresh used
       if JitArguments.isConstant constants value.raw then
         numbers:=numbers++[(localName.getId,value)]
-      else result:=result.push (← `(tritonStmt| $localName:ident = $value:tritonExpr))
+      else
+        result:=result.push (← `(tritonStmt| $localName:ident = $value:tritonExpr))
+        boundary:=boundary++[localName.getId]
       bindings:=bindings++[(name,localName.raw)]
   for localName in f.locals do
     bindings:=bindings++[(localName,(← fresh used).raw)]
@@ -268,7 +272,8 @@ private def expand (f : Function) (constants used : List Name)
     let destination:=destinations[i]!
     let value:=returned[i]!
     result:=result.push (← `(tritonStmt| $destination:ident = $value:ident))
-  return ← liftMacroM (JitArguments.place numbers result)
+  return (← liftMacroM (JitArguments.place constants numbers result),
+    boundary++returned.toList.map (·.getId))
 
 /-- A call of a helper function is the whole value of an assignment. -/
 partial def rejectNestedCall (functions : List Name) (raw : Syntax) : TermElabM Unit := do
@@ -318,6 +323,7 @@ private partial def immutableArguments (constants : List Name) (raw : Syntax) : 
   for stmt in body do immutableArguments constants stmt
   let used:=occupied++ids stx++body.toList.flatMap (ids ∘ TSyntax.raw)
   let mut lowered:=#[]
+  let mut boundary:List Name:=[]
   let mut next:=0
   for stmt in body do
     let call ← match stmt with
@@ -339,9 +345,10 @@ private partial def immutableArguments (constants : List Name) (raw : Syntax) : 
       if let some f:=functions.find? (·.name==callee.getId.eraseMacroScopes) then
         for value in args do rejectNestedCall (functions.map (·.name)) value
         for destination in destinations do rejectNestedCall (functions.map (·.name)) destination
-        let (expanded,n) ← withRef stmt <| (expand f constants used args destinations).run next
+        let ((expanded,passed),n) ← withRef stmt <| (expand f (JitArguments.annotated (body.toList.map (·.raw))++constants) used args destinations).run next
         next:=n
         lowered:=lowered++expanded
+        boundary:=boundary++passed
         continue
     rejectNestedCall (functions.map (·.name)) stmt
     lowered:=lowered.push stmt
@@ -349,7 +356,7 @@ private partial def immutableArguments (constants : List Name) (raw : Syntax) : 
     (lowered.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   let base:=mkNode ``CallSignature.withCall
     #[stx[0],stx[1],stx[2],stx[3],stx[4],stx[5],stx[10],stx[11],raw]
-  PythonFullConstructors.elaborateInvocation base expected
+  LoopCarries.withBoundary boundary (PythonFullConstructors.elaborateInvocation base expected)
 
 end DSL.StatementJitFunctions
 end VeriTile.Triton
