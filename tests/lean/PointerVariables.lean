@@ -1,0 +1,104 @@
+import VeriTile.Triton.DSL.CallSignature
+
+/-!
+# The element type of a pointer variable
+
+A variable that holds an address has the element type of the pointer it comes
+from, however it is assigned: a stored value is converted to that type and a
+loaded value has it. The accepted and the rejected kernels were compiled with
+Triton 3.7.1.
+-/
+
+open VeriTile.Triton
+
+namespace VeriTile.Tests.PointerVariables
+
+/-- The value stored through a variable, converted as through the argument. -/
+def stored (kernel : ComputeKernel) : Option (Σ d s, ComputeExpr d s) :=
+  kernel.surfaceBody.reverse.findSome? fun
+    | .store d s _ value _ => some ⟨d, s, value⟩
+    | _ => none
+
+def direct (H : RegionName) : ComputeKernel := triton (H : *fp16) {
+  tl.store(H + 1, 0.1)
+}
+
+def fromTuple (H I : RegionName) : ComputeKernel := triton (H : *fp16, I : *i32) {
+  p, q = H + 1, I
+  tl.store(p, 0.1)
+}
+example (H I : RegionName) : stored (fromTuple H I) = stored (direct H) := rfl
+
+def component (H I : RegionName) : ComputeKernel := triton (H : *fp16, I : *i32) {
+  t = (H + 1, 2)
+  tl.store(t[0], 0.1)
+}
+example (H I : RegionName) : stored (component H I) = stored (direct H) := rfl
+
+def chosen (H I : RegionName) (n : Nat) : ComputeKernel := triton (H : *fp16, I : *i32) {
+  p = H + 1 if n > 3 else H
+  tl.store(p, 0.1)
+}
+example (H I : RegionName) (n : Nat) : stored (chosen H I n) = stored (direct H) := rfl
+
+/-- An argument that the body assigns has the type of its new value. -/
+def rebound (X H : RegionName) : ComputeKernel := triton (X : *fp32, H : *fp16) {
+  X = H + 1
+  tl.store(X, 0.1)
+}
+example (X H : RegionName) : stored (rebound X H) = stored (direct H) := rfl
+
+/-- The same in the body of a call. -/
+def signature : CallSignature := {pointers := [("H", .fp16), ("X", .fp32)]}
+def pastedTuple (H X : RegionName) : ComputeKernel :=
+  with_triton_call signature call_args [] in triton {
+    (p, q) = (H + 1, X)
+    tl.store(p, 0.1)
+  }
+example (H X : RegionName) : stored (pastedTuple H X) = stored (direct H) := rfl
+
+/-- int16 storage keeps 16 bits, also through a variable. -/
+def int16Direct (S : RegionName) : ComputeKernel := triton (S : *i16) {
+  tl.store(S + 1, 70000)
+}
+def int16Variable (S : RegionName) : ComputeKernel := triton (S : *i16) {
+  p = S + 1
+  tl.store(p, 70000)
+}
+example (S : RegionName) : stored (int16Variable S) = stored (int16Direct S) := rfl
+
+/--
+@ +2:2...4:14
+error: `p` points to elements of one integer type on one path and of another type on another path; the DSL needs one type. Use a variable for each
+-/
+#guard_msgs (positions := true) in
+example (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
+  if n > 3:
+      p = I + 1
+  else:
+      p = L
+  tl.store(p, 1)
+}
+
+/-! An address is not a number. -/
+
+/--
+@ +2:14...19
+error: tl.store: the value is a pointer; Triton converts one only to int64, and in the DSL an address is not a number
+-/
+#guard_msgs (positions := true) in
+example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  tl.store(X, X + 1)
+}
+
+/--
+@ +3:6...20
+error: a conversion of a pointer: Triton converts one only to int64, and in the DSL an address is not a number
+-/
+#guard_msgs (positions := true) in
+example (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  p = L + 1
+  v = p.to(tl.int64)
+}
+
+end VeriTile.Tests.PointerVariables

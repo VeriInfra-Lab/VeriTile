@@ -890,8 +890,10 @@ private partial def render (node : Node) : R Text := do
       if let some part := node.parts[1]? then
         if node.parts.size == 2 && part.kind matches .binary _ && (path? context.tokens value).isSome then
           reject part "the DSL reads an index as a number or the name of a constexpr"
-      unless value.kind == .call do return ← inner node
-      let call ← renderCall value
+      let mut called := value
+      while called.kind == .group do called := called.parts[0]!
+      unless called.kind == .call do return ← inner node
+      let call ← renderCall called
       unless call.result matches .tuple _ do
         if call.known then rejectElement node
         return ← inner node
@@ -1347,6 +1349,22 @@ private def renderStatement (s : Statement) : R Text := do
       return call.text
   | .assignment "=" =>
       let some value := s.values[0]? | inner whole
+      -- `(a, b) = e` and `a, b = (e, f)` are `a, b = …`.
+      let unpacked := s.targets.size == 1 && s.targets[0]!.kind == .tuple
+      let targets := if unpacked then s.targets[0]!.parts else s.targets
+      let written? := s.values.size == 1 && value.kind == .tuple
+      if targets.size ≥ 2 && (unpacked || written?) && targets.all (·.kind == .atom) then
+        let values := if written? then value.parts else s.values
+        if let some part := values.find? (·.kind matches .tuple | .list) then
+          reject part "the DSL has no tuple in a tuple; assign the inner values to variables"
+        let join (parts : List Text) : R Text := return (parts.intersperse (written ", " (← place value))).toArray.flatten
+        let left ← join (← targets.toList.mapM inner)
+        let right ← if values.size == 1 && value.kind == .call then
+            let call ← renderCall value
+            if call.result == .none then reject value s!"`{← sourceText value.parts[0]!}(…)` has no value to unpack"
+            pure call.text
+          else join (← values.toList.mapM render)
+        return left ++ written " = " (← place value) ++ right
       unless s.values.size == 1 do return ← inner whole
       let start := context.chars.extract 0 context.tokens[value.first]!.start
       if value.kind == .call then

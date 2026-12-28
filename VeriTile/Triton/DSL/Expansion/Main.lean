@@ -778,6 +778,7 @@ partial def expandStaticPtrExpr (env : Env) (stx : TSyntax `tritonExpr) :
       | none =>
           pure (some ⟨r, none, zero, SInfo.scalar, Bool.true⟩)
   | `(tritonExpr| $r:ident) =>
+      if boolLiteralSyntax env stx then return none
       let rawName := r.getId.toString
       let userName := r.getId.getString!
       let erasedName := r.getId.eraseMacroScopes.toString
@@ -996,7 +997,7 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
   pure ⟨algTerm, a'.dtype, target, computeTerm, precision⟩
 
 partial def expandIteFromCond (env : Env) (c' : EOut)
-    (a b : TSyntax `tritonExpr) : MacroM EOut := do
+    (a b : TSyntax `tritonExpr) (static : Bool := Bool.false) : MacroM EOut := do
   -- Two Python floats under a runtime condition are two fp32 constants in
   -- Triton, and the result is an fp32 value.
   let literalBranches := floatLiteralSyntax a && floatLiteralSyntax b
@@ -1033,6 +1034,9 @@ partial def expandIteFromCond (env : Env) (c' : EOut)
         let aCast ← expandNatToIntBranch a a'
         let bCast ← expandNatToIntBranch b b'
         pure (aCast, bCast)
+  if static && storageCarrier a'.dtype != storageCarrier b'.dtype then
+    Macro.throwError s!"conditional expression: one value is {a'.dtype.shown} and the other {b'.dtype.shown}. Triton \
+      compiles only the one that the constexprs choose, and the DSL needs one type for every value of them; convert one of them"
   ensureSameDType a'.dtype b'.dtype "conditional expression"
   let (_, target) ← broadcastTerm a'.shape b'.shape "conditional expression branches"
   let aTerm ← coerceShape a'.term a'.shape target "conditional expression then-branch"
@@ -2168,6 +2172,9 @@ partial def checkNumberOrTensor (env : Env) (e : TSyntax `tritonExpr)
   let some (isFloat, rank, dtype) ← numberOrFloatingTensor? env e | return
   let types ← others.filterMapM (floatingType? env)
   if types.any (·.1 ≥ rank) || (types.isEmpty && isFloat && rank == 2) then return
+  rejectNumberOrTensor e dtype
+
+partial def rejectNumberOrTensor {α : Type} (e : TSyntax `tritonExpr) (dtype : TSyntax `tritonDType) : MacroM α := do
   let shown := ErrorText.shown dtype
   Macro.throwErrorAt e s!"conditional expression: for some values of the constexprs this is a Python number and for others \
     a {shown} tensor, so the type of the result would depend on them; write `tl.full([], …, {shown})` for the number"
@@ -2233,6 +2240,9 @@ partial def expandPythonForm? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (
       let c' ← expandBoolCondition env c
       if staticConditionSyntax env c then
         if let some out ← staticIntegerChoice? env c' a b then return some out
+        -- The number takes the type of a narrow tensor on no path.
+        if let some (_, rank, dtype) ← numberOrFloatingTensor? env stx then
+          if rank < 2 then rejectNumberOrTensor stx dtype
       -- There a Python integer branch is a tensor of its own type
       -- (`to_tensor`: int32, else uint32, else int64, else uint64).
       let asTensor (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
@@ -2257,7 +2267,7 @@ partial def expandPythonForm? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (
           unless x == y do
             Macro.throwErrorAt a ("conditional expression: under a condition that is a tensor the " ++
               "two branches must have one float type; Triton rejects this (inconsistent types)")
-      some <$> expandIteFromCond env c' a2 b2
+      some <$> expandIteFromCond env c' a2 b2 (static := staticConditionSyntax env c)
   | _ => return none
 
 partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do

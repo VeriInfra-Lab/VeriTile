@@ -1107,6 +1107,9 @@ def keepsOperandType : List String :=
    "tl.gather(", "tl.sort(", "tl.cumprod(", "tl.xor_sum(", "tl.reduce_or(", "tl.abs(",
    "tl.interleave(", "tl.zeros_like(", "tl.__unsanitized(", "tl.__split_part(", "tl.split(", "tl.join("]
 
+/-- The environment entry of a pointer argument. -/
+def pointerArgumentKey (name : String) : String := "pointer argument of the kernel: " ++ name
+
 set_option maxHeartbeats 2000000 in
 /-- The Triton 3.7.1 type of an integer expression: the one place that says
 it. `none` for an expression that is not an integer or a Bool, and for a form
@@ -1133,7 +1136,7 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType)
       if !env.any (·.1 == name) && (plain == "True" || plain == "False") then some .bool
       else if nameIsPythonInteger env name then some .python
       else match env.find? (·.1 == name) with
-        | none => some .python
+        | none => if env.any (·.1 == pointerArgumentKey name) then none else some .python
         | some (_, DInfo.bool, _, _) => some .bool
         | some _ => (variableIntegerType? env name).map fun (signed, width) => .tensor signed width
   -- `a if c else b` (Triton 3.7.1 `visit_IfExp`): for a condition that is a
@@ -1879,9 +1882,6 @@ def namedRealNumber? (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option (TSy
   match number with
   | `(tritonExpr| $($term:term)) => return some (← `(tritonExpr| $(($term : ℝ))))
   | _ => return none
-
-/-- The environment entry of a pointer argument. -/
-def pointerArgumentKey (name : String) : String := "pointer argument of the kernel: " ++ name
 
 /-- A variable the expression reads whose value the compiler does not know. -/
 partial def runtimeName? (env : Env) (raw : Syntax) : Option String :=

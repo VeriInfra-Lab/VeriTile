@@ -894,10 +894,12 @@ partial def expandBoolBin (expandExpr : ExprExpander) (env : Env) (ctx : String)
   ensureAlgorithmOnly ctx b'
   -- A name that nothing in the kernel gives a value.
   for (e, out) in [(a, a'), (b, b')] do
-    if let `(tritonExpr| $name:ident) := e then
-      let name := name.getId.toString
-      unless out.dtype == .bool || env.any (fun entry => entry.1 == name || entry.1 == integerConstantKey name) do
-        Macro.throwErrorAt e s!"{ctx}: `{ErrorText.authorWord name}` is not a variable of the kernel or a constexpr integer"
+    let name? := match e with
+      | `(tritonExpr| $name:ident) | `(tritonExpr| $($name:ident)) => some name.getId.eraseMacroScopes.toString
+      | _ => none
+    if let some name := name? then
+      unless out.dtype == .bool || env.any (·.1 == name) do
+        Macro.throwErrorAt e s!"{ctx}: `{ErrorText.authorWord name}` is not a variable of the kernel, and a constexpr here must be a Bool"
   ensureDType .bool a'.dtype ctx
   ensureDType .bool b'.dtype ctx
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
@@ -945,13 +947,21 @@ private def signedBitLiteral (width : Nat) (dtype : DInfo)
       else Macro.throwError "signed bitwise literal exceeds retained source width"
   | _ => pure fallback
 
-private def signedBitOperands (a b : TSyntax `tritonExpr) (aa bb : EOut) :
+private def signedBitOperands (env : Env) (a b : TSyntax `tritonExpr) (aa bb : EOut) :
     MacroM (EOut × EOut) := do
+  -- A constexpr integer takes the type of the tensor beside it, which
+  -- `fitNamedInteger` checks.
+  let named (e : TSyntax `tritonExpr) (dtype : DInfo) (out : EOut) : MacroM EOut := do
+    unless namedPythonInteger env e do return out
+    match out.dtype with
+    | .nat => return { out with term := ← `(Op.castNatToInt $out.term), dtype }
+    | .int => return { out with dtype }
+    | _ => return out
   let bb ← match signedStorageWidth? aa.dtype with
-    | some w => signedBitLiteral w aa.dtype b bb
+    | some w => named b aa.dtype (← signedBitLiteral w aa.dtype b bb)
     | none => pure bb
   let aa ← match signedStorageWidth? bb.dtype with
-    | some w => signedBitLiteral w bb.dtype a aa
+    | some w => named a bb.dtype (← signedBitLiteral w bb.dtype a aa)
     | none => pure aa
   pure (aa, bb)
 
@@ -1095,7 +1105,7 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
         return ⟨← `(Op.intToSigned $widthLit (Op.mul NumericDType.int $bc $a'.term $pow)),
           a'.dtype, outShape, none, none⟩
     | `(Op.bitXor) | `(Op.bitOr) | `(Op.bitAnd) =>
-        let (a', b') ← signedBitOperands a b a' b'
+        let (a', b') ← signedBitOperands env a b a' b'
         let some bw := signedStorageWidth? b'.dtype |
           Macro.throwError s!"{ctx}: {a'.dtype.shown} does not combine with {b'.dtype.shown}"
         let width := max width bw
@@ -1129,7 +1139,7 @@ partial def expandBoolOrNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx 
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
   if let some out ← signedWideBitwise? env ctx natOp a b a' b' then return out
-  let (a', b') ← signedBitOperands a b a' b'
+  let (a', b') ← signedBitOperands env a b a' b'
   if let some aw := signedStorageWidth? a'.dtype then
     let some bw := signedStorageWidth? b'.dtype |
       Macro.throwError s!"{ctx}: {a'.dtype.shown} does not combine with {b'.dtype.shown}"
@@ -1282,6 +1292,8 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
   let b' ← expandExpr env b
   if let some (a2, b2) ← narrowBesideIntegerTensor env a b a' b' Bool.false then
     return ← expandMinMax expandExpr env ctx cmp a2 b2
+  if (boolLiteralSyntax env a && writtenConstant env b) || (writtenConstant env a && boolLiteralSyntax env b) then
+    Macro.throwError s!"{ctx}: Python computes this value of a Bool and a number before the kernel exists; write the value"
   -- On two Bool values the maximum is disjunction and the minimum is
   -- conjunction: Triton compares them as one-bit unsigned integers.
   if a'.dtype == .bool && b'.dtype == .bool then
