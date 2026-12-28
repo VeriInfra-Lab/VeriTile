@@ -206,6 +206,19 @@ as a signed one. -/
 example (L : RegionName) (n : Nat) : (shifts L n).surfaceBody[4]? = some (.assign .int [] "c"
     (.alg (.shiftIn .i32 Bool.false .nil (.castNatToInt (ref .nat "pid")) (count .i32 n)))) := rfl
 
+/-- A literal count inside the width leaves no poison lane, so the value stays a
+natural number. A literal count outside is a signed shift with a poison lane. -/
+def literalShifts : ComputeKernel := triton {
+  pid = tl.program_id(0)
+  a = pid >> 2
+  b = pid >> 32
+}
+example : literalShifts.surfaceBody[1]? = some (.assign .nat [] "a"
+    (.alg (.shiftRight .nil (ref .nat "pid") (.constNat 2)))) := rfl
+example : literalShifts.surfaceBody[2]? = some (.assign .int [] "b"
+    (.alg (.shiftIn .i32 Bool.false .nil (.castNatToInt (ref .nat "pid"))
+      (.castNatToInt (.constNat 32))))) := rfl
+
 /-- 3 << 30 is negative in int32: no value on the natural carrier under
 `triton R`. -/
 example (s : BlockState) : evalOpR (triton R) (Op.natFit ⟨IntType.i32, FitKind.wraps⟩

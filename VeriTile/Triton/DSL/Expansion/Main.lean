@@ -3657,8 +3657,9 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       let left ← expandExpr env a
       -- An int32 value held as a natural number: a poison lane may be negative,
       -- so a shift that may have one is the signed shift.
+      let count ← literalInIntegerContext .nat b (← expandExpr env b)
       let left ← if left.dtype == .nat && (unsignedWidth? env stx).isNone && !python &&
-          !literalShiftCount signedWidth (← expandExpr env b) then
+          !literalShiftCount signedWidth count then
           pure { left with term := ← `(Op.castNatToInt $left.term), dtype := .int }
         else pure left
       -- A computed signed value such as `i - 100` has the mathematical
