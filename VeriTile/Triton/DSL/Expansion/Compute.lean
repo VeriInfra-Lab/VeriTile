@@ -921,6 +921,7 @@ partial def expandPythonBool (expandExpr : ExprExpander) (env : Env) (isAnd : Bo
       else expandBoolBin expandExpr env "`or`" (← `(Op.boolOr)) a b
 
 private def signedStorageWidth? : DInfo → Option Nat
+  | .int8 => some 8
   | .int32 => some 32
   | _ => none
 
@@ -1024,30 +1025,37 @@ def shiftByCount? (ctx : String) (signed : Bool) (width : Nat) (left : Bool)
   return some ⟨shifted, value.dtype, shape, none, none⟩
 
 partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
-    (a b : TSyntax `tritonExpr) (unsignedWidth : Option Nat := none)
-    (convertSigned : Bool := Bool.true) :
+    (a b : TSyntax `tritonExpr) (unsignedWidth : Option Nat := none) :
     MacroM EOut := do
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   rejectFloatingOperand ctx a'
   rejectFloatingOperand ctx b'
-  -- A signed operand beside a uint32 or uint64 one. Triton converts it, but
+  if a'.dtype == .bool && b'.dtype == .bool then
+    if op matches `(Op.shiftRight) | `(Op.shiftLeft) then
+      Macro.throwError (ctx ++ ": the DSL does not model the shift of a Bool by a Bool; convert the value to tl.int32 first")
+  -- A signed operand beside an unsigned one. Triton converts it, but
   -- shifts a signed left operand right arithmetically: `s >> u` is the
   -- signed shift, then the conversion.
-  if convertSigned then
-    if let some (signedFirst, _, _) := signedBesideUnsigned? env a b a' b' (minWidth := 8) then
-      if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' then
-        let right := match op with | `(Op.shiftRight) => Bool.true | _ => Bool.false
-        if signedFirst && right then
-          let target? : Option Nat := match a2 with
-            | `(tritonExpr| tl.cast($_:tritonExpr, $t:tritonDType)) => unsignedDTypeWidth? t
-            | _ => none
-          let some width := target? |
-            Macro.throwError (ctx ++ ": unexpected signed-to-unsigned conversion")
-          let shifted ← expandNatBitwise expandExpr env ctx op a b none (convertSigned := Bool.false)
-          let bits := Syntax.mkNumLit (toString width)
-          return ⟨← `(Op.intToUnsigned $bits $shifted.term), .nat, shifted.shape, none, none⟩
-        return ← expandNatBitwise expandExpr env ctx op a2 b2 unsignedWidth
+  if let some (signedFirst, _, _) := signedBesideUnsigned? env a b a' b' (minWidth := 8) then
+    if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' then
+      let right := match op with | `(Op.shiftRight) => Bool.true | _ => Bool.false
+      if signedFirst && right then
+        let target? : Option Nat := match a2 with
+          | `(tritonExpr| tl.cast($_:tritonExpr, $t:tritonDType)) => unsignedDTypeWidth? t
+          | _ => none
+        let some width := target? |
+          Macro.throwError (ctx ++ ": unexpected signed-to-unsigned conversion")
+        -- Triton widens the signed value to the width of the result first.
+        let shifted ← match ← shiftByCount? ctx Bool.true width Bool.false a' b' with
+          | some shifted => pure shifted
+          | none =>
+              ensureDType .nat b'.dtype (ctx ++ ": the shift count is not an integer")
+              let (bc, shape) ← broadcastTerm a'.shape b'.shape ctx
+              pure ⟨← `(Op.intShiftRight $bc $a'.term $b'.term), .int, shape, none, none⟩
+        let bits := Syntax.mkNumLit (toString width)
+        return ⟨← `(Op.intToUnsigned $bits $shifted.term), .nat, shifted.shape, none, none⟩
+      return ← expandNatBitwise expandExpr env ctx op a2 b2 unsignedWidth
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
   match op with

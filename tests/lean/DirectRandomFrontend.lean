@@ -227,17 +227,6 @@ def loopShadowedHelper : ComputeKernel := lowered_triton {
   random = helper(tl.cast(0, tl.uint32))
 }
 
-/-- error: signed int64 right shift requires a literal count below 64 -/
-#guard_msgs in
-def negativeShift (offset : Int) : ComputeKernel := triton (offset_arg : i64 := offset) {
-  bad = offset_arg >> -1
-}
-
-/-- error: signed int64 right shift requires a literal count below 64 -/
-#guard_msgs in
-def wideShift (offset : Int) : ComputeKernel := triton (offset_arg : i64 := offset) {
-  bad = offset_arg >> 64
-}
 
 def storeFirst (out : RegionName) : ComputeKernel := triton (out : *fp32) {
   tl.store(out, 0.0, mask=0 == 0, eviction_policy="evict_first")

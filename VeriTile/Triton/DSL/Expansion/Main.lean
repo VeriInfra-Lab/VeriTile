@@ -2042,7 +2042,7 @@ partial def promoteOperands? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (O
       if converted then return none
       -- A written integer has the type of the count.
       if let some (.tensor Bool.true width) := operandInteger? env b then
-        if width ≥ 32 && a.raw.getKind != choiceKind && (literalInteger? a).isSome then
+        if a.raw.getKind != choiceKind && (literalInteger? a).isSome then
           let type ← integerDTypeSyntax Bool.true width
           return some (← `(tritonExpr| tl.full([], $a, $type:tritonDType) >> $b))
       let some (a, b) ← promotePair? env a b (integers := Bool.true) | return none
