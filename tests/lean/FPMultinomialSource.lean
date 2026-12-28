@@ -7,9 +7,9 @@ open VeriTile.Triton Lean
 /-! Full-body frontend regression for TritonBench@603e28a multinomial_sampling.py
 (SHA256 3bd5a7c11f42ade4e2ae69b58019888a419990bfbf3fe1d54d877e50e36de336).
 Four Score storage profiles retain original i64 seed/offset/index/output storage, signed
-narrowing before RNG, masked loads, cumsum, Bool sum and argmax. Two explicit
-checked identity bindings materialize the existing constexprs. Zeros repeats
-the same checked dimension. This is elaboration/axiom evidence, not the ordinary
+narrowing before RNG, masked loads, cumsum, Bool sum and argmax. An explicit
+checked identity binding materializes the existing constexpr. The lengths of
+`tl.arange` and `tl.zeros` repeat the checked constexpr. This is elaboration/axiom evidence, not the ordinary
 corpus source adapter, a paired optimization proof or an execution/value theorem. -/
 syntax "multinomialFrontend%" "[" tritonDType "]" : term
 set_option hygiene false in
@@ -21,10 +21,9 @@ macro_rules
   ComputeKernel.mk [Scores, Seeds, Offsets, Indices] [Outputs] (lowered_triton (Scores : *$storage,
         Seeds : *i64, Offsets : *i64, Indices : *i64, Outputs : *i64) {
     BLOCK_arg = $(_root_.VeriTile.Triton.Random.i32ArangeSize BLOCK hB)
-    BLOCK_N_arg = $(_root_.VeriTile.Triton.Random.i32ArangeSize BLOCK_N hN)
     batch_block_id = tl.program_id(0)
-    off = batch_block_id * BLOCK_arg + tl.arange(0, BLOCK_arg)
-    n_off = tl.arange(0, BLOCK_N_arg)
+    off = batch_block_id * BLOCK_arg + tl.arange(0, $(_root_.VeriTile.Triton.Random.i32ArangeSize BLOCK hB))
+    n_off = tl.arange(0, $(_root_.VeriTile.Triton.Random.i32ArangeSize BLOCK_N hN))
     off_mask = off < $(num_batchs)
     seed = tl.load(Seeds + off, mask=off_mask)
     offset = tl.load(Offsets + off, mask=off_mask).to(tl.int32)

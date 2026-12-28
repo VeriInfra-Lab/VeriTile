@@ -77,7 +77,7 @@ def symbolicBlock (seed : Int) (B : Nat) (hB : Random.ArangeSizeDomain B) : Comp
   BLOCK_SIZE = $(_root_.VeriTile.Triton.Random.i32ArangeSize B hB)
   pid = tl.program_id(axis=0)
   block_start = pid * BLOCK_SIZE
-  offsets = block_start + tl.arange(0, BLOCK_SIZE)
+  offsets = block_start + tl.arange(0, $(_root_.VeriTile.Triton.Random.i32ArangeSize B hB))
   random = tl.rand(seed_arg, offsets)
 }
 

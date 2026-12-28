@@ -2263,10 +2263,80 @@ partial def rejectNonrepresentableInteger (env : Env) (pointer : String → Bool
     -- a tensor in turn.
     else rejectNonrepresentableInteger env pointer operand
 
+/-- The condition of an `if` or of a conditional expression that is a Python float:
+Triton takes only a Bool, an integer, `None` or a tensor there (`visit_If`). `none`
+where that depends on the constexpr names in it. `and` and `or` give the operand at
+which Triton stops, else the tensors among them, else the last one
+(`visit_BoolOp`). -/
+partial def floatCondition? (env : Env) (c : TSyntax `tritonExpr) : Option Bool :=
+  let both (a b : Option Bool) : Option Bool := if a == b then a else none
+  let rec operands (isAnd : Bool) (e : TSyntax `tritonExpr) : List (TSyntax `tritonExpr) :=
+    match e with
+    | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) =>
+        if isAnd then operands isAnd a ++ [b] else [e]
+    | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
+        if isAnd then [e] else operands isAnd a ++ [b]
+    | _ => [e]
+  let joined (isAnd : Bool) : Option Bool := Id.run do
+    let mut tensor := Bool.false
+    let mut stops : List (Option Bool) := []
+    let mut last : Option Bool := some Bool.false
+    for operand in operands isAnd c do
+      unless compileTimeConstant env operand || staticConditionSyntax env operand do
+        tensor := Bool.true
+        continue
+      last := floatCondition? env operand
+      match literalTruth? operand with
+      | some value => if value != isAnd then return stops.foldl both last
+      | none => stops := last :: stops
+    return stops.foldl both (if tensor then some Bool.false else last)
+  match c with
+  | `(tritonExpr| ($e:tritonExpr)) => floatCondition? env e
+  | `(tritonExpr| not $_:tritonExpr) => some Bool.false
+  | `(tritonExpr| $_:tritonExpr and $_:tritonExpr) => joined Bool.true
+  | `(tritonExpr| $_:tritonExpr or $_:tritonExpr) => joined Bool.false
+  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+      match literalTruth? c with
+      | some first => floatCondition? env (if first then a else b)
+      | none => if staticConditionSyntax env c then both (floatCondition? env a) (floatCondition? env b)
+          else some Bool.false
+  | e => some (floatConstantSyntax e || (namedPythonFloat? e).isSome)
+
+/-- Reject a condition that is a Python float, in the statement `st` and outside
+the suites in it, which are statements of their own. -/
+partial def rejectFloatConditions (env : Env) (st : Syntax) : MacroM Unit := do
+  let check (c : TSyntax `tritonExpr) : MacroM Unit := do
+    match floatCondition? env c with
+    | some Bool.false => pure ()
+    | some Bool.true =>
+        Macro.throwErrorAt c "a Python float is not a condition in Triton: `if` takes an integer, a Bool or a tensor"
+    | none =>
+        Macro.throwErrorAt c "this condition is a Python float for some values of the constexpr names in it, and \
+          Triton rejects it then; the DSL needs a condition that never is one. Write a comparison"
+  if st.getNumArgs ≥ 2 && st[0].isAtom && ["if", "tl.if"].contains st[0].getAtomVal.trimAscii.toString then
+    check ⟨st[1]⟩
+  if let `(tritonExpr| ($_:tritonExpr if $c:tritonExpr else $_:tritonExpr)) := (⟨st⟩ : TSyntax `tritonExpr) then
+    check c
+  let args := st.getArgs
+  for i in [0:args.size] do
+    unless i > 0 && args[i-1]!.isAtom && args[i-1]!.getAtomVal.trimAscii.toString == "{" do
+      rejectFloatConditions env args[i]!
+
+/-- Whether Triton knows the condition when it compiles, for some values of the
+constexpr names in it, and then visits one path only. -/
+partial def mayBeKnown (env : Env) (cond : TSyntax `tritonExpr) : Bool :=
+  staticConditionSyntax env cond || match cond with
+    | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| not $e:tritonExpr) => mayBeKnown env e
+    | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
+        mayBeKnown env a || mayBeKnown env b
+    | _ => Bool.false
+
 /-- Python divides two integers when Triton compiles the kernel, and has no
 quotient or remainder by zero and no shift by a negative count. Of a conditional
-expression under a condition that Triton knows then, it visits one branch. -/
-partial def rejectZeroDivision (env : Env) (stx : Syntax) : MacroM Unit := do
+expression under a condition that Triton knows then, it visits one branch, and of
+`and` and `or` the operands up to the first one that decides. With `everyBranch`
+both branches are read where the condition depends on a constexpr name. -/
+partial def rejectZeroDivision (env : Env) (stx : Syntax) (everyBranch : Bool := Bool.false) : MacroM Unit := do
   let check (a b : TSyntax `tritonExpr) : MacroM Unit := do
     if ((pythonConstant? a).isSome || certainPythonInteger env a) && (pythonConstant? b).any (·.2.1 == 0) then
       Macro.throwErrorAt stx "division by zero: Python raises ZeroDivisionError when Triton compiles this"
@@ -2275,15 +2345,27 @@ partial def rejectZeroDivision (env : Env) (stx : Syntax) : MacroM Unit := do
     let args := stx.getArgs
     for i in [0:args.size] do
       unless i > 0 && args[i-1]!.isAtom && args[i-1]!.getAtomVal.trimAscii.toString == "{" do
-        rejectZeroDivision env args[i]!
+        rejectZeroDivision env args[i]! everyBranch
+  let joined (a b : TSyntax `tritonExpr) (isAnd : Bool) : MacroM Unit := do
+    rejectZeroDivision env a.raw everyBranch
+    match literalTruth? a with
+    | some first => if first == isAnd then rejectZeroDivision env b.raw everyBranch
+    | none =>
+        if mayBeKnown env a then
+          try rejectZeroDivision env b.raw everyBranch
+          catch _ => Macro.throwErrorAt b "Triton reads this operand, which divides by zero or shifts by a \
+            negative count, for some values of the constexpr names before it only; the DSL reads every operand"
+        else rejectZeroDivision env b.raw everyBranch
   match (⟨stx⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
-      rejectZeroDivision env c.raw
+      rejectZeroDivision env c.raw everyBranch
       match literalTruth? c with
-      | some first => rejectZeroDivision env (if first then a.raw else b.raw)
-      | none => unless staticConditionSyntax env c do
-          rejectZeroDivision env a.raw
-          rejectZeroDivision env b.raw
+      | some first => rejectZeroDivision env (if first then a.raw else b.raw) everyBranch
+      | none => if everyBranch || !staticConditionSyntax env c then
+          rejectZeroDivision env a.raw everyBranch
+          rejectZeroDivision env b.raw everyBranch
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) => joined a b Bool.true
+  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) => joined a b Bool.false
   | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) | `(tritonExpr| $a:tritonExpr % $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr / $b:tritonExpr)
   | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) =>
@@ -2294,6 +2376,24 @@ partial def rejectZeroDivision (env : Env) (stx : Syntax) : MacroM Unit := do
         Macro.throwErrorAt stx "negative shift count: Python raises ValueError when Triton compiles this"
       visit stx
   | _ => visit stx
+
+/-- An `and` or `or` with a known value leaves no operand in the kernel, so a
+division by zero that Triton reads for some values of the constexpr names only
+could not take the value away. It is rejected. -/
+partial def rejectDroppedDivision (env : Env) (stx : Syntax) : MacroM Unit := do
+  let e : TSyntax `tritonExpr := ⟨stx⟩
+  let joined := match e with
+    | `(tritonExpr| $_:tritonExpr and $_:tritonExpr) | `(tritonExpr| $_:tritonExpr or $_:tritonExpr) => Bool.true
+    | _ => Bool.false
+  if joined && (literalTruth? e).isSome then
+    try rejectZeroDivision env stx (everyBranch := Bool.true)
+    catch _ => Macro.throwErrorAt stx "Triton reads this condition, which divides by zero or shifts by a \
+      negative count, for some values of the constexpr names only; the DSL knows its value and keeps no operand of it"
+  else
+    let args := stx.getArgs
+    for i in [0:args.size] do
+      unless i > 0 && args[i-1]!.isAtom && args[i-1]!.getAtomVal.trimAscii.toString == "{" do
+        rejectDroppedDivision env args[i]!
 
 /-- A Python integer whose value is not written in the kernel: a constexpr
 parameter or another Lean value, and arithmetic on these such as `S * D`. It

@@ -99,6 +99,38 @@ def signedBitsLongLoop (L : RegionName) : ComputeKernel := triton (L : *i64) {
 
 /-! ## Beside a tensor -/
 
+/-- `&`, `|` and `^` give a named number the type of the signed tensor beside it. -/
+def bitsBesideTensor (L I H : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64, I : *i32, H : *i8) {
+  x = tl.load(I)
+  tl.store(L, x & n)
+  tl.store(L + 1, x | min(n, 3))
+  tl.store(L + 2, (5 + n) ^ x)
+  h = tl.load(H)
+  tl.store(L + 3, h & n)
+  tl.store(L + 4, h ^ (n - 5))
+  tl.store(L + 5, (h << 1) + (h >> 2))
+}
+
+/-- The number is an int32, and has no value outside that type. -/
+example (L I : RegionName) (n : Nat) : (triton (L : *i64, I : *i32) {
+  x = tl.load(I)
+  tl.store(L, x & n)
+} : ComputeKernel).surfaceBody[1]? =
+    some (.store .int [] (.region (Region.cast L) (.constNat 0))
+      (.alg (.unsignedToInt 32 (.bitAnd .nil (.intToUnsigned 32 (.ref .int [] "x"))
+        (.intToUnsigned 32 (.castNatToInt (.natFit ⟨.i32, .undefined⟩ (.constNat n))))))) .none) := rfl
+
+/-- `2 * (q - 5)` wraps each step at 64 bits, also in a kernel with an integer argument. -/
+def wrappedDifference (L Q : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, Q : *u64, A : i32 := a) {
+  q = tl.load(Q)
+  tl.store(L, 2 * (q - 5))
+}
+
+example (L Q : RegionName) (a : Int) : ∃ rest, (wrappedDifference L Q a).surfaceBody[2]? =
+    some (.store .int [] (.region (Region.cast L) (.constNat 0)) (.alg (.intToSigned 64 (.castNatToInt
+      (.intToUnsigned 64 (.mul .int .nil (.constInt 2) (.castNatToInt (.mod .nat .nil rest (.constNat (2 ^ 64))))))))) .none) :=
+  ⟨_, rfl⟩
+
 /-- `~` and unary `-` keep the width of the tensor. -/
 def complementBesideTensor (L : RegionName) (I : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64, I : *i32) {
   x = tl.load(I)
@@ -308,4 +340,95 @@ def movedThenStored (X L : RegionName) (a b : Int) : ComputeKernel := triton (X 
   else:
       return
   tl.store(q, tl.load(q))
+}
+
+/-! ## A path that Triton does not visit
+
+A division by zero in it is no error, and has no value here. -/
+
+def divisionInUnvisitedPath (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
+  tl.store(L, (3 // (4 % 0)) if n < 1 else (n - 1))
+  if n > 2:
+      tl.store(L + 1, 5 // 0)
+}
+
+/-- Triton reads the operands of `and` and `or` up to the first one that decides. -/
+def divisionAfterDecision (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  if A > 0 and 0 and 5 // 0:
+      tl.store(L, 1)
+  if 1 or A == 5 // 0:
+      tl.store(L, 2)
+}
+
+/-- error: division by zero: Python raises ZeroDivisionError when Triton compiles this -/
+#guard_msgs (error) in
+def divisionBeforeDecision (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  for i in tl.static_range(2):
+      if A == 5 // i and i:
+          tl.store(L, 1)
+}
+
+/-- error: Triton reads this operand, which divides by zero or shifts by a negative count, for some values of the constexpr names before it only; the DSL reads every operand -/
+#guard_msgs (error) in
+def divisionAfterName (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
+  if n > 3 and 5 // 0 > 1:
+      tl.store(L, 1)
+}
+
+/-- error: Triton reads this condition, which divides by zero or shifts by a negative count, for some values of the constexpr names only; the DSL knows its value and keeps no operand of it -/
+#guard_msgs (error) in
+def divisionInKnownCondition (L : RegionName) (a : Int) (n : Nat) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  if n > 3:
+      if A == 5 // 0 and 0:
+          tl.store(L, 1)
+}
+
+/-- error: division by zero: Python raises ZeroDivisionError when Triton compiles this -/
+#guard_msgs (error) in
+def divisionInVisitedPath (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  if A > 2:
+      tl.store(L + 1, 5 // 0)
+}
+
+/-! ## A condition that is a float
+
+`and` and `or` give one of their operands. -/
+
+/-- Each of these conditions is a Bool or a tensor. -/
+def floatsInConditions (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  if not 1.5:
+      tl.store(L, 1)
+  if 1.5 and A > 0:
+      tl.store(L, 2)
+  if A > 3 and (A > 0 or 1.5):
+      tl.store(L, 3)
+}
+
+/-- error: a Python float is not a condition in Triton: `if` takes an integer, a Bool or a tensor -/
+#guard_msgs (error) in
+def floatAfterTensor (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  if A > 0 and 0.0:
+      tl.store(L, 1)
+}
+
+/-- error: this condition is a Python float for some values of the constexpr names in it, and Triton rejects it then; the DSL needs a condition that never is one. Write a comparison -/
+#guard_msgs (error) in
+def floatForSomeNames (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
+  if n > 5 and 1.5:
+      tl.store(L, 1)
+}
+
+/-! ## A name after the index of a loop -/
+
+/-- An `if` whose two paths both make the name an index is accepted. -/
+def indexOnBothPaths (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  for i in range(2):
+      tl.store(L + i, 1)
+  if A > 0:
+      for i in tl.static_range(2):
+          tl.store(L + i, 2)
+  else:
+      for i in tl.static_range(1, 3):
+          if A < i:
+              return
 }

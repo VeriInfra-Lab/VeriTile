@@ -931,6 +931,7 @@ partial def expandPythonBool (expandExpr : ExprExpander) (env : Env) (isAnd : Bo
 
 private def signedStorageWidth? : DInfo → Option Nat
   | .int32 => some 32
+  | .int8 => some 8
   | _ => none
 
 /-- Only a source literal known to fit the other operand's retained width is
@@ -967,11 +968,15 @@ private partial def withoutParens : TSyntax `tritonExpr → TSyntax `tritonExpr
 width is not kept in its type. Triton widens both operands to the wider type
 and works on the two's-complement bits: the operands are read modulo
 `2^width`, combined, and the result read back as signed. A value with no
-recorded type is int32, as for the shifts. `none` when neither operand is
-such a value. -/
+recorded type is int32, as for the shifts. A named Python integer beside a signed
+tensor has the tensor's type, which `fitNamedInteger` checks. `none` when neither
+operand is such a value. -/
 private def signedWideBitwise? (env : Env) (ctx : String) (natOp : TSyntax `term)
     (a b : TSyntax `tritonExpr) (a' b' : EOut) : MacroM (Option EOut) := do
-  unless a'.dtype == .int || b'.dtype == .int do return none
+  let named (raw : TSyntax `tritonExpr) (e other : EOut) : Bool :=
+    e.dtype == .nat && (signedStorageWidth? other.dtype).isSome &&
+      (namedPythonInteger env raw || pythonExpression env raw)
+  unless a'.dtype == .int || b'.dtype == .int || named a a' b' || named b b' a' do return none
   let width := max ((signedWidthIn env (fun _ => none) a).getD 32)
     ((signedWidthIn env (fun _ => none) b).getD 32)
   let operand (raw : TSyntax `tritonExpr) (e : EOut) : MacroM (Option EOut) := do
@@ -1225,7 +1230,7 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
   let a' ← comparisonIntegerLiteral b'.dtype a a'
   let b' ←
     if a'.dtype == .nat && b'.dtype == .real then
-      match b with
+      match withoutParens b with
       | `(tritonExpr| $n:num) =>
           pure ⟨← `(Op.constNat $n), .nat, SInfo.scalar, none, none⟩
       | _ => pure b'
@@ -1233,7 +1238,7 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
       pure b'
   let a' ←
     if a'.dtype == .real && b'.dtype == .nat then
-      match a with
+      match withoutParens a with
       | `(tritonExpr| $n:num) =>
           pure ⟨← `(Op.constNat $n), .nat, SInfo.scalar, none, none⟩
       | _ => pure a'
@@ -1319,7 +1324,7 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
       pure a'
   let b' ←
     if a'.dtype == .nat && b'.dtype == .real then
-      match b with
+      match withoutParens b with
       | `(tritonExpr| $n:num) => pure ⟨← `(Op.constNat $n), .nat, SInfo.scalar, none, none⟩
       | _ => pure b'
     else
