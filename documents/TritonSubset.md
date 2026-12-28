@@ -2622,7 +2622,6 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `c: tl.constexpr = 4` inside a block and `c` read after it; an annotated name that is assigned again | The DSL replaces a constexpr by its value, in the block that defines it. | drop the annotation |
 | The functions of `libdevice` other than `atan`, `cosh`, `erf`, `exp`, `expm1`, `finitef`, `isfinited`, `llrint`, `log`, `log1p`, `pow`, `rsqrt`, `sinh`, `tan` and `tanh` | They have no definition in the model. | |
 | `tl.extra.cuda.libdevice.pow` with an integer exponent that is neither a number nor an int32 tensor loaded from memory (`n + 1`, an argument, a constexpr name) | The function reads the exponent as an int32, and the width of such a value is not kept. | `.to(tl.float32)` on the exponent |
-| `sanitize_overflow` by position | | `sanitize_overflow=False` |
 
 Triton 3.7.1 exports 143 names from `triton.language`. A name that is in
 neither table nor a section above is meant to be accepted; if the DSL rejects
