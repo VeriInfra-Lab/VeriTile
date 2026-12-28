@@ -619,6 +619,7 @@ partial def expandNatExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
   if let some typed ← typeNumberBesideUnsigned? env stx then
     return ← expandNatExpectedExprCore env typed
   checkPythonIntegerBesideTensor env stx
+  rejectMixedSignDivision env stx
   if stx.raw.getKind == ``tritonDottedIdentMethodCast then
     let args := stx.raw.getArgs
     if h : args.size = 4 then
@@ -771,6 +772,7 @@ partial def expandIntExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
   if let some typed ← typeNumberBesideUnsigned? env stx then
     return ← expandIntExpectedExprCore env typed
   checkPythonIntegerBesideTensor env stx
+  rejectMixedSignDivision env stx
   -- Arithmetic on an unsigned tensor wraps at its width: its value is the
   -- unsigned one, read as an integer.
   let unsigned := match stx with
@@ -783,6 +785,11 @@ partial def expandIntExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
     let value ← expandExpr env stx
     if value.dtype == .nat then
       return { value with term := ← `(Op.castNatToInt $value.term), dtype := .int }
+  -- A divisor read from a natural number is never -1.
+  let heldNatural (divisor : TSyntax `term) : Bool :=
+    match divisor with
+    | `(Op.castNatToInt $_) | `(Op.constInt (Int.ofNat $_)) => Bool.true
+    | _ => Bool.false
   let natToInt (e' : EOut) : MacroM EOut := do
     match e'.dtype with
     | .int | .int8 | .int32 => pure e'.forgetStorageWidth
@@ -885,16 +892,18 @@ partial def expandIntExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
       let a' ← expandIntExpectedExpr env a
       let b' ← expandIntExpectedExpr env b
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "integer expression"
-      let b' ← requireNonzeroDivisor "integer expression" a' b'
-      pure ⟨← `(Op.truncDiv $bc $a'.term $b'.term),
-        .int, outShape, none, none⟩
+      let divisor ← requireNonzeroDivisor "integer expression" a' b'
+      let quotient ← `(Op.truncDiv $bc $a'.term $divisor.term)
+      pure ⟨← definedSignedDivision env "integer expression" a b (heldNatural b'.term) outShape
+        quotient quotient Bool.true, .int, outShape, none, none⟩
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => do
       let a' ← expandIntExpectedExpr env a
       let b' ← expandIntExpectedExpr env b
       let (bc, outShape) ← broadcastTerm a'.shape b'.shape "integer expression"
-      let b' ← requireNonzeroDivisor "integer expression" a' b'
-      pure ⟨← `(Op.truncMod $bc $a'.term $b'.term),
-        .int, outShape, none, none⟩
+      let divisor ← requireNonzeroDivisor "integer expression" a' b'
+      let quotient ← `(Op.truncDiv $bc $a'.term $b'.term)
+      pure ⟨← definedSignedDivision env "integer expression" a b (heldNatural b'.term) outShape
+        quotient (← `(Op.truncMod $bc $a'.term $divisor.term)) Bool.false, .int, outShape, none, none⟩
   | `(tritonExpr| tl.load($p:tritonExpr, $mask:tritonExpr $[, $kwargs:tritonMemKwarg]*)) =>
       signedView (← expandLoad expandExpr expandStaticPtrExpr env p kwargs
         (defaultDType := some .int) (some mask))
@@ -1382,7 +1391,7 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env)
               ((tc == none && ec == some .fp32) || (tc == some .fp32 && ec == none)) then
             joined := name :: joined
           else if isInternal name then dropped := name :: dropped
-          -- A path whose value has no recorded precision (an fp64 fill) is
+          -- A path whose value has no recorded precision is
           -- not known to differ; the binding before the `if` stays.
           -- The compute tag of another dtype is not part of its Triton type.
           else if td != .real || tc.isNone || ec.isNone then dropped := name :: dropped
@@ -3418,7 +3427,8 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       -- Integer absolute value is `math.absi`, which is not checked for
       -- overflow: the most negative value of the type is its own absolute
       -- value, as the low bits of its negation.
-      if e'.dtype == .nat then return e'
+      -- A Bool is its own absolute value too.
+      if e'.dtype == .nat || e'.dtype == .bool then return e'
       if e'.dtype == .int || e'.dtype == .int8 || e'.dtype == .int32 then
         let x := e'.forgetStorageWidth
         let (bc, _) ← broadcastTerm x.shape SInfo.scalar "tl.abs"
@@ -4516,14 +4526,12 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       $valueName:ident=$v:tritonExpr)) => do
       unless dtypeName.getId.getString! == "dtype" && valueName.getId.getString! == "value" do
         Macro.throwError "tl.full: expected kwargs `dtype=` and `value=`"
-      let v ← wrapIntegerFill dt v
-      expandComputeFull expandExpr env dims.getElems v dt
+      expandExpr env (← `(tritonExpr| tl.full([$dims:tritonExpr,*], $v:tritonExpr, $dt:tritonDType)))
   | `(tritonExpr| tl.full([$dims:tritonExpr,*], $valueName:ident=$v:tritonExpr,
       $dtypeName:ident=$dt:tritonDType)) => do
       unless valueName.getId.getString! == "value" && dtypeName.getId.getString! == "dtype" do
         Macro.throwError "tl.full: expected kwargs `value=` and `dtype=`"
-      let v ← wrapIntegerFill dt v
-      expandComputeFull expandExpr env dims.getElems v dt
+      expandExpr env (← `(tritonExpr| tl.full([$dims:tritonExpr,*], $v:tritonExpr, $dt:tritonDType)))
   | `(tritonExpr| tl.full([$dims:tritonExpr,*], $dtypeName:ident=$ptr:ident.$dtype:ident.$elem:ident,
       $valueName:ident=$v:tritonExpr)) => do
       unless dtypeName.getId.getString! == "dtype" &&
@@ -5689,14 +5697,14 @@ private partial def decideElementTypes (env : Env) (raw : Syntax) : MacroM Synta
       | none => return raw
   | _ => return raw
 
-/-- `dtype=p.dtype.element_ty` in `tl.full` and `tl.zeros`, with the type of the
-binding in force written out. -/
+/-- `dtype=p.dtype.element_ty` and `dtype=x.dtype` in `tl.full` and `tl.zeros`,
+with the type of the binding in force written out. -/
 private partial def annotateConstructors (env : Env) (raw : Syntax) : MacroM Syntax := do
   let raw := raw.setArgs (← raw.getArgs.mapM (annotateConstructors env))
   let key := mkIdent `dtype
   let full (dims : Syntax.TSepArray `tritonExpr ",") (value : TSyntax `tritonExpr) (target : Name) :
       MacroM Syntax := do
-    let some dtype ← pointerCastTarget? env target | return raw
+    let some dtype ← castTarget? env target | return raw
     return (← `(tritonExpr| tl.full([$dims,*], $value:tritonExpr, $key:ident = $dtype:tritonDType))).raw
   let member (pointer field element : Ident) : Name :=
     .str (.str pointer.getId.eraseMacroScopes field.getId.toString) element.getId.toString
@@ -5714,7 +5722,7 @@ private partial def annotateConstructors (env : Env) (raw : Syntax) : MacroM Syn
       full dims v (member p f e)
   | `(tritonExpr| tl.zeros([$dims,*], $_:ident = $t:term)) => do
       let some target := dtypeTermName? t | return raw
-      let some dtype ← pointerCastTarget? env target | return raw
+      let some dtype ← castTarget? env target | return raw
       return (← `(tritonExpr| tl.zeros([$dims,*], $key:ident = $dtype:tritonDType))).raw
   | _ => return raw
 

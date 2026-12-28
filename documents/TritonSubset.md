@@ -1723,13 +1723,17 @@ Supported stores:
   the DSL rejects the same programs.
   The index of a `tl.static_range` loop is different: it is a Python
   integer, and each use is the literal.
+- **`tl.full` converts a tensor to its type.** As in Triton 3.7.1, a fill value
+  that is a tensor is converted as `tl.cast` converts it: with an fp16 `u`,
+  `tl.full([4], u, tl.int32)` is filled with `tl.cast(u, tl.int32)`.
 - **`tl.full` with an integer type keeps the low bits of its fill value.**
   As in Triton 3.7.1, `tl.full([], 300, dtype=tl.uint8)` is 44. A negative
   fill value with an unsigned type is rejected, as Triton rejects it. A
   signed type takes negative fill values (`tl.full([4], -1, dtype=tl.int32)`)
   and wraps to its width: `tl.full([], 200, dtype=tl.int8)` is -56. Triton
   passes the fill value through an int64 for a signed type and a uint64 for
-  an unsigned one, so a value outside that range is rejected.
+  an unsigned one, so a value outside that range is rejected. A float fills
+  such a tensor only when it is zero.
   A constexpr name gives the same tensor as the number it stands for.
 - **An integer literal on one path through `if` joins a program index on
   the other.** After `a = 1`, a branch that assigns `tl.program_id(0)` or
@@ -1954,8 +1958,9 @@ Supported stores:
   `False` are Bool constants and follow the same rules, so `i + True` adds 1
   and `c & True` is `c`. `tl.maximum` of two Bool values is disjunction and
   `tl.minimum` conjunction. `tl.max` of a Bool tensor is the int32 maximum of
-  its 0 and 1 values. Bool floor division and remainder, and `tl.min` of a
-  Bool tensor, are rejected.
+  its 0 and 1 values, and `tl.min` the minimum. `tl.argmax` and `tl.argmin`
+  compare the same values, and `tl.abs` of a Bool is the Bool. Bool floor
+  division and remainder are rejected.
 - **`tl.static_range` is unrolled in Triton.** The DSL keeps a
   `tl.static_range` loop as a loop over typed registers when every variable
   keeps its type and nothing first assigned in the body, nor the index, is
@@ -2522,7 +2527,6 @@ is a reason to support it.
 | More than 1024 `if` statements with a `return`, counted along every path | The statements after such an `if` are written once for each path that goes on. | |
 | A variable whose type, or the type it points to, changes in a `tl.static_range` loop with a named count. One that starts as a number the kernel writes (`x = 0`) and becomes fp32 is accepted where the number is at most 8 | Triton unrolls the loop; with an unknown count it cannot be unrolled here, and one register has one type. | a number as the count, or a start value of the final type (`x = 9.0`) |
 | An int64 or uint64 value converted to bf16 | Triton rounds it once on sm_90 and later, and twice, through fp32, before. The conversions of the model start from fp64, which does not hold every 64-bit integer. | `x.to(tl.float32).to(tl.bfloat16)` |
-| `tl.abs` of a Bool tensor | The operation is defined on numbers. | convert it with `.to(tl.int32)` |
 | `tl.associative_scan`, `tl.map_elementwise` | They take a function the user writes, as `tl.reduce` does. | |
 | `tl.dot_scaled` | Needs the 4-bit format `e2m1`, decoding by bits with an `e8m0` scale, and one definition of the arithmetic: Triton documents the conversion before the product as backend-dependent and experimental. | |
 | `tl.float8e4b15` | It has its own exponent bias, so its own set of representable values. A float type is a case of every definition and lemma of the library that splits on types; `tl.float8e4nv` and `tl.float8e5` were added that way, this one has not been. Triton itself rejects `tl.float8e4b8` and `tl.float8e5b16` on NVIDIA GPUs. | |

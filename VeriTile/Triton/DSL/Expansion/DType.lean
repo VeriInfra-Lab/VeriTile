@@ -224,13 +224,13 @@ def requirePointerElement (env : Env) (pointer : Name) : MacroM (TSyntax `triton
 def expandFullDTypeTerm (expandExpr : ExprExpander) (env : Env)
     (dims : Array (TSyntax `tritonExpr)) (value : TSyntax `tritonExpr)
     (dtype : TSyntax `term) : MacroM EOut := do
+  let typed (dtype : TSyntax `tritonDType) : MacroM EOut := do
+    expandExpr env (← `(tritonExpr| tl.full([$dims,*], $value:tritonExpr, $dtype:tritonDType)))
   match ← resolveDTypeTerm? dtype with
-  | some (.explicit dtype) => expandComputeFull expandExpr env dims value dtype
-  | some (.pointerElement pointer) => do
-      let dtype ← requirePointerElement env pointer
-      expandExpr env (← `(tritonExpr| tl.full([$dims,*], $value:tritonExpr, $dtype:tritonDType)))
+  | some (.explicit dtype) => typed dtype
+  | some (.pointerElement pointer) => typed (← requirePointerElement env pointer)
   | none =>
-      if let some dtype ← variableDType? env dtype then return ← expandComputeFull expandExpr env dims value dtype
+      if let some dtype ← variableDType? env dtype then return ← typed dtype
       Macro.throwError "tl.full: expected `dtype=<ptr>.dtype.element_ty` or a Triton dtype"
 
 def expandZerosDTypeTerm (expandExpr : ExprExpander) (env : Env)

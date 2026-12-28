@@ -1792,7 +1792,7 @@ nonzero. A nonzero literal needs no condition, and neither does a division
 whose operands Python computes before compilation, where a zero divisor is a
 Python error and no kernel exists. -/
 def requireNonzeroDivisor (ctx : String) (dividend divisor : EOut) : MacroM EOut := do
-  unless divisor.dtype == .nat || divisor.dtype == .int do return divisor
+  unless divisor.dtype == .nat || divisor.forgetStorageWidth.dtype == .int do return divisor
   if divisor.computeTerm.isSome then return divisor
   let rec nonzeroLiteral (raw : Syntax) (fuel : Nat) : Bool :=
     match fuel with
@@ -2076,6 +2076,18 @@ def dividesSignedByUnsigned (env : Env) (a b : TSyntax `tritonExpr) : Bool :=
   | some .bool, some (.tensor signed _) | some (.tensor signed _), some .bool => signed
   | some .bool, some .python | some .python, some .bool => Bool.true
   | _, _ => Bool.false
+
+/-- The error for `/`, `//` and `%` of operands of different signedness. -/
+def mixedSignDivision {α : Type} (ctx : String) : MacroM α :=
+  Macro.throwError (ctx ++ ": Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly")
+
+/-- Reject `a // b` and `a % b` of a signed and an unsigned operand where both
+are read as integers of one carrier, which does not show their types. -/
+def rejectMixedSignDivision (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
+  match stx with
+  | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) =>
+      if dividesSignedByUnsigned env a b then mixedSignDivision "integer expression"
+  | _ => pure ()
 
 /-- The functions of a floating operand whose first argument Triton 3.7.1
 does not convert: an integer or a Bool tensor, and a Python integer, which is
@@ -2534,9 +2546,12 @@ partial def replaceUnfitted (target replacement : Syntax) (stx : Syntax) : Synta
 /-- The fill value of `tl.full` with an integer type, as Triton 3.7.1 builds
 the constant: an integer literal outside the type's range keeps its low bits
 (`tl.full((), 300, tl.uint8)` is 44, `tl.full((), 200, tl.int8)` is -56). A
-negative literal with an unsigned type is rejected, as Triton rejects it. -/
+negative literal with an unsigned type is rejected, as Triton rejects it. A
+zero is the null value of every type, also when it is written as a float. -/
 def wrapIntegerFill (dt : TSyntax `tritonDType) (v : TSyntax `tritonExpr) :
     MacroM (TSyntax `tritonExpr) := do
+  if (dtypeIntegerType? dt matches some (.tensor _ _)) && (pythonConstant? v matches some (Bool.true, 0, _)) then
+    return ← `(tritonExpr| 0)
   let some value := pythonIntegerLiteralValue? v | return v
   let signedWidth : Option Nat := match dt with
     | `(tritonDType| tl.int8) => some 8
@@ -2722,7 +2737,7 @@ def rejectSignedUnsignedDivision (env : Env) (ctx : String)
     (a b : TSyntax `tritonExpr) (a' b' : EOut) : MacroM Unit := do
   if (signedBesideUnsigned? env a b a' b' (minWidth := 8)).isSome ||
       (a'.dtype != .bool && b'.dtype != .bool && dividesSignedByUnsigned env a b) then
-    Macro.throwError (ctx ++ ": Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly")
+    mixedSignDivision ctx
   -- A Bool is unsigned there: beside a signed integer, or a Python integer
   -- (which is int32), the division is rejected.
   let signed (out : EOut) (stx : TSyntax `tritonExpr) : Bool :=

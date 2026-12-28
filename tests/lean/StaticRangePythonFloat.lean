@@ -120,7 +120,7 @@ def into64 (X : RegionName) : ComputeKernel := triton (X : *fp64) {
 example (X : RegionName) :
     (into64 X).surfaceBody[0]? = some (.forLoop "j" 4
       [.store .real [] (.region X (.constNat 0))
-          (.alg (.full [] (.withPrecision .real .fp64 tenth))) .none,
+          (.compute (.full [] (.alg .fp64 tenth))) .none,
        .store .real [] (.region X (.constNat 0))
           (.alg (.castFloat .fp32 .real (asFP32 tenth))) .none]) := rfl
 

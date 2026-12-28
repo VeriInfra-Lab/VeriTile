@@ -108,8 +108,7 @@ example (O X : RegionName) : ∃ body, (temporaries O X).surfaceBody[1]? = some 
   ⟨_, rfl⟩
 
 /-- An fp64 accumulator filled with `tl.full(..., dtype=tl.float64)` carries
-fp64 values: Triton accepts the loop. The fill records no precision in the
-DSL, and the check does not take it for fp32. -/
+fp64 values: Triton accepts the loop. -/
 def fp64Accumulator (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   offs = tl.arange(0, 4)
   acc = tl.full([4], 0.0, dtype=tl.float64)

@@ -7,14 +7,17 @@ import VeriTile.Meta.StatementAudit
 /-! Runtime integer `//` and `%` use C truncation. The tests exercise the
 frontend, both execution interfaces, signs, broadcast and missing registers.
 One kernel, in the internal form, takes constexpr arithmetic as a Lean term.
-All integers here are mathematical Int; hardware overflow is outside the
-claimed source correspondence, and a zero divisor has no value. No floating
-rule is assumed. -/
+All integers here are mathematical Int. A zero divisor has no value, and the
+kernel states that the least int32 value divided by -1 has none either; `exec`
+keeps that quotient. No floating rule is assumed. -/
 namespace RuntimeIntegerDivisionTests
 open VeriTile.Triton
 
 /-- A signed divisor, which exists only when nonzero. -/
 abbrev nonzero (d : Op .int []) : Op .int [] := .intRequire (.ne .int .nil d (.constInt 0)) d
+
+/-- A quotient that the type holds. -/
+abbrev inInt32 (q : Op .int []) : Op .int [] := .intFit ⟨IntType.i32, FitKind.undefined⟩ q
 
 def runtime (x y : Int) : ComputeKernel := triton {
   numerator = x
@@ -26,10 +29,14 @@ def runtime (x y : Int) : ComputeKernel := triton {
 theorem runtime_lowering (x y : Int) : (runtime x y).surfaceBody = [
     .assign .int [] "numerator" (.alg (.intFit ⟨IntType.i32, FitKind.undefined⟩ (.constInt x))),
     .assign .int [] "denominator" (.alg (.intFit ⟨IntType.i32, FitKind.undefined⟩ (.constInt y))),
-    .assign .int [] "quotient" (.alg (Op.truncDiv .nil
-      (.ref .int [] "numerator") (nonzero (.ref .int [] "denominator")))),
-    .assign .int [] "remainder" (.alg (Op.truncMod .nil
-      (.ref .int [] "numerator") (nonzero (.ref .int [] "denominator"))))] := rfl
+    .assign .int [] "quotient" (.alg (inInt32 (Op.truncDiv .nil
+      (.ref .int [] "numerator") (nonzero (.ref .int [] "denominator"))))),
+    .assign .int [] "remainder" (.alg (.intRequire
+      (.ge .int .nil
+        (inInt32 (Op.truncDiv .nil (.ref .int [] "numerator") (.ref .int [] "denominator")))
+        (Op.truncDiv .nil (.ref .int [] "numerator") (.ref .int [] "denominator")))
+      (Op.truncMod .nil
+        (.ref .int [] "numerator") (nonzero (.ref .int [] "denominator")))))] := rfl
 
 noncomputable def realResults (k : ComputeKernel) (s : BlockState) :=
   (k.toAlgorithm?.toOption.bind (fun a => VeriTile.Triton.exec a s)).map
@@ -41,8 +48,8 @@ theorem real_runtime (x y : Int) (hy : y ≠ 0) (s : BlockState) :
   simp only [shapes, realResults, runtime, ComputeKernel.toAlgorithm?,
     ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?,
     Except.bind, Except.toOption, bind, Option.bind_some, VeriTile.Triton.exec]
-  simp only [stepStmts, stepStmt, eval_truncDiv, eval_truncMod]
-  simp [VeriTile.Triton.evalOp, BlockState.setReg, Tile.bop, Tile.scalar, -Tile.scalar_eta,
+  simp only [stepStmts, stepStmt, evalOp, eval_truncDiv, eval_truncMod]
+  simp [BlockState.setReg, Tile.bop, Tile.scalar, -Tile.scalar_eta,
     TileShape.allIndices, Tile.cop, ComparableDType.ne, hy]
 
 noncomputable def fpResults {α : Type} [Inhabited α] (M : FP.Structural.Algebra α)
@@ -50,15 +57,37 @@ noncomputable def fpResults {α : Type} [Inhabited α] (M : FP.Structural.Algebr
   (FP.Structural.exec M k s).map
     (fun t => (t.regs .int [] "quotient", t.regs .int [] "remainder"))
 
+theorem eval_inInt32 {α : Type} [Inhabited α] (M : FP.Structural.Algebra α) [M.ExactInt]
+    (p : Option ComputeDType) (q : Op .int []) (s : FP.Structural.State α) :
+    FP.Structural.evalOp M p (inInt32 q) s = FP.Structural.evalOp M p q s := by
+  simp [FP.Structural.evalOp]
+
+theorem eval_intRequire {α : Type} [Inhabited α] (M : FP.Structural.Algebra α)
+    (p : Option ComputeDType) (c : Op .bool []) (q : Op .int []) (s : FP.Structural.State α) :
+    FP.Structural.evalOp M p (.intRequire c q) s = (do
+      let c ← FP.Structural.evalOp M p c s
+      let q ← FP.Structural.evalOp M p q s
+      if c PUnit.unit then some q else none) := by
+  simp [FP.Structural.evalOp]
+
+/-- `exec` keeps the quotient, which is itself. -/
+theorem eval_fits {α : Type} [Inhabited α] (M : FP.Structural.Algebra α) [M.ExactInt]
+    (p : Option ComputeDType) (q : Op .int []) (s : FP.Structural.State α) :
+    FP.Structural.evalOp M p (.ge .int .nil (inInt32 q) q) s =
+      (FP.Structural.evalOp M p q s).map fun _ _ => Bool.true := by
+  cases h : FP.Structural.evalOp M p q s <;> simp [FP.Structural.evalOp, FP.Structural.numericLe, h]
+  funext i
+  exact decide_eq_true (Int.le_refl _)
+
 theorem fp_runtime {α : Type} [Inhabited α] (M : FP.Structural.Algebra α) [M.ExactInt]
     (x y : Int) (hy : y ≠ 0) (s : FP.Structural.State α) :
     fpResults M (runtime x y) s =
       some (some (fun _ => x.tdiv y), some (fun _ => x.tmod y)) := by
   simp only [shapes, fpResults, runtime, FP.Structural.exec, FP.Structural.run,
-    FP.Structural.step, FP.Structural.evalExpr,
+    FP.Structural.step, FP.Structural.evalExpr, eval_fits, eval_inInt32, eval_intRequire,
     FP.Structural.eval_truncDiv, FP.Structural.eval_truncMod]
   simp [FP.Structural.evalOp, FP.Structural.State.setReg, FP.Structural.numericEq,
-    FP.Structural.bop, TileShape.allIndices, hy]
+    FP.Structural.bop, hy]
   constructor <;> rfl
 
 theorem negative_dividend (s : BlockState) :
@@ -129,7 +158,7 @@ theorem signed_execution_unfolds {α : Type} [Inhabited α] (M : FP.Structural.A
       some (some (fun _ => (-2 : Int)), some (fun _ => (-1 : Int))) := by
   simp [fpResults, runtime, FP.Structural.exec, FP.Structural.run, FP.Structural.step,
     FP.Structural.evalExpr, FP.Structural.evalOp_unfold, FP.Structural.State.setReg,
-    FP.Structural.numeric, FP.Structural.numericLt, FP.Structural.integralFloorDiv,
+    FP.Structural.numeric, FP.Structural.numericLt, FP.Structural.numericLe, FP.Structural.integralFloorDiv,
     FP.Structural.bop, FP.Structural.numericEq, TileShape.allIndices]
   funext i
   cases i
