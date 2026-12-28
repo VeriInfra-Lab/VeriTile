@@ -93,10 +93,21 @@ def castTargetTensor? : Name → Option Name
   | .str tensor "dtype" => some tensor
   | _ => none
 
+/-- `x.type.element_ty` for a tensor `x` without dimensions. Its type is the
+element type itself, which has no such member in Triton. -/
+def scalarElementQuery (env : Env) : Name → Bool
+  | .str (.str tensor "type") "element_ty" =>
+      match env.find? (fun entry => entry.1 == tensor.toString) with
+      | some (_, dtype, .dims [], _) => ![DInfo.ptr, .blockPtr].contains dtype
+      | _ => Bool.false
+  | _ => Bool.false
+
 /-- A tensor's `.dtype` is its current source type, including the fp32/fp64
 distinction carried separately from the shared real register representation. -/
 def methodCastRegisterDType? (env : Env) (stx : TSyntax `tritonExpr) : Option DInfo := do
-  let tensorName ← castTargetTensor? (← methodCastTargetName? stx)
+  let target ← methodCastTargetName? stx
+  if scalarElementQuery env target then none
+  let tensorName ← castTargetTensor? target
   let (_, dtype, _, precision) ← env.find? (fun entry => entry.1 == tensorName.toString)
   match dtype with
   | .real => some (if precision == some .real then .real else .fp32)
@@ -153,6 +164,7 @@ float variable is not answered here: its spelling also depends on the kernel's
 polymorphic types. -/
 def castTarget? (env : Env) (target : Name) : MacroM (Option (TSyntax `tritonDType)) := do
   if let some dtype ← pointerCastTarget? env target then return some dtype
+  if scalarElementQuery env target then return none
   let some tensor := castTargetTensor? target | return none
   let some entry := env.find? (fun entry => entry.1 == tensor.toString) | return none
   let x : Ident := mkIdent tensor
@@ -168,15 +180,18 @@ def castTarget? (env : Env) (target : Name) : MacroM (Option (TSyntax `tritonDTy
   | _ => return none
 
 /-- A conversion whose target names no type is an error, as it is in Triton;
-it is never dropped. A pointer's element type is checked with the pointer's
-declaration instead. -/
+it is never dropped. Real storage without a declared precision has an element
+type that no name spells, and its conversion is read later. -/
 def rejectUnknownCastTarget (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
   let some name := methodCastTargetName? stx | return
   if (← dtypeSyntaxOfName? name).isSome || (methodCastRegisterDType? env stx).isSome then return
   -- A pointer has the element type at `.dtype.element_ty`; `.element_ty` is
   -- no member of a pointer or a tensor argument.
   if let .str (.str _ field) "element_ty" := name then
-    if field == "dtype" || field == "type" then return
+    if field == "dtype" || field == "type" then
+      let .str (.str pointer _) _ := name | return
+      if pointerType? env pointer.toString matches some (.known _) then return
+      Macro.throwErrorAt stx s!".to({name}): `{pointer}` is not a pointer with a declared element type here"
   match castTargetTensor? name with
   | some tensor =>
       Macro.throwErrorAt stx s!".to({name}): `{tensor}` is not a tensor with a known type here"

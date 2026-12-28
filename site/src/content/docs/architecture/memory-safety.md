@@ -78,7 +78,9 @@ per-program active-lane region-bounds contract.
 The correctness headlines `io ⊨[M] f` carry the per-execution contract
 `Kernel.TraceSafeR`: along the run of the kernel with Triton's integers, every
 access of an active lane is inside its buffer
-(`VeriTile/Triton/Memory/KernelSpec/StandardLaunch.lean`).
+(`VeriTile/Triton/Memory/KernelSpec/StandardLaunch.lean`). The contract also
+excludes poison lanes: a float converted to an integer type that does not hold
+it, and a shift by a count outside the width.
 
 Layer 2a is implemented separately in `VeriTile.Triton.Memory.Frame`. It adds
 predicate-level write footprints and `BlockState.WriteWithin` frame contracts

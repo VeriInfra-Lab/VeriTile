@@ -808,7 +808,8 @@ partial def expandStore (expandExpr : ExprExpander)
         match target? with
         | some target =>
             if same then pure v'
-            else if dst == .int && v'.dtype == .nat && valueUnsignedWidth? == some 64 then
+            else if dst == .int && !destinationInt16 && v'.dtype == .nat &&
+                valueUnsignedWidth? == some 64 then
               pure { v' with term := ← `(Op.intToSigned 64 (Op.castNatToInt $v'.term)),
                              dtype := .int, computeTerm := none }
             else if v'.dtype == .bool && !integral dst then

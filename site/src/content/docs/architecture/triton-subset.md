@@ -881,6 +881,8 @@ Supported channels:
   `2^20`; the same element limit applies to `tl.arange`. Named
   dimensions are not checked at expansion time.
   `tl.TRITON_MAX_TENSOR_NUMEL` is that limit, the Python integer 1048576.
+  With `tl.int1` a Python number other than zero is true, and a tensor is
+  compared with zero.
 - `tl.zeros([dims...], dtype=...)`, sugar for `tl.full([dims...], 0, dtype=...)`.
 - Without a dtype, `tl.full([dims...], value)` and `tl.zeros([dims...])` are
   rejected, as in Triton.
@@ -1371,6 +1373,15 @@ Supported stores:
   Bool stored through an integer pointer is stored as 0 or 1, and through a
   floating pointer as 1.0 or 0.0.
 - `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
+- `x.to(tl.int1)` is `x != 0`, also on a load (`tl.load(p).to(tl.int1)` with an
+  integer or floating `p`).
+- A pointer plus a Bool is the pointer plus 0 or 1, as Triton extends the Bool
+  with zeros. A Bool offset in a block pointer and in `tl.advance` is rejected, as
+  in Triton.
+- The target of a conversion may be a name: `x.to(y.dtype)` of a tensor `y` and
+  `x.to(p.dtype.element_ty)` of a pointer `p`, also on a load and as
+  `tl.cast(x, y.dtype)`, `x.cast(y.dtype)` and `x.to(dtype=y.dtype)`. It is the
+  conversion to the type written out. A name that gives no type is rejected.
 - `tl.clamp(x, lo, hi)` is `tl.minimum(tl.maximum(x, lo), hi)` with that
   composition's result type, as in Triton. An integer `x` beside a floating
   bound is converted to fp32 first, as Triton 3.7.1 makes tensors of the
@@ -1395,9 +1406,8 @@ Supported stores:
 - On int32 values, `<<` and `>>` take a literal, natural or signed count (the
   left shift is reduced to the signed 32-bit range, the right shift is
   arithmetic) and `~x` is `-x - 1`. A lane whose count is negative or at least
-  the width is poison in Triton: it has an unspecified integer of the type, and
-  the other lanes are not affected (`Op.shiftIn`,
-  `tests/lean/ShiftCountRange.lean`). A literal count below the width needs no
+  the width is poison in Triton, and the other lanes are not affected
+  (`Op.shiftIn`, `tests/lean/ShiftCountRange.lean`; see "Poison lanes"). A literal count below the width needs no
   such condition. The same holds for every integer type; a shift of Python
   integers alone is computed by Python.
   `~u` on a variable read from `tl.uint32` storage is
@@ -1927,19 +1937,24 @@ Poison lanes:
   whose float the type does not hold (NaN, an infinity, a number outside the
   range) is poison in LLVM; the other lanes and the run are not affected. A
   shift whose count is outside `[0, width)` is the same.
-- Such a lane holds an unspecified integer in the range of the type
-  (`BlockState.poison`, read by `BlockState.toSignedInt`,
-  `BlockState.toUnsignedInt` and `BlockState.shiftLane`). It may differ for each
-  type, lane and source value. The run exists, so a kernel that converts a
-  masked load and does not use the masked-off lanes can be proved correct. A
-  kernel whose output changes with a poison lane satisfies no `f`
-  (`tests/lean/PoisonLanes.lean`). The exact, the rounded and the structural
-  floating-point semantics agree on this.
+- An operation on a poison lane is poison again: with `y = pid << 40` the
+  condition `(y & 1) < 2` is poison and not true, and a store of
+  `tl.where((y & 1) < 2, 7, 8)` writes no known value. So a poison lane is not
+  an integer that is merely unknown.
+- The public statements exclude it. Every run they speak about has no poison
+  lane: each converted float has a value in the type and each shift count lies
+  in `[0, width)`. This is part of the safety conclusion of `io ⊨[M] f`
+  (`Kernel.TraceSafeR`) and of `≡[M, R]` (`FP.Structural.TraceSafe`), and is
+  stated in `Op.SafeAt`, `Op.SafeAtR` and `FP.Structural.Safety.safeOp`. A
+  kernel with a poison lane satisfies no `f` (`tests/lean/PoisonLanes.lean`).
+- The evaluators themselves give such a lane an unspecified integer in the
+  range of the type (`BlockState.poison`, read by `BlockState.toSignedInt`,
+  `BlockState.toUnsignedInt` and `BlockState.shiftLane`), so the other lanes
+  keep their values. An internal lemma without safety, such as
+  `Spec.Real (io ⊨ f)`, holds for each of these integers and says nothing about
+  the compiled kernel when there is a poison lane.
 - `debug=True` does not check these operations in Triton, so `debug` and
   `default` treat them the same way.
-- A poison lane that decides a branch or an address makes the whole program
-  undefined in LLVM. Here it is a branch or an address with an unspecified
-  value, and a theorem has to hold for each of them.
 - An integer division by zero, and the least value divided by -1, are undefined
   for the whole program in LLVM and not for one lane, so they have no value here.
 
@@ -2080,8 +2095,8 @@ The exact algorithm layer uses an `ℝ` abstraction:
   and equal to `x`; the real-valued observers (`observeTileAt`,
   `TensorView.observe`) give `none` on a cell that holds an infinity or NaN,
   and `observeTileExtAt` returns the cell value itself.
-- A float-to-integer conversion of an infinity or NaN gives an unspecified
-  integer of the type (see "Poison lanes").
+- A float-to-integer conversion of an infinity or NaN is a poison lane (see
+  "Poison lanes").
 
 These algorithm-layer theorems prove real-valued mathematical correctness.
 Separate bf16/fp32 software bit-value models and guarded
@@ -2548,19 +2563,19 @@ rejected, not ignored.
   that two such integer loads differ by 0.
   *Why:* the undefined values are a function of the state, so that a kernel has
   one result.
-- **The same poison lane twice.** An unspecified integer depends on the integer
-  type, the shape, the lane and the source value, so the same float converted
-  twice on one lane, or one value shifted twice by the same count, gives the same
-  integer. LLVM does not promise it.
-  *Why:* as for the undefined lanes, a kernel has one result.
+- **A poison lane that nothing uses.** Triton computes a kernel that converts a
+  masked load to an integer and stores it under the same mask, and the poison
+  lanes never reach memory. No public statement holds for it when a masked-off
+  lane may be outside the integer type. Give the load an `other=`.
+  *Why:* the safety conclusion looks at each conversion and shift, not at the
+  uses of its lanes.
 - **Undefined lanes under the internal lemmas.** `io ⊨[M] f` and the lemmas
   `Spec.Real (io ⊨ f)` for the same interfaces (`KernelIO₁`, `KernelIO₂`,
   `KernelIO₃`, `KernelIO₁ₓ₂`, `KernelIO₃ₓ₂`, `MaskedKernelIO₁`,
   `MaskedKernelIO₂`, `MaskedKernelIO₃ₓ₂`) hold for every value of the undefined
   lanes. The other interfaces, and the rounded relations `⊨[R]`, take a launch
   state in which every undefined lane is 0 (`s₀.undef = fun _ _ => 0`). A lemma
-  about them says nothing about another value. The poison lanes are free in all
-  of them.
+  about them says nothing about another value.
   *Why:* some of their kernels reduce over lanes the mask turns off, and their
   result holds only when those lanes are 0.
 - **Alias analysis.** Regions with different names are different memory.

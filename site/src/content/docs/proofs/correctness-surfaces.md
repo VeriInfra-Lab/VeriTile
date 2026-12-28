@@ -51,17 +51,18 @@ says that the kernel
   buffer, at the addresses it computes with the integers of `M`
   (`Kernel.TraceSafeR`). A lane that a mask turns off and a branch that is not
   taken access nothing;
+- has no poison lane: every float it converts to an integer has a value in the
+  integer type, and every shift count lies in `[0, width)`. The same predicate
+  states it. LLVM gives a poison lane no value, and an operation on it is
+  poison again, so a kernel with one satisfies no `f`;
 - leaves `f` in its output window;
 - leaves every other cell as it was, scratch windows excepted.
 
 It holds for every value the element type allows in the lanes Triton leaves
 undefined, such as the masked-off lanes of a load without `other`: a float lane
-may be NaN or infinite, and an integer lane stays in the range of its type. It
-holds for every integer of a poison lane too: a float converted to an integer
-type that does not hold it, or a shift by a count outside the width. A kernel
+may be NaN or infinite, and an integer lane stays in the range of its type. A kernel
 whose output changes with such a lane satisfies no `f`. The one assumption is
-that two loads of the same undefined lane agree, and that two conversions or
-shifts of the same value on one lane agree
+that two loads of the same undefined lane agree
 ([TritonSubset.md](/VeriTile/architecture/triton-subset/)).
 
 The buffers may be exactly as long as the windows of `io`, so a kernel that
@@ -102,7 +103,8 @@ the same outputs (`Equivalent`,
 `VeriTile/Triton/Float/Rounded/KernelPair.lean`). The conditions of a standard
 launch are assumed of the original only. That Triton accepts the shapes and
 constants of the candidate, that no integer of either kernel leaves its type,
-and that both are memory safe are part of the conclusion. Conditions on the
+and that both are memory safe and have no poison lane are part of the
+conclusion. Conditions on the
 mathematics, such as `0 < N`, stay visible premises. A refutation
 `¬ (original ≡[M, R] candidate)` gives a standard launch of the original, a
 rounding that admits the table and an input for which the claim fails.

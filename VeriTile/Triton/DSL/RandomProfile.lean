@@ -529,12 +529,12 @@ private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := do
       let li ← exprInfo ctx left
       if li.machine == some .i64 then
         let ri ← exprInfo ctx right
-        unless (signed64AndInfo li ri).machine == some .i64 do
-          Macro.throwError "signed int64 bitwise AND requires an admitted integer rhs"
-        let rightType ← integerTerm (ri.machine.getD .i64)
-        let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
-        let right' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx right.raw⟩
-        return (← `(tritonExpr| tl.__signed_and64_profiled($rightType:term, $left':tritonExpr, $right':tritonExpr))).raw
+        -- Beside any other operand, such as a Bool, the ordinary `&` promotes.
+        if (signed64AndInfo li ri).machine == some .i64 then
+          let rightType ← integerTerm (ri.machine.getD .i64)
+          let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
+          let right' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx right.raw⟩
+          return (← `(tritonExpr| tl.__signed_and64_profiled($rightType:term, $left':tritonExpr, $right':tritonExpr))).raw
       let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
       let right' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx right.raw⟩
       return (← `(tritonExpr| $left':tritonExpr & $right':tritonExpr)).raw

@@ -879,6 +879,8 @@ Supported channels:
   `2^20`; the same element limit applies to `tl.arange`. Named
   dimensions are not checked at expansion time.
   `tl.TRITON_MAX_TENSOR_NUMEL` is that limit, the Python integer 1048576.
+  With `tl.int1` a Python number other than zero is true, and a tensor is
+  compared with zero.
 - `tl.zeros([dims...], dtype=...)`, sugar for `tl.full([dims...], 0, dtype=...)`.
 - Without a dtype, `tl.full([dims...], value)` and `tl.zeros([dims...])` are
   rejected, as in Triton.
@@ -1369,6 +1371,15 @@ Supported stores:
   Bool stored through an integer pointer is stored as 0 or 1, and through a
   floating pointer as 1.0 or 0.0.
 - `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
+- `x.to(tl.int1)` is `x != 0`, also on a load (`tl.load(p).to(tl.int1)` with an
+  integer or floating `p`).
+- A pointer plus a Bool is the pointer plus 0 or 1, as Triton extends the Bool
+  with zeros. A Bool offset in a block pointer and in `tl.advance` is rejected, as
+  in Triton.
+- The target of a conversion may be a name: `x.to(y.dtype)` of a tensor `y` and
+  `x.to(p.dtype.element_ty)` of a pointer `p`, also on a load and as
+  `tl.cast(x, y.dtype)`, `x.cast(y.dtype)` and `x.to(dtype=y.dtype)`. It is the
+  conversion to the type written out. A name that gives no type is rejected.
 - `tl.clamp(x, lo, hi)` is `tl.minimum(tl.maximum(x, lo), hi)` with that
   composition's result type, as in Triton. An integer `x` beside a floating
   bound is converted to fp32 first, as Triton 3.7.1 makes tensors of the

@@ -2570,9 +2570,26 @@ partial def expandFull (expandExpr : ExprExpander) (env : Env)
   let (shape, shapeInfo) ← expandShapeDims "tl.full" dims
   pure ⟨← `(Op.full $shape $v'.term), v'.dtype, shapeInfo, none, none⟩
 
+/-- The scalar of `tl.full(…, v, tl.int1)`: a Python number is true unless it is
+zero, and a tensor is compared with zero. -/
+partial def boolFillValue (expandExpr : ExprExpander) (env : Env) (v : TSyntax `tritonExpr) :
+    MacroM (TSyntax `tritonExpr) := do
+  let written (truth : Bool) : MacroM (TSyntax `tritonExpr) :=
+    if truth then `(tritonExpr| true) else `(tritonExpr| false)
+  match v with
+  | `(tritonExpr| $n:num) | `(tritonExpr| -$n:num) => written (n.getNat != 0)
+  | `(tritonExpr| $n:scientific) | `(tritonExpr| -$n:scientific) => written (n.getScientific.1 != 0)
+  | _ =>
+      if let some (term, _) ← namedPythonInteger? env v then
+        return ← `(tritonExpr| $(decide ($term ≠ 0)))
+      if (← expandExpr env v).dtype == .bool then return v
+      `(tritonExpr| ($v) != 0)
+
 partial def expandComputeFull (expandExpr : ExprExpander) (env : Env)
     (dims : Array (TSyntax `tritonExpr)) (v : TSyntax `tritonExpr)
     (dt : TSyntax `tritonDType) : MacroM EOut := do
+  if (← expandDType dt) == .bool then
+    return ← expandFull expandExpr env dims (← boolFillValue expandExpr env v) (dtypeHint := some .bool)
   if (← expandDType dt) != .fp32 then
     -- A constexpr integer that may be negative fills an unsigned tensor only
     -- where the type holds it; Triton rejects another one.

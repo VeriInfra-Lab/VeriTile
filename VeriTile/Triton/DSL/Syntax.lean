@@ -230,6 +230,9 @@ syntax:max (name := tritonMethodCastRounding) tritonExpr:max noWs "." "to" "("
 syntax:max (name := tritonDottedIdentMethodCastRounding) ident noWs "("
   tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
 syntax:max (name := tritonDottedIdentMethodCast) ident noWs "(" tritonDType ")" : tritonExpr
+-- `x.to(dtype=t)`, rewritten to `x.to(t)` before expansion.
+syntax:max (name := tritonMethodCastKeyword) (priority := high) tritonExpr:max noWs "." "to" "("
+  &"dtype" "=" tritonMethodArg ("," tritonMethodArg)* ")" : tritonExpr
 syntax:max (name := tritonMethodCastElementTy) tritonExpr:max noWs "." "to" "(" term ")" : tritonExpr
 syntax:max (name := tritonMethodCastElementTyIdent) tritonExpr:max noWs "." "to" "(" ident "." ident "." ident ")" : tritonExpr
 syntax:max (name := tritonIdentMethodCastElementTyIdent) ident noWs "." "to" "(" ident "." ident "." ident ")" : tritonExpr
@@ -368,16 +371,17 @@ syntax "tl.sort(" tritonExpr ("," tritonReduceKwarg)* ")" : tritonExpr
 
 syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
 syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" : tritonExpr
-syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" tritonDType ")" : tritonExpr
-syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" tritonDType ")" : tritonExpr
-syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "("
-  tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
-syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "("
-  tritonDType ", " &"fp_downcast_rounding" "=" str ")" : tritonExpr
-syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" ident ")" : tritonExpr
-syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" ident ")" : tritonExpr
-syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" ident "." ident ")" : tritonExpr
-syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to") "(" ident "." ident ")" : tritonExpr
+-- The conversion is read whole or not at all: `.to(dtype=t)` is the method call.
+syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "(" tritonDType ")") : tritonExpr
+syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "(" tritonDType ")") : tritonExpr
+syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "("
+  tritonDType ", " &"fp_downcast_rounding" "=" str ")") : tritonExpr
+syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "("
+  tritonDType ", " &"fp_downcast_rounding" "=" str ")") : tritonExpr
+syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "(" ident ")") : tritonExpr
+syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "(" ident ")") : tritonExpr
+syntax "tl.load(" tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "(" ident "." ident ")") : tritonExpr
+syntax "tl.load(" tritonExpr ", " tritonExpr ("," tritonMemKwarg)* ")" atomic(noWs "." "to" "(" ident "." ident ")") : tritonExpr
 syntax "tl.make_block_ptr(" tritonExpr ", " ident "=" tritonExpr ", " ident "=" "[" tritonExpr,*
   "]" ", " ident "=" "[" tritonExpr,* "]" ", " ident "=" "[" tritonExpr,* "]"
   ", " ident "=" "[" tritonExpr,* "]" ")" : tritonExpr
