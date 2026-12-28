@@ -1160,6 +1160,11 @@ private partial def renderCall (node : Node) : R Written := do
   | .error message => reject function message
   | .ok f =>
       let receiver ← render value
+      if (← isConstant? value) == some Bool.true then
+        let mut shown := value
+        while shown.kind == .group do shown := shown.parts[0]!
+        reject node s!"`{← sourceText shown}` is a constexpr number, which has no members in Triton; \
+          give it to a function of `tl`"
       let arguments := {value := receiver, text := receiver.toString} :: (← callArguments nodes)
       written? node s!"tensor method .{name}" (written s!"tl.{name}" start) f arguments (receiver := Bool.true)
 

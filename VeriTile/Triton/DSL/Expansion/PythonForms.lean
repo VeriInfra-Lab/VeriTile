@@ -2,6 +2,7 @@ import VeriTile.Triton.DSL.Inference
 import VeriTile.Triton.DSL.PythonSyntaxText
 import VeriTile.Triton.DSL.ErrorText
 import VeriTile.Triton.DSL.RawBodyControl
+import VeriTile.Triton.DSL.ConstexprAnnotations
 
 /-! Python forms with a direct equivalent in the core statements.
 
@@ -196,8 +197,6 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
         out := out.push (← withRef st `(tritonStmt| $target:ident = $value:tritonExpr))
         continue
       let name := target.getId.eraseMacroScopes
-      if out.any fun before => (writtenNames before.raw).contains name then
-        throwErrorAt st "`{name}` is already defined; Triton rejects a constexpr annotation there"
       if rest.any fun after => (writtenNames after.raw).contains name then
         throwErrorAt st "`{name}` is annotated as a constexpr and assigned again; the DSL keeps a constexpr fixed"
       if readsRuntime value.raw || (readNames value.raw).any (written.contains ·) then
@@ -313,6 +312,9 @@ partial def pointersFirst (pointers : List Name) (raw : Syntax) : MacroM Syntax 
 
 /-- The pass over a whole kernel body. -/
 def lower (stmts : Array (TSyntax `tritonStmt)) : TermElabM (Array (TSyntax `tritonStmt)) := do
+  -- The parameters of the definition are the arguments of the kernel.
+  let arguments := (← getLCtx).foldl (init := []) fun names decl => decl.userName.eraseMacroScopes :: names
+  liftMacroM <| ConstexprAnnotations.check arguments (stmts.map (·.raw))
   let stmts ← liftMacroM <| stmts.mapM fun st => return (⟨← lowerExpressions st.raw⟩ : TSyntax `tritonStmt)
   let plain := stmts.filter fun st => st.raw.getKind != ``tritonAnnAssign
   let written := plain.toList.flatMap fun st => writtenNames st.raw

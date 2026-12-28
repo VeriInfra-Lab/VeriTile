@@ -120,4 +120,65 @@ example (I : RegionName) : ComputeKernel :=
     tl.store(I, twice(v) + 1)
   }
 
+/-! `name: tl.constexpr = value` where the name is new, in a block too. -/
+
+def annotated : CallSignature := {pointers := [("I", .i32), ("X", .fp32)], constexpr := ["n"]}
+
+noncomputable example (I X : RegionName) (n : Nat) : ComputeKernel :=
+  with_triton_signature annotated in triton {
+    half: tl.constexpr = 0.5
+    k = tl.load(I)
+    if k > 0:
+        c: tl.constexpr = n + 1
+        tl.store(I, k + c)
+    else:
+        c: tl.constexpr = n - 5
+        tl.store(I, k + c)
+    tl.store(X, half)
+  }
+
+/-- error: `n` is already defined; Triton rejects a constexpr annotation there -/
+#guard_msgs in
+example (I X : RegionName) (n : Nat) : ComputeKernel :=
+  with_triton_signature annotated in triton {
+    n: tl.constexpr = 4
+    tl.store(I, n)
+  }
+
+/-- error: `n` is already defined; Triton rejects a constexpr annotation there -/
+#guard_msgs in
+example (I : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32) {
+  n: tl.constexpr = 4
+  tl.store(I, n)
+}
+
+/-- error: `j` is already defined; Triton rejects a constexpr annotation there -/
+#guard_msgs in
+example (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  for j in range(3):
+      j: tl.constexpr = 4
+      tl.store(I, j)
+}
+
+/--
+error: `c` is annotated as a constexpr in a `tl.static_range` loop; Triton defines it again for each index and rejects that. Drop the annotation
+-/
+#guard_msgs in
+example (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  for j in tl.static_range(3):
+      c: tl.constexpr = 4
+      tl.store(I, c)
+}
+
+/-! A Python number has no methods. -/
+
+/--
+error: `2.5 > 0` is a constexpr number, which has no members in Triton; give it to a function of `tl`
+-/
+#guard_msgs in
+example (X Q : RegionName) : ComputeKernel := triton (X : *fp32, Q : *i1) {
+  x = tl.load(X)
+  tl.store(Q, (2.5 > 0).logical_and(x < 1))
+}
+
 end VeriTile.Tests.PythonConstants

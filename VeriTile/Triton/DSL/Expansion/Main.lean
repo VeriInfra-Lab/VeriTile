@@ -5547,8 +5547,8 @@ private partial def checkExplicitLoadDTypes (regions : Inference.RegionDTypes)
           | `(tritonMemKwarg| $name:ident = $_:tritonDType) => name.getId.eraseMacroScopes.toString == "dtype"
           | _ => Bool.false) then return
       if p.raw.find? (fun node => node.isAtom && node.getAtomVal.trimAscii.toString == "$(") |>.isSome then return
-      Macro.throwErrorAt p s!"tl.load pointer: `{ErrorText.shown p}` is not an address with an element type \
-        that the DSL knows; load through a pointer argument, or a variable that holds an address from one"
+      Macro.throwErrorAt p s!"`{ErrorText.shown p}` is not an address with an element type that the DSL knows; \
+        read memory through a pointer argument, or a variable that holds an address from one"
     -- An untyped `RegionName` is the real carrier, not declared fp64 storage.
     if declared == .real && (← fpPointerDType? fpRegions fpPointers p) != some .real then return
     for kw in kwargs do

@@ -1,16 +1,19 @@
 import VeriTile.Triton.DSL.SourceDType
+import VeriTile.Triton.DSL.ConstexprAnnotations
 
-/-! Compile-time integer aliases in a pasted body. Only declared constexpr
-arguments and earlier aliases are accepted. Runtime values are never folded. -/
+/-! Compile-time integer aliases in a pasted body, made of the constexpr
+arguments and earlier aliases. The expansion of the kernel replaces the others,
+an alias inside a block and one of another value, by their values. Runtime
+values are never folded. -/
 namespace VeriTile.Triton.DSL.RawBodyConstants
 open Lean
 
-private partial def expression (constants : List Name) (value : TSyntax `tritonExpr) : MacroM (TSyntax `term) := withRef value do
+/-- The natural number that `value` is, made of integers and constexpr names. -/
+private partial def expression (constants : List Name) (value : TSyntax `tritonExpr) : OptionT MacroM (TSyntax `term) := do
   match value with
   | `(tritonExpr| $n:num) => `(term| ($n:num : Nat))
   | `(tritonExpr| $name:ident) =>
-    unless constants.contains name.getId.eraseMacroScopes do
-      Macro.throwErrorAt name s!"`{name.getId.eraseMacroScopes}` is not known when the kernel is compiled, and the value of a constexpr must be; drop the annotation"
+    unless constants.contains name.getId.eraseMacroScopes do failure
     `(term| ($name:ident : Nat))
   | `(tritonExpr| ($value:tritonExpr)) => expression constants value
   | `(tritonExpr| $left:tritonExpr + $right:tritonExpr) =>
@@ -29,15 +32,9 @@ private partial def expression (constants : List Name) (value : TSyntax `tritonE
     let left ← expression constants left
     let right ← expression constants right
     `(term| $left % $right)
-  | _ => Macro.throwErrorAt value "the value of a constexpr is made of integers and constexpr names with `+`, `*`, `//` and `%`; drop the annotation"
-
-private partial def rejectNestedBinding (raw : Syntax) : MacroM Unit := withRef raw do
-  if let `(tritonStmt| $_:ident : tl.constexpr = $_:tritonExpr) := raw then
-    Macro.throwErrorAt raw "integer constexpr binding under runtime control flow"
-  for arg in raw.getArgs do rejectNestedBinding arg
+  | _ => failure
 
 private def checkRuntime (bound : List Name) (raw : Syntax) : MacroM Unit := do
-  rejectNestedBinding raw
   if let some name := (Constants.assignedNames raw).find? fun name => bound.contains name.eraseMacroScopes then
     Macro.throwErrorAt raw s!"`{name}` is a constexpr of the kernel, and this statement assigns it"
 
@@ -46,28 +43,29 @@ private partial def identifiers (raw : Syntax) : List Name :=
   else raw.getArgs.toList.flatMap identifiers
 
 private def futureAliases (body : List (TSyntax `tritonStmt)) : List Name :=
-  body.filterMap fun stmt => match stmt with
-    | `(tritonStmt| $name:ident : tl.constexpr = $_:tritonExpr) => some name.getId.eraseMacroScopes
-    | _ => none
+  body.filterMap fun stmt => ConstexprAnnotations.annotated? stmt.raw
 
 /-- The aliases are Lean lets outside the kernel IR, like the source's
-compile-time bindings. The body quotation itself remains unchanged on disk. -/
-partial def prepare (constants aliases : List Name) (body : List (TSyntax `tritonStmt)) :
+compile-time bindings. An annotation that is no natural number of constexpr
+names stays in the body, and so does one of a name that a block annotates too. -/
+def prepare (constants aliases : List Name) (body : List (TSyntax `tritonStmt)) :
     MacroM (List (Ident × TSyntax `term) × List (TSyntax `tritonStmt)) := do
-  match body with
-  | [] => return ([],[])
-  | stmt :: tail =>
-    match stmt with
-    | `(tritonStmt| $name:ident : tl.constexpr = $value:tritonExpr) =>
-      let key := name.getId.eraseMacroScopes
-      if (constants++aliases).contains key then Macro.throwErrorAt name "duplicate integer constexpr binding"
-      let value ← expression (constants++aliases) value
-      let (bindings,tail) ← prepare constants (key::aliases) tail
-      return ((name,value)::bindings,tail)
-    | _ =>
+  let blocks := body.flatMap fun stmt => ConstexprAnnotations.nested stmt.raw
+  let rec go (aliases : List Name) :
+      List (TSyntax `tritonStmt) → MacroM (List (Ident × TSyntax `term) × List (TSyntax `tritonStmt))
+    | [] => return ([],[])
+    | stmt :: tail => do
+      if let `(tritonStmt| $name:ident : tl.constexpr = $value:tritonExpr) := stmt then
+        let key := name.getId.eraseMacroScopes
+        if !blocks.contains key then
+          if let some value := ← (expression (constants++aliases) value).run then
+            let (bindings,tail) ← go (key::aliases) tail
+            return ((name,value)::bindings,tail)
       checkRuntime (constants++aliases) stmt.raw
-      if (identifiers stmt.raw).any (futureAliases tail).contains then
-        Macro.throwErrorAt stmt "integer constexpr alias used before its binding"
-      let (bindings,tail) ← prepare constants aliases tail
+      let later := (futureAliases tail).filter (!blocks.contains ·)
+      if let some name := (identifiers stmt.raw).find? later.contains then
+        Macro.throwErrorAt stmt s!"`{name}` is read before the statement that defines it"
+      let (bindings,tail) ← go aliases tail
       return (bindings,stmt::tail)
+  go aliases body
 end VeriTile.Triton.DSL.RawBodyConstants

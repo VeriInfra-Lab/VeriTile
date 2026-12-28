@@ -28,7 +28,7 @@ example (N : Nat) : ComputeKernel :=
     N = 0
   }
 
-/-- error: integer constexpr alias used before its binding -/
+/-- error: `blocks` is read before the statement that defines it -/
 #guard_msgs in
 example (N : Nat) : ComputeKernel :=
   with_triton_signature ({constexpr:=["N"]} : CallSignature) in triton {

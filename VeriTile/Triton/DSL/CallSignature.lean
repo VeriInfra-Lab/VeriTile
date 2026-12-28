@@ -6,6 +6,7 @@ import VeriTile.Triton.DSL.CallProfile
 import VeriTile.Triton.DSL.RawBodyControl
 import VeriTile.Triton.DSL.RawSourceText
 import VeriTile.Triton.DSL.RawBodyConstants
+import VeriTile.Triton.DSL.ConstexprAnnotations
 import VeriTile.Triton.DSL.PositionalBlockPointer
 import VeriTile.Triton.DSL.RawBodyStores
 import VeriTile.Triton.DSL.RawBodyDTypeControl
@@ -436,6 +437,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       let assigned := (stmts.toList.flatMap fun st => Constants.assignedNames st.raw).eraseDups
       let runtime := scalars.map fun (name, _) => Name.mkSimple name
       SourceBinding.checkPointers (stmts.map (·.raw))
+      liftMacroM <| ConstexprAnnotations.check (names.map Name.mkSimple) (stmts.map (·.raw))
       let undefined ← SourceBinding.undefined ((names ++ moduleNames).map Name.mkSimple) (stmts.toList.map (·.raw))
       let changed := (constants.map Name.mkSimple).filter assigned.contains
       let scope ← SourceBinding.initial runtime changed changed
