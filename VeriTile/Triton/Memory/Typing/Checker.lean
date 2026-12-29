@@ -332,6 +332,7 @@ def Op.check (ctx : CheckCtx) : Op dtype shape → Except CheckError Unit
   | .bitOr _ a b => a.check ctx *> b.check ctx
   | .bitXor _ a b => a.check ctx *> b.check ctx
   | .shiftLeft _ a b => a.check ctx *> b.check ctx
+  | .shiftIn _ _ _ a b => a.check ctx *> b.check ctx
   | .shiftRight _ a b => a.check ctx *> b.check ctx
   | .exp a => a.check ctx
   | .libdeviceExp a => a.check ctx
@@ -423,6 +424,12 @@ def Op.check (ctx : CheckCtx) : Op dtype shape → Except CheckError Unit
       let _ ← strides.mapM (fun stride => stride.check ctx)
       let _ ← offsets.mapM (fun off => off.check ctx)
       checkBlockPtrMetadataRanks parentShape.length strides.length offsets.length blockShape.length
+  | .makeBlockPtrDynShape _ base parentShape blockShape strides offsets => do
+      base.check ctx
+      let _ ← parentShape.mapM (fun extent => extent.check ctx)
+      let _ ← strides.mapM (fun stride => stride.check ctx)
+      let _ ← offsets.mapM (fun off => off.check ctx)
+      checkBlockPtrMetadataRanks parentShape.length strides.length offsets.length blockShape.length
   | .advanceBlockPtr ptr deltas => do
       ptr.check ctx
       .ok ()
@@ -495,6 +502,13 @@ def Op.blockPtrSummary (ctx : CheckCtx) :
       BlockPtrSummary.ofDynamicOffsetsChecked region parentShape blockShape strides offsets.length
   | .makeBlockPtrDynMetadata region base parentShape blockShape strides offsets => do
       base.check ctx
+      let _ ← strides.mapM (fun stride => stride.check ctx)
+      let _ ← offsets.mapM (fun off => off.check ctx)
+      checkBlockPtrMetadataRanks parentShape.length strides.length offsets.length blockShape.length
+      .ok {region:=region,parentRank:=some parentShape.length,offsets:=none}
+  | .makeBlockPtrDynShape region base parentShape blockShape strides offsets => do
+      base.check ctx
+      let _ ← parentShape.mapM (fun extent => extent.check ctx)
       let _ ← strides.mapM (fun stride => stride.check ctx)
       let _ ← offsets.mapM (fun off => off.check ctx)
       checkBlockPtrMetadataRanks parentShape.length strides.length offsets.length blockShape.length
@@ -610,7 +624,7 @@ def Stmt.check (ctx : CheckCtx) : Stmt → Except CheckError CheckCtx
       mask.check ctx
       mem.check ctx dtype
       .ok ctx
-  | .atomicRMW _ dtype shape mem input extraInput mask dest => do
+  | .atomicRMW _ dtype shape mem input extraInput mask dest _ => do
       input.check ctx
       match extraInput with
       | none => pure ()

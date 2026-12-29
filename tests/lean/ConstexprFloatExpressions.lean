@@ -30,7 +30,7 @@ theorem primitive_interpretation {α : Type} [Inhabited α] (M : Algebra α) (co
     Option.bind,ofFloat,toFloat,factorTree,bop,numeric]
   rfl
 
-/-- error: floating power requires an immutable declared constexpr expression -/
+/-- error: a tensor of Triton 3.7.1 has no operator `**`; write the product -/
 #guard_msgs in
 def runtimePower (compiled : ConstexprFloat.Model) (C : Nat) (x : ℝ) : ComputeKernel :=
   with_constexpr_float_model compiled in
@@ -46,7 +46,7 @@ def integerPower (compiled : ConstexprFloat.Model) (C : Nat) (x : ℝ) : Compute
     output = x * (C ** 2)
   }
 
-/-- error: floating power requires an immutable declared constexpr expression -/
+/-- error: a tensor of Triton 3.7.1 has no operator `**`; write the product -/
 #guard_msgs in
 def mutatedArgument (compiled : ConstexprFloat.Model) (C : Nat) (x : ℝ) : ComputeKernel :=
   with_constexpr_float_model compiled in

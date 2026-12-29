@@ -36,8 +36,8 @@ example (S U V : RegionName) : (mixed S U V).surfaceBody[5]? = some (.assign .bo
 
 /-- A right shift of a signed left operand is arithmetic, then converted. -/
 example (S U V : RegionName) : (mixed S U V).surfaceBody[6]? = some (.assign .nat [] "shifted" (.alg
-    (.intToUnsigned 32 (.intShiftRight .nil (.ref .int [] "s")
-      (.natRequire (.lt .nat .nil (.ref .nat [] "u") (.constNat 32)) (.ref .nat [] "u")))))) := rfl
+    (.intToUnsigned 32 (.shiftIn .i32 Bool.false .nil (.ref .int [] "s")
+      (.castNatToInt (.ref .nat [] "u")))))) := rfl
 
 /-- `tl.where` gives the unsigned type. -/
 example (S U V : RegionName) : (mixed S U V).surfaceBody[7]? = some (.assign .nat [] "chosen" (.alg

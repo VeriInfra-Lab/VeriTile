@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.NestedSpecializedJitFunctions
 
 /-! Specialize a declared Nat constexpr whose value is a finite conditional
@@ -42,7 +43,7 @@ private def integerBinding (value : TSyntax `tritonExpr) : MacroM (TSyntax `trit
     else Macro.throwErrorAt value "integer binding exceeds the supported signed-64 range"
   | _=>return value
 
-private partial def lowerBindings (raw : Syntax) : MacroM Syntax := do
+private partial def lowerBindings (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind==choiceKind then return ← lowerBindings raw[0]!
   let raw := raw.setArgs (← raw.getArgs.mapM lowerBindings)
   if raw.getKind==``GuardedJitFunctions.tupleValues && raw.getNumArgs==7 then
@@ -67,10 +68,7 @@ private def prepareFunctions (stx : Syntax) : TermElabM Syntax := do
     unless (← inferType value).isConstOf ``SpecializedStatementJitFunction do throwUnsupportedSyntax
     let source ← whnf (← mkAppM ``SpecializedStatementJitFunction.source #[value])
     let .lit (.strVal source):=source | throwError "static helper source required"
-    let source:=PythonCallSyntax.normalize (PythonInlineSuites.normalize
-      (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-    let raw ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-      | .ok raw=>pure raw | .error message=>throwError "{message}"
+    let raw ← BodyReader.readWritten .missing source
     let raw ← liftMacroM (lowerBindings raw)
     let `(lowered_triton { $body:tritonStmt* }) := raw | throwError "complete helper body required"
     let source:=String.intercalate "\n" (body.toList.map (PythonFullConstructors.render ·.raw))

@@ -85,16 +85,12 @@ noncomputable def evalOpR (R : MachineModel) :
   | .absFloat dtype a, s => do
       let va ← evalOpR R a s
       some ⟨fun i => dtype.ofExt (dtype.toExt (va.data i)).abs⟩
-  | .floatToInt (shape := shape) _ src width a, s => do
+  | .floatToInt _ src width a, s => do
       let va ← evalOpR R a s
-      if (TileShape.allIndices shape).all
-          (fun i => ((src.toExt (va.data i)).truncSigned width).isSome) then
-        some ⟨fun i => ((src.toExt (va.data i)).truncSigned width).getD 0⟩ else none
-  | .floatToNat (shape := shape) _ src width a, s => do
+      some ⟨fun i => s.toSignedInt width i (src.toExt (va.data i))⟩
+  | .floatToNat _ src width a, s => do
       let va ← evalOpR R a s
-      if (TileShape.allIndices shape).all
-          (fun i => ((src.toExt (va.data i)).truncUnsigned width).isSome) then
-        some ⟨fun i => ((src.toExt (va.data i)).truncUnsigned width).getD 0⟩ else none
+      some ⟨fun i => s.toUnsignedInt width i (src.toExt (va.data i))⟩
   | .castNatToInt a, s => do
       let va ← evalOpR R a s
       some ⟨fun i => Int.ofNat (va.data i)⟩
@@ -138,6 +134,10 @@ noncomputable def evalOpR (R : MachineModel) :
   | .bitOr bc a b, s => return Tile.bop (· ||| ·) bc (← evalOpR R a s) (← evalOpR R b s)
   | .bitXor bc a b, s => return Tile.bop (· ^^^ ·) bc (← evalOpR R a s) (← evalOpR R b s)
   | .shiftLeft bc a b, s => return Tile.bop (· <<< ·) bc (← evalOpR R a s) (← evalOpR R b s)
+  | .shiftIn t left bc a b, s => do
+      let va ← evalOpR R a s
+      let vb ← evalOpR R b s
+      some ⟨fun i => s.shiftLane t left i (va.data (bc.leftIndex i)) (vb.data (bc.rightIndex i))⟩
   | .shiftRight bc a b, s => return Tile.bop (· >>> ·) bc (← evalOpR R a s) (← evalOpR R b s)
   | .exp a, s => return Tile.uop Ext.realExp (← evalOpR R a s)
   | .libdeviceExp a, s => return Tile.uop Ext.realExp (← evalOpR R a s)
@@ -376,6 +376,18 @@ noncomputable def evalOpR (R : MachineModel) :
         let value ← evalOpR R off s
         some (value.data PUnit.unit))
       some ⟨fun _ => ⟨region,base.data PUnit.unit,parentShape,blockShape,strides,offsets⟩⟩
+  | .makeBlockPtrDynShape region baseOffset parentShape blockShape strides offsets, s => do
+      let base ← evalOpR R baseOffset s
+      let parentShape ← parentShape.mapM (fun extent => do
+        let value ← evalOpR R extent s
+        some (value.data PUnit.unit))
+      let strides ← strides.mapM (fun stride => do
+        let value ← evalOpR R stride s
+        some (value.data PUnit.unit))
+      let offsets ← offsets.mapM (fun off => do
+        let value ← evalOpR R off s
+        some (value.data PUnit.unit))
+      some ⟨fun _ => ⟨region,base.data PUnit.unit,parentShape.map Int.toNat,blockShape,strides,offsets⟩⟩
   | .advanceBlockPtr ptr deltas, s => do
       let p ← evalOpR R ptr s
       some ⟨fun i => (p.data i).advance deltas⟩
@@ -386,11 +398,21 @@ noncomputable def evalOpR (R : MachineModel) :
         some (v.data PUnit.unit))
       some ⟨fun i => (p.data i).advance ds⟩
   | .load dtype mem mask padding, s => do
-      let addr : TileIndex shape → RegionName × Nat × Bool ←
+      -- The cell a lane reads, its signed address, and whether it is in bounds.
+      let addr : TileIndex shape → RegionName × Nat × Int × Bool ←
         match mem with
         | .region region off => do
             let offsets ← evalOpR R off s
-            some fun i => (Region.cast region, offsets.data i, true)
+            let address : TileIndex shape → Int ←
+              match mask with
+              | .mask _ =>
+                  match off.signedOffset? with
+                  | some z => do
+                      let integers ← evalOpR R z.op s
+                      some fun i => (z.base : Int) + integers.data (z.lane i)
+                  | none => some fun i => (offsets.data i : Int)
+              | _ => some fun i => (offsets.data i : Int)
+            some fun i => (Region.cast region, offsets.data i, address i, true)
         | .ptr ptr => do
             let ptrs ← evalOpR R ptr s
             let active : TileIndex shape → Bool ←
@@ -405,7 +427,7 @@ noncomputable def evalOpR (R : MachineModel) :
             if ptrs.ptrLanesValid active then
               some fun i =>
                 let p := ptrs.data i
-                (p.1, p.2.toNat, true)
+                (p.1, p.2.toNat, p.2, true)
             else none
         | .blockPtr ptr boundaryCheck => do
             let ptrs ← evalOpR R ptr s
@@ -422,34 +444,31 @@ noncomputable def evalOpR (R : MachineModel) :
               some fun i =>
                 let bp := ptrs.data i
                 let idx := TileShape.indexToList shape i
-                (bp.region, (bp.address idx).toNat, bp.inBounds idx boundaryCheck)
+                (bp.region, (bp.address idx).toNat, bp.address idx, bp.inBounds idx boundaryCheck)
             else none
       let read := fun i =>
-        let (region, offset, ok) := addr i
-        if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region offset
+        let (region, offset, address, ok) := addr i
+        if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region address
       match mask with
       | .none => some ⟨read⟩
       | .mask mask => do
           let masks ← evalOpR R mask s
           some ⟨fun i =>
-            let (region, offset, ok) := addr i
+            let (region, offset, address, ok) := addr i
             if masks.data i then
-              if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region offset
-            else
-              match dtype with
-              | .real => if ok then Ext.fin (s.undef region offset) else s.paddingValue .real padding region offset
-              | .fp32 => if ok then FloatDType.fp32.ofReal (s.undef region offset) else s.paddingValue .fp32 padding region offset
-              | .fp16 => if ok then FloatDType.fp16.ofReal (s.undef region offset) else s.paddingValue .fp16 padding region offset
-              | .bf16 => if ok then FloatDType.bf16.ofReal (s.undef region offset) else s.paddingValue .bf16 padding region offset
-              | .f8e4 => if ok then FloatDType.f8e4.ofReal (s.undef region offset) else s.paddingValue .f8e4 padding region offset
-              | .f8e5 => if ok then FloatDType.f8e5.ofReal (s.undef region offset) else s.paddingValue .f8e5 padding region offset
-              | dtype => BlockState.defaultCarrier dtype⟩
+              if ok then s.readMemValue dtype region offset else s.paddingValue dtype padding region address
+            else if ok then s.unspecifiedValue dtype region address padding.intType?
+            else s.paddingValue dtype padding region address⟩
       | .maskOther mask other => do
           let masks ← evalOpR R mask s
           let others ← evalOpR R other s
           some ⟨fun i => if masks.data i then read i else others.data i⟩
   | .natToReal a, s => return Tile.natToReal (← evalOpR R a s)
   | .intToReal a, s => return Tile.intToReal (← evalOpR R a s)
+termination_by op => sizeOf op
+decreasing_by all_goals first
+  | decreasing_tactic
+  | (rename_i z _; have := z.small; simp; omega)
 
 /-! ## Degeneration to the trivial model
 
@@ -525,6 +544,8 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
   | _, _, .bitXor _ a b, s => by
       simp only [evalOpR, evalOp, evalOpR_triv a s, evalOpR_triv b s]
   | _, _, .shiftLeft _ a b, s => by
+      simp only [evalOpR, evalOp, evalOpR_triv a s, evalOpR_triv b s]
+  | _, _, .shiftIn _ _ _ a b, s => by
       simp only [evalOpR, evalOp, evalOpR_triv a s, evalOpR_triv b s]
   | _, _, .shiftRight _ a b, s => by
       simp only [evalOpR, evalOp, evalOpR_triv a s, evalOpR_triv b s]
@@ -641,13 +662,21 @@ theorem evalOpR_triv : ∀ {dtype : TileDType} {shape : TileShape} (op : Op dtyp
   | _, _, .makeBlockPtrDynMetadata _ base _ _ strides offsets, s => by
       simp only [evalOpR,evalOp,evalOpR_triv base s,
         evalOpR_triv_offsets strides s,evalOpR_triv_offsets offsets s]
+  | _, _, .makeBlockPtrDynShape _ base shape _ strides offsets, s => by
+      simp only [evalOpR,evalOp,evalOpR_triv base s,
+        evalOpR_triv_offsets shape s,evalOpR_triv_offsets strides s,evalOpR_triv_offsets offsets s]
   | _, _, .advanceBlockPtr p _, s => by simp only [evalOpR, evalOp, evalOpR_triv p s]
   | _, _, .advanceBlockPtrDyn p ds, s => by
       simp only [evalOpR, evalOp, evalOpR_triv p s, evalOpR_triv_offsets ds s]
   | _, _, .load _ (.region region off) .none padding, s => by
       simp only [evalOpR, evalOp, evalOpR_triv off s]
   | _, _, .load dt (.region region off) (.mask m) padding, s => by
-      cases dt <;> simp only [evalOpR, evalOp, evalOpR_triv off s, evalOpR_triv m s]
+      cases hz : off.signedOffset? with
+      | none => simp only [evalOpR, evalOp, evalOpR_triv off s, evalOpR_triv m s, hz]
+      | some z =>
+          have := z.small
+          simp only [evalOpR, evalOp, evalOpR_triv off s, evalOpR_triv m s, hz,
+            evalOpR_triv z.op s]
   | _, _, .load _ (.region region off) (.maskOther m other) padding, s => by
       simp only [evalOpR, evalOp, evalOpR_triv off s, evalOpR_triv m s, evalOpR_triv other s]
   | _, _, .load _ (.ptr p) .none padding, s => by
@@ -730,6 +759,46 @@ theorem evalOpR_intFit_exact_signed (R : RoundingModel) {shape : TileShape} {c :
       some (⟨fun i => R.round.castTowardZero src dst (va.data i)⟩ :
         Tile dst.toTileDType shape)) := by
   simp [evalOpR]
+
+/-- The signed address of each lane of an offset, before the start of its
+buffer is refused. An offset that is not made from an integer has its own value
+`offsets`. -/
+noncomputable def Op.signedLanesR (offset : Op .nat shape) (R : MachineModel) (s : BlockState)
+    (offsets : Tile .nat shape) : Option (TileIndex shape → Int) :=
+  match offset.signedOffset? with
+  | some z => do
+      let integers ← evalOpR R z.op s
+      some fun i => (z.base : Int) + integers.data (z.lane i)
+  | none => some fun i => (offsets.data i : Int)
+
+theorem Op.signedLanesR_congr (offset : Op .nat shape) {R R' : MachineModel} {s t : BlockState}
+    (offsets : Tile .nat shape)
+    (h : ∀ z, offset.signedOffset? = some z → evalOpR R z.op s = evalOpR R' z.op t) :
+    offset.signedLanesR R s offsets = offset.signedLanesR R' t offsets := by
+  cases hz : offset.signedOffset? with
+  | none => simp only [Op.signedLanesR, hz]
+  | some z => simp only [Op.signedLanesR, hz, h z hz]
+
+/-- A masked load without `other` reads the kept lanes. The others are
+unspecified at their signed address. -/
+theorem evalOpR_load_region_mask {dtype : TileDType} {shape : TileShape}
+    (R : MachineModel) (region : Region dtype) (off : Op .nat shape) (mask : Op .bool shape)
+    (padding : PaddingOption) (s : BlockState) :
+    evalOpR R (.load dtype (.region region off) (.mask mask) padding) s = (do
+      let offsets ← evalOpR R off s
+      let address ← off.signedLanesR R s offsets
+      let masks ← evalOpR R mask s
+      some ⟨fun i => if masks.data i then
+          s.readMemValue dtype (Region.cast region) (offsets.data i)
+        else s.unspecifiedValue dtype (Region.cast region) (address i) padding.intType?⟩) := by
+  cases hz : off.signedOffset? <;>
+    simp only [evalOpR, Op.signedLanesR, hz, Option.bind_eq_bind, Option.bind_assoc, Option.bind_some, if_true]
+
+@[simp] theorem Op.signedLanesR_triv (offset : Op .nat shape) (s : BlockState)
+    (offsets : Tile .nat shape) :
+    offset.signedLanesR RoundingModel.triv s offsets = offset.signedLanes s offsets := by
+  cases hz : offset.signedOffset? <;>
+    simp only [Op.signedLanesR, Op.signedLanes, hz, evalOpR_triv]
 
 /-! An access at a signed offset has a value only where the offset is not
 below zero; under a mask, only on the lanes the mask keeps. The integer mode

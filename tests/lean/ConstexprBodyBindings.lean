@@ -14,7 +14,7 @@ def explicitConstants (T S BT BS : Nat) : ComputeKernel := lowered_triton {
 }
 example (T S BT BS : Nat) : aliases T S BT BS=explicitConstants T S BT BS := by rfl
 
-/-- error: integer constexpr expression uses a runtime or unknown name -/
+/-- error: `N` is not known when the kernel is compiled, and the value of a constexpr must be; drop the annotation -/
 #guard_msgs in
 example (B : Nat) : ComputeKernel :=
   with_triton_signature ({scalars:=[("N",.i64)],constexpr:=["B"]} : CallSignature) in triton {
@@ -28,7 +28,7 @@ example (N : Nat) : ComputeKernel :=
     N = 0
   }
 
-/-- error: integer constexpr alias used before its binding -/
+/-- error: `blocks` is read before the statement that defines it -/
 #guard_msgs in
 example (N : Nat) : ComputeKernel :=
   with_triton_signature ({constexpr:=["N"]} : CallSignature) in triton {

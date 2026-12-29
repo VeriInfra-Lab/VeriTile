@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SignedCallRanges
 import VeriTile.Triton.DSL.SignedIntegerAddressAliases
 
@@ -111,10 +112,8 @@ def elaborateInvocation : TermElab := fun stx expected=>do
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
   let types ← SignedIntegerAddressAliases.initialKinds profile
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok value=>pure value | .error message=>throwErrorAt raw message
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok value=>pure value | .error message=>throwErrorAt raw message
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $body:tritonStmt* }) := parsed | throwError "expected a complete source body"
   let (body,_) ← liftMacroM (lower types body)
   let raw:=Syntax.atom raw.getHeadInfo ("{\n"++String.intercalate "\n"

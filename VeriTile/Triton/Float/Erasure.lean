@@ -123,6 +123,7 @@ def Op.eraseDType : Op dtype shape → Op (VeriTile.Triton.eraseDType dtype) sha
   | .bitOr bc a b => .bitOr bc a.eraseDType b.eraseDType
   | .bitXor bc a b => .bitXor bc a.eraseDType b.eraseDType
   | .shiftLeft bc a b => .shiftLeft bc a.eraseDType b.eraseDType
+  | .shiftIn t left bc a b => .shiftIn t left bc a.eraseDType b.eraseDType
   | .shiftRight bc a b => .shiftRight bc a.eraseDType b.eraseDType
   | .exp a => .exp a.eraseDType
   | .libdeviceExp a => .libdeviceExp a.eraseDType
@@ -249,6 +250,9 @@ def Op.eraseDType : Op dtype shape → Op (VeriTile.Triton.eraseDType dtype) sha
   | .makeBlockPtrDynMetadata region baseOffset parentShape blockShape strides offsets =>
       .makeBlockPtrDynMetadata region baseOffset.eraseDType parentShape blockShape
         (strides.map (·.eraseDType)) (offsets.map (·.eraseDType))
+  | .makeBlockPtrDynShape region baseOffset parentShape blockShape strides offsets =>
+      .makeBlockPtrDynShape region baseOffset.eraseDType (parentShape.map (·.eraseDType)) blockShape
+        (strides.map (·.eraseDType)) (offsets.map (·.eraseDType))
   | .advanceBlockPtr ptr deltas => .advanceBlockPtr ptr.eraseDType deltas
   | .advanceBlockPtrDyn ptr deltas =>
       .advanceBlockPtrDyn ptr.eraseDType (deltas.map (·.eraseDType))
@@ -293,9 +297,9 @@ def Stmt.eraseDType : Stmt → Stmt
       .store (VeriTile.Triton.eraseDType dtype) shape mem.eraseDType val.eraseDType mask.eraseDType
   | .atomicAdd h shape mem val mask width =>
       .atomicAdd h.eraseDType shape mem.eraseDType val.eraseDType mask.eraseDType width
-  | .atomicRMW op dtype shape mem input extraInput mask dest =>
+  | .atomicRMW op dtype shape mem input extraInput mask dest resultType =>
       .atomicRMW op (VeriTile.Triton.eraseDType dtype) shape mem.eraseDType
-        input.eraseDType (extraInput.map Op.eraseDType) mask.eraseDType dest
+        input.eraseDType (extraInput.map Op.eraseDType) mask.eraseDType dest resultType
   | .forLoop idx n body =>
       .forLoop idx n (Stmt.eraseDTypeList body)
   | .forRange idx start stop step body =>
@@ -428,10 +432,10 @@ end
     (op : RMWOp) (dtype : TileDType) (shape : TileShape)
     (mem : MemAccess dtype shape) (input : Op dtype shape)
     (extraInput : Option (Op dtype shape)) (mask : MaskOpt dtype shape)
-    (dest : Option RegName) :
-    (Stmt.atomicRMW op dtype shape mem input extraInput mask dest).eraseDType =
+    (dest : Option RegName) (resultType : Option IntType) :
+    (Stmt.atomicRMW op dtype shape mem input extraInput mask dest resultType).eraseDType =
       Stmt.atomicRMW op (VeriTile.Triton.eraseDType dtype) shape mem.eraseDType
-        input.eraseDType (extraInput.map Op.eraseDType) mask.eraseDType dest := by
+        input.eraseDType (extraInput.map Op.eraseDType) mask.eraseDType dest resultType := by
   rw [Stmt.eraseDType.eq_def]
 
 namespace Kernel

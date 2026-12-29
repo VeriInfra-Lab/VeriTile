@@ -25,12 +25,19 @@ import VeriTile.Triton.Semantics.ShapeValid
 
 namespace VeriTile.Triton
 
-/-- An expression that is one integer constant holds a value in `[lo, hi]`. -/
+/-- An integer computed from constants alone holds a value in `[lo, hi]`. -/
+def Op.ClosedIn (lo hi : Int) : (dtype : TileDType) → Op dtype shape → Prop
+  | .nat, e => e.Closed → ∀ v, evalOp e default = some v → ∀ i, (v.data i : Int) ≤ hi
+  | .int, e => e.Closed → ∀ v, evalOp e default = some v → ∀ i, lo ≤ v.data i ∧ v.data i ≤ hi
+  | _, _ => True
+
+/-- An expression that is one integer constant, or is computed from constants
+alone, holds a value in `[lo, hi]`. -/
 def Op.ConstantIn (lo hi : Int) : Op dtype shape → Prop
   | .constNat n => (n : Int) ≤ hi
   | .constInt z => lo ≤ z ∧ z ≤ hi
   | .castNatToInt e => e.ConstantIn lo hi
-  | _ => True
+  | e => Op.ClosedIn lo hi _ e
 
 /-- The modulus of a uint64 result, a constant the expansion adds. -/
 def Op.WrapModulus : Op dtype shape → Prop
@@ -72,7 +79,8 @@ def Op.ConstantsFit : Op dtype shape → Prop
   | .castRealToInt8 e => e.ConstantsFit
   | .decodeFloat8E5 _ e => e.ConstantsFit
   | .add _ _ a b => a.ConstantsFit ∧ b.ConstantsFit
-  | .sub _ _ a b => a.ConstantsFit ∧ b.ConstantsFit
+  | .sub _ _ (.add _ _ a m) b => (a.ConstantsFit ∧ (m.WrapModulus ∨ m.ConstantsFit)) ∧ b.ConstantsFit
+  | .sub _ _ a b => (a.WrapModulus ∨ a.ConstantsFit) ∧ b.ConstantsFit
   | .mul _ _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .div _ _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .divRN _ a b => a.ConstantsFit ∧ b.ConstantsFit
@@ -82,6 +90,7 @@ def Op.ConstantsFit : Op dtype shape → Prop
   | .bitOr _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .bitXor _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .shiftLeft _ a b => a.ConstantsFit ∧ b.ConstantsFit
+  | .shiftIn _ _ _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .shiftRight _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .exp a => a.ConstantsFit
   | .libdeviceExp a => a.ConstantsFit
@@ -179,6 +188,12 @@ def Op.ConstantsFit : Op dtype shape → Prop
         (∀ stride ∈ strides, stride.ConstantsFit ∧
           stride.ConstantIn (-9223372036854775808) 9223372036854775807) ∧
         ∀ off ∈ offsets, off.ConstantsFit ∧ off.ConstantIn (-2147483648) 2147483647
+  | .makeBlockPtrDynShape _ base parent _ strides offsets =>
+      base.ConstantsFit ∧ (∀ extent ∈ parent, extent.ConstantsFit ∧
+          extent.ConstantIn (-9223372036854775808) 9223372036854775807) ∧
+        (∀ stride ∈ strides, stride.ConstantsFit ∧
+          stride.ConstantIn (-9223372036854775808) 9223372036854775807) ∧
+        ∀ off ∈ offsets, off.ConstantsFit ∧ off.ConstantIn (-2147483648) 2147483647
   | .advanceBlockPtr ptr deltas =>
       ptr.ConstantsFit ∧ ∀ d ∈ deltas, -2147483648 ≤ d ∧ d ≤ 2147483647
   | .advanceBlockPtrDyn ptr deltas =>
@@ -219,7 +234,7 @@ def ConstantsFit : Stmt → Prop
       mem.ConstantsFit ∧ value.ConstantsFit ∧ mask.ConstantsFit
   | .atomicAdd _ _ mem value mask _ =>
       mem.ConstantsFit ∧ value.ConstantsFit ∧ mask.ConstantsFit
-  | .atomicRMW _ _ _ mem input extraInput mask _ =>
+  | .atomicRMW _ _ _ mem input extraInput mask _ _ =>
       mem.ConstantsFit ∧ input.ConstantsFit ∧
       (match extraInput with
         | none => True
@@ -285,7 +300,7 @@ def ConstantsFit : ComputeStmt → Prop
       mem.ConstantsFit ∧ value.ConstantsFit ∧ mask.ConstantsFit
   | .atomicAdd _ _ mem value mask _ =>
       mem.ConstantsFit ∧ value.ConstantsFit ∧ mask.ConstantsFit
-  | .atomicRMW _ _ _ mem input extraInput mask _ =>
+  | .atomicRMW _ _ _ mem input extraInput mask _ _ =>
       mem.ConstantsFit ∧ input.ConstantsFit ∧
       (match extraInput with
         | none => True

@@ -4,7 +4,7 @@ open Lean
 syntax "tl.make_block_ptr(" tritonExpr ", " "(" tritonExpr,*,? ")" ", " "(" tritonExpr,*,? ")" ", " "("
   tritonExpr,*,? ")" ", " "(" tritonExpr,*,? ")" ", " "(" num,*,? ")" ")" : tritonExpr
 
-partial def normalize (raw : Syntax) : MacroM Syntax := do
+partial def normalize (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw := raw.setArgs (← raw.getArgs.mapM normalize)
   match raw with
   | `(tritonExpr| tl.make_block_ptr($base:tritonExpr, ($parent:tritonExpr,*),

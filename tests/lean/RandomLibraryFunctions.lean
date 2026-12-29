@@ -38,8 +38,8 @@ def offsetLo : Op .int [4] := Op.castNatToInt (Op.natToUnsigned 32 (Op.ref .nat 
 
 /-- `offset_lo * 0`, a uint32 product. -/
 def zeroWord : Op .int [4] :=
-  Op.castNatToInt (Op.intToUnsigned 32
-    (Op.mul NumericDType.int Broadcast.scalarR offsetLo (Op.constInt 0)))
+  Op.castNatToInt (Op.natFit IntType.u32
+    (Op.mul NumericDType.nat Broadcast.scalarR (Op.natToUnsigned 32 (Op.ref .nat [4] "o")) (Op.constNat 0)))
 
 abbrev shapes : Random.Direct.Shapes := ⟨[4], [4], [4], [4]⟩
 
@@ -93,7 +93,8 @@ def wideOffset (seed offset : Int) : ComputeKernel := triton (seed_arg : i64 := 
 def wideLo : Op .int [] := Op.castNatToInt (Op.intToUnsigned 32 (Op.ref .int [] "offset_arg"))
 
 def wideZero : Op .int [] :=
-  Op.castNatToInt (Op.intToUnsigned 32 (Op.mul NumericDType.int Broadcast.nil wideLo (Op.constInt 0)))
+  Op.castNatToInt (Op.natFit IntType.u32
+    (Op.mul NumericDType.nat Broadcast.nil (Op.intToUnsigned 32 (Op.ref .int [] "offset_arg")) (Op.constNat 0)))
 
 theorem wide_offset_passes_its_upper_half (seed offset : Int) :
     (wideOffset seed offset).surfaceBody.getLast? = some
@@ -223,7 +224,8 @@ def unsignedWideOffset (seed : Int) (offset : Nat) : ComputeKernel := triton (se
 def unsignedLo : Op .int [] := Op.castNatToInt (Op.natToUnsigned 32 (Op.ref .nat [] "offset_arg"))
 
 def unsignedZero : Op .int [] :=
-  Op.castNatToInt (Op.intToUnsigned 32 (Op.mul NumericDType.int Broadcast.nil unsignedLo (Op.constInt 0)))
+  Op.castNatToInt (Op.natFit IntType.u32
+    (Op.mul NumericDType.nat Broadcast.nil (Op.natToUnsigned 32 (Op.ref .nat [] "offset_arg")) (Op.constNat 0)))
 
 /-- The upper half of a uint64 offset is its value shifted down, which for an
 unsigned value fills with zeros. -/
@@ -587,7 +589,9 @@ end PhiloxImpl
 
 /-! ### Rejected forms -/
 
-/-- error: tl.randn: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
+/--
+error: tl.randn: seed has no known integer type; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature
+-/
 #guard_msgs in
 def unprofiledSeed (seed : Int) : ComputeKernel := triton {
   seed_arg = seed
@@ -604,7 +608,9 @@ def signedCounter (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed
 
 -- A name the loop assigns has no type on entry to the body: an earlier
 -- iteration may have left something else in it.
-/-- error: tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
+/--
+error: tl.rand: seed has no known integer type; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature
+-/
 #guard_msgs in
 def seedAssignedInLoop (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   o = tl.arange(0, 4)

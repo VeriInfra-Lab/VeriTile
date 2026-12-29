@@ -49,7 +49,7 @@ def compositeRows (X : RegionName) : ComputeKernel := triton (X : *bf16) {
 
 example (X : RegionName) : softmaxRows X = compositeRows X := rfl
 
-/-- error: tl.softmax: unknown kwarg `axis`. Triton 3.7.1 softmax takes `dim`, `keep_dims` and `ieee_rounding`. -/
+/-- error: tl.softmax: got an unexpected keyword argument 'axis' -/
 #guard_msgs in
 def axisKwarg (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   a = tl.load(X + tl.arange(0, 16))

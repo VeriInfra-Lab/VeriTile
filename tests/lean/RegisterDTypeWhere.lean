@@ -142,24 +142,36 @@ example : convertTo%[i.to(z.dtype)] = convertTo%[i.to(tl.int8)] := rfl
 example : convertTo%[i.to(u.dtype)] = convertTo%[i.to(tl.uint32)] := rfl
 /-- int32 to int64 -/
 example : convertTo%[i.to(l.dtype)] = convertTo%[i.to(tl.int64)] := rfl
-/-- element type of a tensor -/
-example : convertTo%[x.to(z.type.element_ty)] = convertTo%[x.to(tl.int8)] := rfl
 /-- element type of a pointer -/
 example : convertTo%[x.to(Z.dtype.element_ty)] = convertTo%[x.to(tl.int8)] := rfl
 /-- int8 to float -/
 example : convertTo%[z.to(x.dtype)] = convertTo%[z.to(tl.float32)] := rfl
 
-/-- the element type of a float tensor -/
-example (X H O : RegionName) :
-    (triton (X : *fp32, H : *fp16, O : *fp32) {
+/-- the element type of a float tensor and of an integer tensor -/
+example (X H Z O : RegionName) :
+    (triton (X : *fp32, H : *fp16, Z : *i8, O : *fp32) {
+      o = tl.arange(0, 4)
       x = tl.load(X)
-      h = tl.load(H)
+      h = tl.load(H + o)
+      z = tl.load(Z + o)
       tl.store(O, x.to(h.type.element_ty))
-    } : ComputeKernel) = triton (X : *fp32, H : *fp16, O : *fp32) {
+      tl.store(O, x.to(z.type.element_ty))
+    } : ComputeKernel) = triton (X : *fp32, H : *fp16, Z : *i8, O : *fp32) {
+      o = tl.arange(0, 4)
       x = tl.load(X)
-      h = tl.load(H)
+      h = tl.load(H + o)
+      z = tl.load(Z + o)
       tl.store(O, x.to(h.dtype))
+      tl.store(O, x.to(z.dtype))
     } := rfl
+
+/-- error: .to(z.type.element_ty): a tensor without dimensions has no `.type.element_ty`; Triton rejects this. Write `.dtype` -/
+#guard_msgs in
+example (X Z : RegionName) : ComputeKernel := triton (X : *fp32, Z : *i8) {
+  x = tl.load(X)
+  z = tl.load(Z)
+  r = x.to(z.type.element_ty)
+}
 
 /-- error: .to(foo.dtype): `foo` is not a tensor with a known type here -/
 #guard_msgs in
@@ -168,7 +180,7 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = x.to(foo.dtype)
 }
 
-/-- error: .to(tl.float31): `tl.float31` is not a type of Triton 3.7.1 -/
+/-- error: tl.float31: Triton 3.7.1 has no such name -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)

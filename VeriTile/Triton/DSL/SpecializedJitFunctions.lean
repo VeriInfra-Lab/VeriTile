@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SourceSyntax
 import VeriTile.Triton.DSL.GuardedJitFunctions
 
@@ -15,8 +16,7 @@ namespace DSL.SpecializedJitFunctions
 open Lean Elab Term Meta
 
 private def text (raw : Syntax) : TermElabM String :=
-  match RawSourceText.normalize raw.getAtomVal with
-  | .ok source=>pure source | .error message=>throwErrorAt raw message
+  BodyReader.normalized raw
 
 private partial def tokens : Syntax → List String
   | .atom _ value=>[value]
@@ -36,17 +36,14 @@ private def render (raw : Syntax) : String := Id.run do
 
 private partial def first (raw : Syntax) : Syntax :=
   if raw.getKind==choiceKind then first raw[0]! else raw.setArgs (raw.getArgs.map first)
-private def parse (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
-  let source:=PythonCallSyntax.normalize (PythonInlineSuites.normalize
-    (PythonInlineSuites.escapeNames (PythonShapeTuples.normalize source)))
-  let raw ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok value=>pure value | .error message=>throwError "{message}\n{source}"
+private def parse (body : Syntax) (source : String) : TermElabM (Array (TSyntax `tritonStmt)) := do
+  let raw ← BodyReader.readWritten body source
   let `(lowered_triton { $body:tritonStmt* }) := raw | throwError "expected complete JIT source"
   return body.map (fun statement=>⟨first statement.raw⟩)
 
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
-private partial def immutable (constants : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def immutable (constants : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args:=raw.getArgs.toList
   if args.head?.any (·.isIdent) then
     if let some i:=args.findIdx? (fun token=>token.isAtom &&
@@ -112,7 +109,7 @@ private partial def select (values : List (Name × Int)) (body : Array (TSyntax 
   unless parameters.eraseDups==parameters && constants.eraseDups==constants && constants.all parameters.contains do
     throwError "distinct helper parameters and a constexpr subset are required"
   let source ← text stx.getArgs.back!
-  for statement in ← parse source do immutable constants statement
+  for statement in ← parse stx.getArgs.back! source do immutable constants statement
   let strings (names : List Name):=mkListLit (mkConst ``String) (names.map (mkStrLit ∘ Name.toString))
   ensureHasType expected (mkApp3 (mkConst ``SpecializedStatementJitFunction.mk)
     (← strings parameters) (← strings constants) (mkStrLit source))
@@ -159,7 +156,7 @@ private structure Function where
     let value ← elabTerm (mkIdent name) none
     if ← isDefEq (← inferType value) (mkConst ``Nat) then
       if let .lit (.natVal n) ← whnf value then values:=values++[(name,(n : Int))]
-  let body ← parse (← text stx.getArgs.back!)
+  let body ← parse stx.getArgs.back! (← text stx.getArgs.back!)
   let used:=body.toList.flatMap (ids ∘ TSyntax.raw)
   let mut underscore:=Name.mkSimple "__veritile_python_underscore"
   let mut suffix:=0
@@ -198,7 +195,7 @@ private structure Function where
           normalized:=normalized.push (← liftMacroM (match key with
             | some key=>`(statementJitArgument| $key:ident = $value:tritonExpr)
             | none=>`(statementJitArgument| $value:tritonExpr)))
-        let selected ← liftMacroM (select fixed (← parse f.source))
+        let selected ← liftMacroM (select fixed (← parse .missing f.source))
         let source:=String.intercalate "\n" (selected.toList.map (render ∘ TSyntax.raw))
         let strings (ns : List Name):=mkListLit (mkConst ``String) (ns.map (mkStrLit ∘ Name.toString))
         let value:=mkApp3 (mkConst ``StatementJitFunction.mk) (← strings f.parameters)
@@ -224,7 +221,7 @@ private structure Function where
   let callBindings:=stx[4].getSepArgs.map (⟨·⟩ : Syntax → TSyntax `tritonCallBinding)
   let base ← `(with_triton_call $profileSyntax:term call_args [$callBindings,*]
     jit_functions [$bindings,*] in triton {})
-  let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n" (out.toList.map (render ∘ TSyntax.raw))++"\n}")
+  let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (out.toList.map (render ∘ TSyntax.raw))++"\n}")
   GuardedJitFunctions.elaborateInvocation (base.raw.setArgs (base.raw.getArgs.set! (base.raw.getArgs.size-1) raw)) expected
 end DSL.SpecializedJitFunctions
 end VeriTile.Triton

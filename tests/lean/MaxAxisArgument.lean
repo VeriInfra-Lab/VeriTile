@@ -27,7 +27,7 @@ def elementwise (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 }
 
 /--
-error: tl.max: Triton 3.7.1 reads the second positional argument as the reduction axis, which must be an integer constant; the element-wise maximum of two tensors is tl.maximum(a, b)
+error: tl.max: the axis must be an integer constant; the element-wise operation on two tensors is tl.maximum(a, b)
 -/
 #guard_msgs in
 def twoTensors (X : RegionName) : ComputeKernel := triton (X : *fp32) {
@@ -37,7 +37,7 @@ def twoTensors (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 }
 
 /--
-error: tl.max: Triton 3.7.1 reads the second positional argument as the reduction axis, which must be an integer constant; the element-wise maximum of two tensors is tl.maximum(a, b)
+error: tl.max: the axis must be an integer constant; the element-wise operation on two tensors is tl.maximum(a, b)
 -/
 #guard_msgs in
 def floatAxis (X : RegionName) : ComputeKernel := triton (X : *fp32) {

@@ -26,7 +26,7 @@ Loads and stores are checked only on lanes that can perform a memory access.
 - `MaskOpt.maskOther m other`: address safety follows the same active lanes as
   `mask`; inactive lanes take `other` and do not read memory.
 - Block-pointer `boundary_check`: lanes whose `BlockPtr.inBounds` check is
-  false are safe vacuously. Checked loads return zero/default padding and
+  false are safe vacuously. Checked loads return the padding value and
   checked stores skip the memory write.
 
 This matches the sequential operational semantics in `EvalOp.lean` and
@@ -76,7 +76,9 @@ per-program active-lane region-bounds contract.
 The correctness headlines `io ⊨[M] f` carry the per-execution contract
 `Kernel.TraceSafeR`: along the run of the kernel with Triton's integers, every
 access of an active lane is inside its buffer
-(`VeriTile/Triton/Memory/KernelSpec/StandardLaunch.lean`).
+(`VeriTile/Triton/Memory/KernelSpec/StandardLaunch.lean`). The contract also
+excludes poison lanes: a float converted to an integer type that does not hold
+it, and a shift by a count outside the width.
 
 Layer 2a is implemented separately in `VeriTile.Triton.Memory.Frame`. It adds
 predicate-level write footprints and `BlockState.WriteWithin` frame contracts

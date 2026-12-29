@@ -55,7 +55,7 @@ def overflow (X Y : RegionName) (n : Int) (B : Nat) : ComputeKernel :=
     tl.store(Y, scale)
   }
 
-/-- error: binary-power exponent must be a closed integer expression -/
+/-- error: a tensor of Triton 3.7.1 has no operator `**`; write the product -/
 #guard_msgs in
 def runtime (X Y : RegionName) (n : Int) (B : Nat) : ComputeKernel :=
   with_triton_call signature call_args [n := n] in triton {

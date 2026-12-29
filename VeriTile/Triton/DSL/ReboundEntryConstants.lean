@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.InlineAsmWordAdd
 
 /-! A declared integer constexpr may be assigned a runtime value by the source.
@@ -45,10 +46,8 @@ private partial def replaceReads (names : List (Name × Ident)) (raw : Syntax) :
 @[term_elab VeriTile.Triton.DSL.CallSignature.withCall]
 def elaborateInvocation : TermElab := fun stx expected=>do
   let stx ← PythonFullConstructors.prepareSource stx
-  let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
-    | .ok source=>pure source | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed=>pure parsed | .error message=>throwError "{message}"
+  let source ← BodyReader.normalized stx.getArgs.back!
+  let parsed ← BodyReader.readWritten stx.getArgs.back! source
   let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete source body required"
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
   let constants ← (← listValues (← mkAppM ``CallSignature.constexpr #[profile])).mapM fun n=>return (← textValue n).toName
@@ -88,7 +87,7 @@ def elaborateInvocation : TermElab := fun stx expected=>do
   let pairs:=pairs.toArray
   let signature : TSyntax `term:=⟨stx[1]⟩
   let signature ← `(entryProfile $signature [$pairs,*])
-  let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n" (lowered.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
+  let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (lowered.toList.map (PythonFullConstructors.render ·.raw))++"\n}")
   let adjusted:=stx.setArgs ((stx.getArgs.set! 1 signature).set! (stx.getArgs.size-1) raw)
   let rec freeze (todo : List (Name × Ident × Expr)) : TermElabM Expr := do
     match todo with

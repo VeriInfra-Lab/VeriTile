@@ -31,7 +31,7 @@ theorem masked_fallback {α : Type} [Inhabited α] (M : FP.Structural.Algebra α
     FP.Structural.evalComputeOp,ComputeDType.eraseDType,FP.Structural.ofFloat,FP.Structural.toFloat,
     FP.Structural.store,TileShape.allIndices,TileShape.axisDim,Option.bind]
 
-/-- error: load mask/other was supplied both positionally and by keyword -/
+/-- error: tl.load: multiple values for argument 'other' -/
 #guard_msgs in
 def duplicate (X Y : RegionName) : ComputeKernel :=
   let MASK := Bool.false

@@ -170,7 +170,7 @@ class Machine:
             if at is OUTSIDE:
                 if on is not UNDEF and not on and other is not None: out.append(bget(other, offs.shape, idxs(offs.shape)[k]))
                 elif padding == 'PaddingOption.zero': out.append(0)
-                elif padding == 'PaddingOption.unspecified': out.append(UNDEF)
+                elif head(padding) in ('PaddingOption.unspecified', 'PaddingOption.unspecifiedInt'): out.append(UNDEF)
                 else: raise Unsupported(padding)
             elif on is UNDEF: out.append(UNDEF)
             elif on:
@@ -214,15 +214,15 @@ class Machine:
                 if at is UNDEF or o is UNDEF: out.append(UNDEF)
                 else: out.append((at[0], at[1] - o if op == 'ptrSub' else at[1] + o))
             return T(shape, out)
-        if op in ('makeBlockPtr', 'makeBlockPtrDyn', 'makeBlockPtrDynOffsets', 'makeBlockPtrDynMetadata'):
+        if op in ('makeBlockPtr', 'makeBlockPtrDyn', 'makeBlockPtrDynOffsets', 'makeBlockPtrDynMetadata', 'makeBlockPtrDynShape'):
             one = lambda e: s.ev(e).data[0]
             if op == 'makeBlockPtr': region, base = s.region(a[0]), s.n(a[1])
             else: region, base = s.region(a[0]), one(a[1])
-            parent = [s.n(d) for d in lst(a[2])]; shape = tuple(s.n(d) for d in lst(a[3]))
-            strides = [one(e) if op == 'makeBlockPtrDynMetadata' else s.n(e) for e in lst(a[4])]
+            parent = [one(d) if op == 'makeBlockPtrDynShape' else s.n(d) for d in lst(a[2])]; shape = tuple(s.n(d) for d in lst(a[3]))
+            strides = [one(e) if op in ('makeBlockPtrDynMetadata', 'makeBlockPtrDynShape') else s.n(e) for e in lst(a[4])]
             offsets = [s.n(e) if op in ('makeBlockPtr', 'makeBlockPtrDyn') else one(e) for e in lst(a[5])]
-            if UNDEF in [base] + strides + offsets: raise NoValue('undetermined block pointer')
-            return T(shape, [BlockPtr(region, base, parent, strides, offsets)] * size(shape))
+            if UNDEF in [base] + parent + strides + offsets: raise NoValue('undetermined block pointer')
+            return T(shape, [BlockPtr(region, base, [max(d, 0) for d in parent], strides, offsets)] * size(shape))
         if op in ('advanceBlockPtr', 'advanceBlockPtrDyn'):
             ptrs = s.ev(a[0])
             deltas = [num(d) for d in lst(a[1])] if op == 'advanceBlockPtr' else [s.ev(d).data[0] for d in lst(a[1])]
@@ -263,6 +263,13 @@ class Machine:
                  'shiftLeft': lambda p, q: p << q if q < 4096 else (_ for _ in ()).throw(Unsupported('huge shift')),
                  'shiftRight': lambda p, q: p >> q}[op]
             return lift(f, s.ev(a[1]), s.ev(a[2]))
+        if op == 'shiftIn':           # a lane whose count is outside [0, width) is poison
+            ty = a[0]; signed, w = ty[1] == 'Bool.true', s.n(ty[2])
+            left = a[1] == 'Bool.true'
+            def f(p, q):
+                if not 0 <= q < w: return UNDEF
+                return wrap(signed, w, p << q) if left else p >> q
+            return lift(f, s.ev(a[3]), s.ev(a[4]))
         if op in ('lt', 'le', 'eq', 'gt', 'ge', 'ne'):
             f = {'lt': lambda p, q: p < q, 'le': lambda p, q: p <= q, 'eq': lambda p, q: p == q,
                  'gt': lambda p, q: p > q, 'ge': lambda p, q: p >= q, 'ne': lambda p, q: p != q}[op]
@@ -373,10 +380,10 @@ class Machine:
         if op in ('floatToInt', 'floatToNat'):
             w = s.n(a[2]); signed = op == 'floatToInt'
             lo, hi = (-2 ** (w - 1), 2 ** (w - 1) - 1) if signed else (0, 2 ** w - 1)
-            def f(p):
-                r = int(p)            # toward zero
-                if not lo <= r <= hi: raise NoValue('float to integer outside the type')
-                return r
+            def f(p):                 # toward zero; a lane outside the type is poison
+                if isinstance(p, float) and (p != p or p in (float('inf'), float('-inf'))): return UNDEF
+                r = int(p)
+                return r if lo <= r <= hi else UNDEF
             return lift(f, s.ev(a[3]))
         if op == 'load': return s.load(a[1], a[2])
         if op == 'negFloat': return lift(lambda p: -p, s.ev(a[1]))

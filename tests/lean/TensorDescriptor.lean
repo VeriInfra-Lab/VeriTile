@@ -19,9 +19,11 @@ def row (X : RegionName) (M : Nat) : ComputeKernel := triton (X : *fp32) {
   d.store([0], tl.abs(v))
 }
 
-/-- Making the descriptor reads its shape once, as int64. -/
+/-- Making the descriptor reads its shape once, as int64. Triton makes a size an
+int32 number first. -/
 example (X : RegionName) (M : Nat) : (row X M).surfaceBody[0]? = some
-    (.assign .int [] "__desc_d_shape_0" (.alg (.castNatToInt (.constNat M)))) := rfl
+    (.assign .int [] "__desc_d_shape_0" (.alg (.castNatToInt
+      (.natFit ⟨IntType.i32, .undefined⟩ (.constNat M))))) := rfl
 
 /-- The coordinates of the four lanes of a block at offset `k`. -/
 private def coordinate (k : Int) : Op .int [4] :=

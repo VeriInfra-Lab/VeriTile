@@ -12,7 +12,7 @@ theorem evalOp_load_padding_of_undef_zero (dtype : TileDType)
     evalOp (.load dtype mem mask padding) s = evalOp (.load dtype mem mask .zero) s := by
   cases mem <;> cases mask <;>
     simp only [evalOp, BlockState.paddingValue_of_undef_zero _ _ _ _ _ hu hnan,
-      BlockState.paddingValue_of_undef_zero _ _ .unspecified _ _ hu (by decide)] <;> rfl
+      BlockState.unspecifiedValue_of_undef_zero _ _ _ _ _ hu] <;> rfl
 
 theorem evalOpR_load_padding_of_undef_zero (R : MachineModel) (dtype : TileDType)
     (mem : MemAccess dtype shape) (mask : MaskOpt dtype shape)
@@ -21,6 +21,6 @@ theorem evalOpR_load_padding_of_undef_zero (R : MachineModel) (dtype : TileDType
     evalOpR R (.load dtype mem mask padding) s = evalOpR R (.load dtype mem mask .zero) s := by
   cases mem <;> cases mask <;>
     simp only [evalOpR, BlockState.paddingValue_of_undef_zero _ _ _ _ _ hu hnan,
-      BlockState.paddingValue_of_undef_zero _ _ .unspecified _ _ hu (by decide)] <;> rfl
+      BlockState.unspecifiedValue_of_undef_zero _ _ _ _ _ hu] <;> rfl
 
 end VeriTile.Triton

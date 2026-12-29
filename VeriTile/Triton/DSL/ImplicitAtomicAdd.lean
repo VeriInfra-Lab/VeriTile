@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SignedCallRanges
 
 /-! Atomic-add operands undergo the destination pointer's implicit conversion,
@@ -13,7 +14,7 @@ private partial def pointer (aliases : List Name) (e : TSyntax `tritonExpr) : Bo
   | `(tritonExpr| $base:tritonExpr + $_:tritonExpr) => pointer aliases base
   | _ => Bool.false
 
-private partial def rejectRebind (aliases : List Name) (raw : Syntax) : MacroM Unit := do
+private partial def rejectRebind (aliases : List Name) (raw : Syntax) : MacroM Unit := withRef raw do
   if let `(tritonStmt| $id:ident = $value:tritonExpr) := raw then
     if aliases.contains id.getId.eraseMacroScopes && !pointer aliases value then
       Macro.throwErrorAt id "atomic pointer alias is rebound under runtime control flow"
@@ -65,7 +66,7 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
     return value.getAppArgs[1]! :: (← listValues value.getAppArgs[2]!)
   throwError "atomic pointer types require a static call signature"
 
-private partial def checkConverted (raw : Syntax) : MacroM Unit := do
+private partial def checkConverted (raw : Syntax) : MacroM Unit := withRef raw do
   if let `(tritonStmt| tl.atomic_add($_:tritonExpr, $value:tritonExpr $[, $_:tritonMemKwarg]*)) := raw then
     match value with
     | `(tritonExpr| tl.implicit_store_cast($_:tritonExpr, $_:tritonDType)) => pure ()
@@ -77,8 +78,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
   let stx ← PythonFullConstructors.prepareSource stx
   let raw:=stx.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
-    | .ok body => pure body | .error message => throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw (BodyReader.statements raw)
   let `(lowered_triton { $body:tritonStmt* }) := parsed | throwError "complete caller body required"
   let mut body:=body.toList
   for entry in ← listValues (← mkAppM ``CallSignature.pointers #[profile]) do

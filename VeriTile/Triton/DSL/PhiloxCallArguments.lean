@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 import VeriTile.Triton.DSL.RandomProfile
 import VeriTile.Triton.DSL.UniformJitFunctions
@@ -29,7 +30,7 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 
-private partial def rejectWrites (immutable : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (immutable : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for op in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i := args.findIdx? (fun x => x.isAtom && x.getAtomVal.trimAscii.toString==op) then
@@ -41,7 +42,7 @@ private partial def rejectWrites (immutable : List Name) (raw : Syntax) : TermEl
       throwError "a loop cannot shadow a random call binding"
   for child in raw.getArgs do rejectWrites immutable child
 
-private partial def checkIntegerWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def checkIntegerWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   if let `(tritonStmt| $out:ident = $value:tritonExpr) := raw then
     if names.contains out.getId.eraseMacroScopes then
       if let some (input,dtype) := methodCast? value then
@@ -123,11 +124,8 @@ private def escapeTo (source : String) : String := Id.run do
   unless names.eraseDups.length==names.length do throwError "random call bindings must be distinct"
   let occupied:=scalarKinds.map Prod.fst++constexpr
   if helpers.any occupied.contains then throwError "uniform helper shadows a parameter"
-  let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
-    | .ok source => pure source | .error message => throwError "{message}"
-  let source:=escapeTo <| PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed => pure parsed | .error message => throwError "{message}"
+  let source:=escapeTo (← BodyReader.normalized stx.getArgs.back!)
+  let parsed ← BodyReader.readWritten stx.getArgs.back! source
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "complete source body required"
   for statement in stmts do
     rejectWrites (words.map Prod.fst++sizes.map (·.1)++helpers) statement.raw
@@ -168,7 +166,7 @@ private def escapeTo (source : String) : String := Id.run do
       let profile ← `(withoutArguments $profile [$integers,*] [$sizes,*])
       let bindings : Array (TSyntax `tritonCallBinding):=stx[4].getSepArgs.map (⟨·⟩)
       let call ← `(with_triton_call $profile call_args [$bindings,*] in triton {})
-      let raw:=Syntax.atom .none ("{\n"++String.intercalate "\n" ((before++stmts).toList.map (PythonFullConstructors.render ·.raw))++"\n}")
+      let raw:=Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" ((before++stmts).toList.map (PythonFullConstructors.render ·.raw))++"\n}")
       let call:=call.raw.setArgs (call.raw.getArgs.set! (call.raw.getArgs.size-1) raw)
       PythonFullConstructors.elaborateInvocation call expected
   freeze values []

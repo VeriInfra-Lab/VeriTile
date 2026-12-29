@@ -1,4 +1,5 @@
 import Lean
+import VeriTile.Triton.DSL.Signatures
 import VeriTile.Triton.DSL.Syntax
 import VeriTile.Triton.DSL.Typing
 import VeriTile.Triton.Random.SourceProfile
@@ -53,6 +54,9 @@ private structure Info where
   /-- The value of a variable. Triton makes a Python integer that is assigned
   to a variable a tensor of its `tensorType`. -/
   held : Bool := Bool.false
+  /-- A number made of the index of a `tl.static_range` loop that stays a loop.
+  Triton unrolls the loop, so it is a Python integer. -/
+  index : Bool := Bool.false
   deriving Inhabited
 
 /-- The Triton type of a value: a variable that holds a Python integer has
@@ -62,7 +66,11 @@ private def Info.typed (info : Info) : Option IntegerType :=
 
 /-- Whether the expression is a Python integer and not a tensor. -/
 private def Info.isPythonInteger (info : Info) : Bool :=
-  !info.held && (info.constant.isSome || info.literal.isSome)
+  !info.held && (info.constant.isSome || info.literal.isSome || info.index)
+
+/-- The value of a Python integer. A variable has none: it holds a tensor. -/
+private def Info.constexpr? (info : Info) : Option (TSyntax `term) :=
+  if info.held then none else info.constant
 
 private structure Ctx where
   values : List (String × Info) := []
@@ -184,6 +192,7 @@ private def arithmeticInfo (mul : Bool) (a b : Info) : MacroM Info := do
   match a.literal, b.literal with
   | some x, some y => literalInfo (if mul then x*y else x+y)
   | _, _ =>
+      if (a.index || b.index) && a.isPythonInteger && b.isPythonInteger then return { index := Bool.true }
       -- Python constexpr arithmetic happens before tensor promotion. Two
       -- symbolic bounded operands do not imply a bounded sum or product.
       if a.constant.isSome && b.constant.isSome then return {}
@@ -263,15 +272,17 @@ private partial def exprInfo (ctx : Ctx) (e : TSyntax `tritonExpr) : MacroM Info
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) =>
       let left ← exprInfo ctx a
       let right ← exprInfo ctx b
-      if left.constant.isSome && right.constant.isSome && !left.held && !right.held then return {}
+      if left.isPythonInteger && right.isPythonInteger then
+        return { index := left.index || right.index }
       return { machine := do promote (← left.typed) (← right.typed), held := Bool.true }
   | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) =>
       return signed64AndInfo (← exprInfo ctx a) (← exprInfo ctx b)
   | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
       let left ← exprInfo ctx a
       let right ← exprInfo ctx b
-      return if left.machine == some .i64 && right.literal.any (fun n => n < 64)
-        then { machine := some .i64 } else {}
+      unless left.machine == some .i64 do return {}
+      if right.isPythonInteger then return { machine := some .i64 }
+      return { machine := do promote .i64 (← right.typed) }
   | `(tritonExpr| $a:tritonExpr[$_:tritonIndex,*]) =>
       let info ← exprInfo ctx a
       return { info with
@@ -299,8 +310,7 @@ private partial def containsFeature (raw : Syntax) : Bool :=
   raw.getKind == ``tritonSourceInteger || raw.getKind == ``tritonPhiloxTuple ||
   raw.getKind == ``tritonPhiloxTupleProfiled ||
   raw.getKind == ``tritonSourceUniformHelper || raw.getKind == ``tritonSourceHelperCall ||
-  raw.getKind == ``tritonUniform32Profiled || raw.getKind == ``tritonUnsignedAddProfiled ||
-  raw.getKind == ``tritonUnsignedMulProfiled || raw.getKind == ``tritonSignedAnd64Profiled ||
+  raw.getKind == ``tritonUniform32Profiled || raw.getKind == ``tritonSignedAnd64Profiled ||
   raw.getKind == ``tritonSignedShift64Profiled ||
   raw.getKind == ``tritonPhiloxTupleRounds || raw.getKind == ``tritonPhiloxTupleRoundsProfiled ||
   raw.getKind == ``tritonPhiloxFieldProfiled || raw.getKind == ``tritonUnsignedShift64Profiled ||
@@ -362,7 +372,7 @@ private def directProfile (ctx : Ctx) (seed c0 c1 c2 c3 : TSyntax `tritonExpr) :
     MacroM (TSyntax `term) := do
   let seedInfo ← exprInfo ctx seed
   let some seedType := (seedInfo.machine <|> seedInfo.tensorType) |
-    Macro.throwError "tl.philox: seed requires an explicit supported source integer profile"
+    Macro.throwError "tl.philox: seed has no known integer type; state it in the header, `triton (seed : i32 := value) { … }`"
   let seedType ← integerTerm seedType
   let wordType (operand : TSyntax `tritonExpr) : MacroM (TSyntax `term) := do
     match (← exprInfo ctx operand).machine with
@@ -391,7 +401,7 @@ private def roundTerm (ctx : Ctx) (rounds : Option (TSyntax `tritonExpr)) :
   match rounds with
   | none => `((10 : Nat))
   | some e =>
-      match (← exprInfo ctx e).constant with
+      match (← exprInfo ctx e).constexpr? with
       | some t => `(($t : Nat))
       | none =>
           if ctx.values.any fun entry => readsName entry.1 e.raw then
@@ -406,35 +416,12 @@ private def roundTerm (ctx : Ctx) (rounds : Option (TSyntax `tritonExpr)) :
 
 mutual
 
-private partial def rewriteUnsignedArithmetic (ctx : Ctx) (multiply : Bool)
-    (left right : TSyntax `tritonExpr) : MacroM (Option Syntax) := do
-  let li ← exprInfo ctx left
-  let ri ← exprInfo ctx right
-  let result ← arithmeticInfo multiply li ri
-  let width ← match result.machine with
-    | some .u32 => pure 32
-    | some .u64 => pure 64
-    | _ => return none
-  if li.constant.isSome && ri.constant.isSome then return none
-  let some lt := li.machine | return none
-  let some rt := ri.machine | return none
-  let lt ← integerTerm lt
-  let rt ← integerTerm rt
-  let width : TSyntax `num := ⟨Syntax.mkNumLit (toString width)⟩
-  let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
-  let right' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx right.raw⟩
-  if multiply then
-    return some (← `(tritonExpr| tl.__unsigned_mul_profiled(
-      $width:num, $lt:term, $rt:term, $left':tritonExpr, $right':tritonExpr))).raw
-  return some (← `(tritonExpr| tl.__unsigned_add_profiled(
-    $width:num, $lt:term, $rt:term, $left':tritonExpr, $right':tritonExpr))).raw
-
 private partial def rewriteRand (ctx : Ctx) (seed offsets : TSyntax `tritonExpr)
     (rounds : Option (TSyntax `tritonExpr)) : MacroM Syntax := do
   let seedInfo ← exprInfo ctx seed
   let some seedType := (seedInfo.machine <|> seedInfo.tensorType) |
     Macro.throwError
-      "tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature"
+      "tl.rand: seed has no known integer type; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature"
   let offsetInfo ← exprInfo ctx offsets
   -- Triton calls `offset.to(tl.uint32)`: a Python integer has no such method.
   if offsetInfo.isPythonInteger then
@@ -459,7 +446,7 @@ private partial def randintWords (ctx : Ctx) (who : String) (seed offset : TSynt
     (rounds : Option (TSyntax `tritonRoundsArg)) : MacroM (Array (TSyntax `tritonExpr)) := do
   let seedInfo ← exprInfo ctx seed
   let some seedType := (seedInfo.machine <|> seedInfo.tensorType) |
-    Macro.throwError (who ++ ": seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature")
+    Macro.throwError (who ++ ": seed has no known integer type; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature")
   let offsetInfo ← exprInfo ctx offset
   -- Triton calls `offset.to(tl.uint32)`: a Python integer has no such method.
   if offsetInfo.isPythonInteger then
@@ -487,9 +474,8 @@ private partial def randintWords (ctx : Ctx) (who : String) (seed offset : TSynt
         `(tritonExpr| (tl.__unsigned_shift64_profiled($offset':tritonExpr, 32)).to(tl.uint32))
   philoxWords cfg (← roundTerm ctx (roundsExpr? rounds)) seed' lo' hi' zero' zero'
 
-private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := do
+private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.getKind == ``tritonUniform32Profiled ||
-      raw.getKind == ``tritonUnsignedAddProfiled || raw.getKind == ``tritonUnsignedMulProfiled ||
       raw.getKind == ``tritonSignedAnd64Profiled || raw.getKind == ``tritonSignedShift64Profiled ||
       raw.getKind == ``tritonPhiloxFieldProfiled || raw.getKind == ``tritonUnsignedShift64Profiled then
     Macro.throwError "direct random profile expressions are internal syntax"
@@ -507,20 +493,16 @@ private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := do
         let name := helper.getId.eraseMacroScopes
         if name == `tl.toReal then
           Macro.throwErrorAt helper "tl.toReal: Triton 3.7.1 has no such function; write x.to(tl.float32)"
-        if name.getRoot == `tl then
-          Macro.throwErrorAt helper s!"{name}: the DSL has no such function; documents/TritonSubset.md lists the ones Triton 3.7.1 has and the DSL does not"
-        Macro.throwErrorAt helper s!"{name}: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]`"
+        Macro.throwErrorAt helper (ErrorText.calleeError name)
       unless (← exprInfo ctx argument).machine == some .u32 do
         Macro.throwError "uint_to_uniform_float requires a uint32 source profile"
       let argument' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx argument.raw⟩
       return (← `(tritonExpr| tl.__uniform32_profiled($argument':tritonExpr))).raw
   | `(tritonExpr| $left:tritonExpr + $right:tritonExpr) =>
-      if let some result ← rewriteUnsignedArithmetic ctx Bool.false left right then return result
       let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
       let right' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx right.raw⟩
       return (← `(tritonExpr| $left':tritonExpr + $right':tritonExpr)).raw
   | `(tritonExpr| $left:tritonExpr * $right:tritonExpr) =>
-      if let some result ← rewriteUnsignedArithmetic ctx Bool.true left right then return result
       let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
       let right' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx right.raw⟩
       return (← `(tritonExpr| $left':tritonExpr * $right':tritonExpr)).raw
@@ -528,25 +510,24 @@ private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := do
       let li ← exprInfo ctx left
       if li.machine == some .i64 then
         let ri ← exprInfo ctx right
-        unless (signed64AndInfo li ri).machine == some .i64 do
-          Macro.throwError "signed int64 bitwise AND requires an admitted integer rhs"
-        let rightType ← integerTerm (ri.machine.getD .i64)
-        let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
-        let right' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx right.raw⟩
-        return (← `(tritonExpr| tl.__signed_and64_profiled($rightType:term, $left':tritonExpr, $right':tritonExpr))).raw
+        -- Beside any other operand, such as a Bool, the ordinary `&` promotes.
+        if (signed64AndInfo li ri).machine == some .i64 then
+          let rightType ← integerTerm (ri.machine.getD .i64)
+          let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
+          let right' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx right.raw⟩
+          return (← `(tritonExpr| tl.__signed_and64_profiled($rightType:term, $left':tritonExpr, $right':tritonExpr))).raw
       let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
       let right' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx right.raw⟩
       return (← `(tritonExpr| $left':tritonExpr & $right':tritonExpr)).raw
   | `(tritonExpr| $left:tritonExpr >> $right:tritonExpr) =>
       let li ← exprInfo ctx left
       if li.machine == some .i64 then
-        let some count := (← exprInfo ctx right).literal |
-          Macro.throwError "signed int64 right shift requires a literal count below 64"
-        unless count < 64 do
-          Macro.throwError "signed int64 right shift requires a literal count below 64"
-        let count : TSyntax `num := ⟨Syntax.mkNumLit (toString count)⟩
-        let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
-        return (← `(tritonExpr| tl.__signed_shift64_profiled($left':tritonExpr, $count:num))).raw
+        -- Any other count may leave a poison lane, which the ordinary shift states.
+        if let some count := (← exprInfo ctx right).literal then
+          if count < 64 then
+            let count : TSyntax `num := ⟨Syntax.mkNumLit (toString count)⟩
+            let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
+            return (← `(tritonExpr| tl.__signed_shift64_profiled($left':tritonExpr, $count:num))).raw
       let left' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx left.raw⟩
       let right' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx right.raw⟩
       return (← `(tritonExpr| $left':tritonExpr >> $right':tritonExpr)).raw
@@ -559,11 +540,11 @@ private partial def rewriteRaw (ctx : Ctx) (raw : Syntax) : MacroM Syntax := do
       Macro.throwError "tl.__rand_profiled is internal syntax; use tl.rand with source profiles"
   | `(tritonExpr| $($_:term)) => return raw
   | `(tritonExpr| tl.arange($i:ident)) =>
-      match (ctx.lookup i).constant with
+      match (ctx.lookup i).constexpr? with
       | some t => return (← `(tritonExpr| tl.arange($($t)))).raw
       | none => return raw
   | `(tritonExpr| tl.arange($start:tritonExpr, $i:ident)) =>
-      match (ctx.lookup i).constant with
+      match (ctx.lookup i).constexpr? with
       | some t => return (← `(tritonExpr| tl.arange($start, $($t)))).raw
       | none => return raw
   | _ =>
@@ -587,6 +568,7 @@ private def mergeCtx (a b : Ctx) : Ctx :=
                     constant := if sameConstant x.constant y.constant then x.constant else none
                     literal := if x.literal == y.literal then x.literal else none
                     arangeSize := x.arangeSize && y.arangeSize
+                    index := x.index && y.index
                     externalInput := Bool.false })
     regions := a.regions.filter (fun x => b.regions.any (fun y => x == y))
     uniformHelpers := a.uniformHelpers.filter b.uniformHelpers.contains }
@@ -669,7 +651,7 @@ private partial def prepareStmts (ctx : Ctx) (stmts : List (TSyntax `tritonStmt)
   match stmts with
   | [] => return ([], ctx)
   | st :: rest =>
-      let (head, next) ← prepareStmt ctx st
+      let (head, next) ← withRef st (prepareStmt ctx st)
       let (tail, finalCtx) ← prepareStmts next rest
       return (head ++ tail, finalCtx)
 
@@ -703,7 +685,7 @@ private partial def prepareOther (ctx : Ctx) (st : TSyntax `tritonStmt) :
   let mut args := st.raw.getArgs
   if args.any (fun x => x.isAtom && x.getAtomVal.trimAscii.toString == "{") then
     Macro.throwError
-      "tl.rand: source-profile preprocessing does not support this statement/control-flow form"
+      "the DSL does not support a random function in this statement"
   let first := match args.findIdx? (fun x =>
       x.isAtom && assignmentAtoms.contains x.getAtomVal.trimAscii.toString) with
     | some sign => sign + 1
@@ -751,7 +733,7 @@ private partial def prepareLoop? (ctx : Ctx) (st : TSyntax `tritonStmt) :
     (arg.find? fun node => node.isAtom && node.getAtomVal.trimAscii.toString.startsWith "tl.static_range").isSome
   -- The index of `range(…)` with int32 bounds is an int32 tensor.
   let bounds := (args.extract 2 brace).filter (fun x => !x.isAtom)
-  let mut indexType : Option IntegerType := if bounds.isEmpty || repeated then none else some .i32
+  let mut indexType : Option IntegerType := if bounds.isEmpty || repeated || unrolled then none else some .i32
   for bound in bounds do
     unless (← exprInfo ctx ⟨bound⟩).machine == some .i32 do indexType := none
   let mut kept := if unrolled then [] else
@@ -765,6 +747,9 @@ private partial def prepareLoop? (ctx : Ctx) (st : TSyntax `tritonStmt) :
     let bodyCtx := match indexType, args[1]? with
       | some machine, some index =>
           if index.isIdent then inner.bind ⟨index⟩ { machine := some machine, held := Bool.true } else inner
+      | _, some index =>
+          if unrolled && index.isIdent then inner.bind ⟨index⟩ { tensorType := some .i32, index := Bool.true }
+          else inner
       | _, _ => inner
     let (prepared, after) ← prepareStmts bodyCtx (body.getArgs.toList.map (⟨·⟩))
     let stable := kept.filter fun name =>
@@ -937,7 +922,7 @@ private partial def prepareStmt (ctx : Ctx) (st : TSyntax `tritonStmt) :
       let info := ctx.lookup i
       unless info.externalInput do
         Macro.throwError
-          "tl.source_integer: expected a preceding direct external Int/Nat scalar binding; computed values and aliases cannot acquire an ABI profile"
+          "the value of an integer argument is a name or a number of type `Nat` or `Int`"
       let some machine := integerType? dt |
         Macro.throwError
           "tl.source_integer: supported source ABIs are int32, int64, uint32 and uint64"
@@ -957,28 +942,20 @@ private partial def prepareStmt (ctx : Ctx) (st : TSyntax `tritonStmt) :
       rejectHelperRebinding ctx i
       let info ← exprInfo ctx e
       let e' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx e.raw⟩
-      return ([← `(tritonStmt| $i:ident = $e':tritonExpr)], ctx.bind i { info with held := Bool.true })
+      -- The index of an iteration that is written out stays a Python integer.
+      return ([← `(tritonStmt| $i:ident = $e':tritonExpr)],
+        ctx.bind i { info with held := !isPythonIndexLiteral e.raw, index := Bool.false })
   | `(tritonStmt| $i:ident := $e:tritonExpr) =>
       rejectHelperRebinding ctx i
       let info ← exprInfo ctx e
       let e' : TSyntax `tritonExpr := ⟨← rewriteRaw ctx e.raw⟩
-      return ([← `(tritonStmt| $i:ident := $e':tritonExpr)], ctx.bind i { info with held := Bool.true })
+      return ([← `(tritonStmt| $i:ident := $e':tritonExpr)], ctx.bind i { info with held := Bool.true, index := Bool.false })
   | `(tritonStmt| $i:ident += $e:tritonExpr) =>
       rejectHelperRebinding ctx i
-      let left ← `(tritonExpr| $i:ident)
-      if let some rewritten ← rewriteUnsignedArithmetic ctx Bool.false left e then
-        let expression : TSyntax `tritonExpr := ⟨rewritten⟩
-        let info ← arithmeticInfo Bool.false (ctx.lookup i) (← exprInfo ctx e)
-        return ([← `(tritonStmt| $i:ident = $expression:tritonExpr)], ctx.bind i { info with held := Bool.true })
       let info ← arithmeticInfo Bool.false (ctx.lookup i) (← exprInfo ctx e)
       return ([⟨← rewriteRaw ctx st.raw⟩], ctx.bind i { machine := info.machine, held := Bool.true })
   | `(tritonStmt| $i:ident *= $e:tritonExpr) =>
       rejectHelperRebinding ctx i
-      let left ← `(tritonExpr| $i:ident)
-      if let some rewritten ← rewriteUnsignedArithmetic ctx Bool.true left e then
-        let expression : TSyntax `tritonExpr := ⟨rewritten⟩
-        let info ← arithmeticInfo Bool.true (ctx.lookup i) (← exprInfo ctx e)
-        return ([← `(tritonStmt| $i:ident = $expression:tritonExpr)], ctx.bind i { info with held := Bool.true })
       let info ← arithmeticInfo Bool.true (ctx.lookup i) (← exprInfo ctx e)
       return ([⟨← rewriteRaw ctx st.raw⟩], ctx.bind i { machine := info.machine, held := Bool.true })
   | `(tritonStmt| $i:ident -= $e:tritonExpr) =>

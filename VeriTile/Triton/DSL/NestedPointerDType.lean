@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.TupleScalarCasts
 
 /-! Resolve pointer element-type equality at any nesting depth. Only immutable
@@ -18,7 +19,7 @@ private def pointer? (name : Name) : Option String := do
     if name.endsWith suffix then return (name.dropEnd suffix.length).toString
   none
 
-private partial def immutable (pointer : Name) (raw : Syntax) : MacroM Unit := do
+private partial def immutable (pointer : Name) (raw : Syntax) : MacroM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=","//=",">>="] do
     if let some i := args.findIdx? (fun a => a.isAtom && a.getAtomVal.trimAscii.toString == operator) then
@@ -47,7 +48,10 @@ private def dtype? (bindings : List (String × Name)) (e : TSyntax `tritonExpr) 
   bindings.lookup pointer
 
 private partial def predicate? (bindings : List (String × Name)) (raw : Syntax) : Option Bool :=
-  match raw with
+  if raw.getKind == ``tritonElementTypeIs || raw.getKind == ``tritonElementTypeIsNot then do
+    let a ← dtype? bindings ⟨raw[0]⟩; let b ← dtype? bindings ⟨raw[2]⟩
+    some ((a == b) == (raw.getKind == ``tritonElementTypeIs))
+  else match raw with
   | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) => do
     let a ← dtype? bindings a; let b ← dtype? bindings b; some (a == b)
   | `(tritonExpr| $a:tritonExpr != $b:tritonExpr) => do
@@ -57,7 +61,7 @@ private partial def predicate? (bindings : List (String × Name)) (raw : Syntax)
 
 /-- Splice a statically selected source branch only into statement sequences.
 This occurs before branch-local register typing, as in Triton specialization. -/
-private partial def lower (bindings : List (String × Name)) (raw : Syntax) : MacroM Syntax := do
+private partial def lower (bindings : List (String × Name)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.isIdent && (pointer? raw.getId).isSome then
     Macro.throwError "unsupported or undeclared pointer dtype query"
   let mut args := #[]
@@ -105,10 +109,8 @@ private partial def elaborate (stx : Syntax) (expected : Option Expr) : TermElab
       throwError "pointer dtype must be fixed or depend on finite caller metadata"
   let stx ← PythonFullConstructors.prepareSource stx
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source | .error message => throwErrorAt raw "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed => pure parsed | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   -- Check only pointers whose dtype is actually queried.
   for (name,_) in bindings do
     let rec used (s : Syntax) : Bool :=

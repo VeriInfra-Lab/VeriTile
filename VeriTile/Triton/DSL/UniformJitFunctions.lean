@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SourceSyntax
 import VeriTile.Triton.DSL.PureJitFunctions
 import VeriTile.Triton.Random.Philox
@@ -52,7 +53,8 @@ open Lean Elab Term Meta
 /-- Restrict the helper to the complete pinned source; whitespace alone may
 vary. No branch, assertion, cast, operation, scale or return may be omitted. -/
 def validate (parameter source : String) : TermElabM Unit := do
-  let .ok canonical := RawSourceText.normalize ("{\n"++canonicalSource++"\n}")
+  let .ok (canonical, _) := RawSourceText.normalizeWithPositions (← getEnv)
+      {locals := [parameter], helper := Bool.true} ("{\n"++canonicalSource++"\n}")
     | throwError "invalid canonical uniform source"
   unless parameter=="x" && source.toList.filter (!·.isWhitespace) ==
       canonical.toList.filter (!·.isWhitespace) do
@@ -62,8 +64,7 @@ def validate (parameter source : String) : TermElabM Unit := do
   let some expected := expected | throwUnsupportedSyntax
   unless ← isDefEq expected (mkConst ``UniformJitFunction) do throwUnsupportedSyntax
   let parameter:=stx[2].getId.eraseMacroScopes.toString
-  let source ← match RawSourceText.normalize stx.getArgs.back!.getAtomVal with
-    | .ok source => pure source | .error message => throwError "{message}"
+  let source ← BodyReader.normalized stx.getArgs.back!
   validate parameter source
   let canonical ← mkAppM ``UniformJitFunction.Canonical #[mkStrLit parameter,mkStrLit source]
   let proof ← elabTermEnsuringType (← `(by unfold UniformJitFunction.Canonical; decide +kernel)) canonical

@@ -52,6 +52,22 @@ def uint64IntoUint16Explicit (A O : RegionName) : ComputeKernel := triton (A : *
 example (A O : RegionName) :
     (uint64IntoUint16 A O).surfaceBody = (uint64IntoUint16Explicit A O).surfaceBody := rfl
 
+/-- Into a signed type of 16 bits a uint64 value keeps its low 16 bits. -/
+def uint64IntoInt16 (A O : RegionName) : ComputeKernel := triton (A : *u64, O : *i16) {
+  o = tl.arange(0, 8)
+  x = tl.load(A + o)
+  tl.store(O + o, x)
+}
+
+def uint64IntoInt16Explicit (A O : RegionName) : ComputeKernel := triton (A : *u64, O : *i16) {
+  o = tl.arange(0, 8)
+  x = tl.load(A + o)
+  tl.store(O + o, tl.cast(x, tl.int16))
+}
+
+example (A O : RegionName) :
+    (uint64IntoInt16 A O).surfaceBody = (uint64IntoInt16Explicit A O).surfaceBody := rfl
+
 def sumIntoUint32 (A O : RegionName) : ComputeKernel := triton (A : *u64, O : *u32) {
   o = tl.arange(0, 8)
   x = tl.load(A + o)

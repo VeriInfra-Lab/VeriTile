@@ -76,7 +76,8 @@ theorem signed_extraction {A : Type} [Inhabited A] (M : Algebra A) [M.ExactInt] 
   simp [source,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,evalOp_unfold,
     initial,Option.bind,State.setReg,numeric,natLt,numericLt,integralFloorDiv,integralMod,bop,
     IntegerExpr.sameShape,
-    Broadcast.leftIndex,Broadcast.rightIndex,Region.cast,numericEq,numericLe,TileShape.allIndices]
+    Broadcast.leftIndex,Broadcast.rightIndex,Region.cast,numericEq,numericLe,TileShape.allIndices,
+    State.shiftLane,IntType.shift,Int.shiftRight_eq_div_pow]
 
 example (P S Y : RegionName) : True := by
   fail_if_success

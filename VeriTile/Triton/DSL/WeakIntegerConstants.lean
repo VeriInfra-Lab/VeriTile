@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.IntegralBooleanOperands
 
 /-! A constexpr integer next to an explicitly FP32 tensor is materialized at
@@ -27,7 +28,7 @@ private partial def constant? (constants : List (Name × TSyntax `tritonExpr))
   | _=>none
 
 private partial def lower (constants : List (Name × TSyntax `tritonExpr))
-    (raw : Syntax) : MacroM Syntax := do
+    (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw:=raw.setArgs (← raw.getArgs.mapM (lower constants))
   let operands:=match raw with
     | `(tritonExpr| $left:tritonExpr / $right:tritonExpr)=>some (left,right,0)
@@ -65,10 +66,8 @@ def prepare (stx : Syntax) : TermElabM Syntax := do
   if constants.isEmpty then return stx
   let stx ← PythonFullConstructors.prepareSource stx
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok value=>pure value | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok value=>pure (first value) | .error message=>throwError "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed := first (← BodyReader.readWritten raw source)
   -- A name the body assigns is a runtime integer there, not the constant.
   let `(lowered_triton { $written:tritonStmt* }):=parsed | throwError "complete scalar-promotion source required"
   let assigned:=written.toList.flatMap fun st=>

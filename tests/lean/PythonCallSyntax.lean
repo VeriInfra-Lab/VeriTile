@@ -1,16 +1,8 @@
-import VeriTile.Triton.DSL.PythonCallSyntax
+import VeriTile.Triton.DSL.CallSignature
 import VeriTile.Meta.StatementAudit
 
 namespace VeriTile.Tests.PythonCallSyntax
 open VeriTile.Triton
-
-#guard DSL.PythonCallSyntax.normalize "tl.where(a, b, c,)" == "tl.where(a, b, c)"
-#guard DSL.PythonCallSyntax.normalize "tl.zeros((B,), tl.float32)" == "tl.zeros((B), tl.float32)"
-#guard DSL.PythonCallSyntax.normalize "a = (value,)" == "a = (value,)"
-#guard DSL.PythonCallSyntax.normalize "a[value,]" == "a[value,]"
-#guard DSL.PythonCallSyntax.normalize "tl.load(X, other=\"a,)\",)" == "tl.load(X, other=\"a,)\")"
-#guard DSL.PythonCallSyntax.normalize "# call(x,)\ncall(y,)" == "# call(x,)\ncall(y)"
-#guard DSL.PythonCallSyntax.normalize "\"\"\"call(x,)\"\"\"\ncall(y,)" == "\"\"\"call(x,)\"\"\"\ncall(y)"
 
 def signature : CallSignature where
   pointers := [("X",.fp32),("Y",.fp32)]
@@ -25,7 +17,7 @@ def copied (X Y : RegionName) (B : Nat) : ComputeKernel :=
     tl.store(Y + offsets, result,)
   }
 
-/-- Delimiter normalization preserves the complete typed program for every
+/-- A trailing comma of a call is no argument: the reader keeps the complete typed program for every
 shape and both ports, including every load, operation, cast and store. -/
 theorem complete_program (X Y : RegionName) (B : Nat) : copied X Y B =
     (with_triton_signature signature in triton {
@@ -34,6 +26,24 @@ theorem complete_program (X Y : RegionName) (B : Nat) : copied X Y B =
       acc = tl.zeros([B], tl.float32)
       result = tl.where(x > 0.0, acc + x, x)
       tl.store(Y + offsets, result)
+    }) := rfl
+
+/-! A comma inside a string or a comment, and the one of a tuple, stay. -/
+
+def commas (X Y : RegionName) (B : Nat) : ComputeKernel :=
+  with_triton_signature signature in triton {
+    x = tl.load(X,)  # call(x,)
+    t = (x,)
+    tl.device_print("a,)", x,)
+    tl.store(Y, t[0],)
+  }
+
+example (X Y : RegionName) (B : Nat) : commas X Y B =
+    (with_triton_signature signature in triton {
+      x = tl.load(X)
+      t = (x,)
+      tl.device_print("a,)", x)
+      tl.store(Y, t[0])
     }) := rfl
 
 #axiomsClean complete_program
@@ -65,10 +75,16 @@ def atomicUnknownKeyword (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.atomic_add(I, value=1)
 }
 
-/-- error: tl.atomic_add: an argument calls an atomic, and Triton evaluates these arguments in another order than the DSL (keyword arguments first, then positional ones); assign the arguments to variables first -/
-#guard_msgs (error) in
-def reorderedAtomics (I : RegionName) : ComputeKernel := triton (I : *i32) {
+/-- The mask given by position is no keyword argument, so it runs last. -/
+def positionalMask (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.atomic_add(I + tl.load(I), 1, tl.atomic_xchg(I, 2) > 0)
 }
+def positionalMaskWrittenOut (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  __atomic_value_0 = tl.load(I)
+  __atomic_value_1 = tl.atomic_xchg(I, 2)
+  tl.atomic_add(I + __atomic_value_0, 1, __atomic_value_1 > 0)
+}
+example (I : RegionName) :
+    (positionalMask I).surfaceBody = (positionalMaskWrittenOut I).surfaceBody := rfl
 
 end VeriTile.Tests.PythonCallSyntax

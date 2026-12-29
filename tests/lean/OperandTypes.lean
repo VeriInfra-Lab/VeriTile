@@ -68,22 +68,22 @@ def scalarShape (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   y = tl.reshape(tl.load(X), [])
 }
 
-/-- error: tl.reduce_or: missing a required argument: 'axis'; Triton takes tl.reduce_or(x, axis) -/
+/-- error: tl.reduce_or: missing a required argument: 'axis' -/
 #guard_msgs in
 def reduceOrAxis : ComputeKernel := triton {
   o = tl.arange(0, 4)
   y = tl.reduce_or(o)
 }
 
-/-- error: `1.0` is a constexpr number, which has no members in Triton; write tl.cast(1.0, dtype) -/
+/-- error: `1.0` is a Python number in Triton, which has no members; write tl.cast(1.0, dtype) -/
 #guard_msgs in
 def numberMember : ComputeKernel := triton { y = (1.0).to(tl.float32) }
 
-/-- error: `K` is a constexpr number, which has no members in Triton; write tl.cast(K, dtype) -/
+/-- error: `K` is a Python number in Triton, which has no members; write tl.cast(K, dtype) -/
 #guard_msgs in
 def constantMember (K : Nat) : ComputeKernel := triton { y = K.to(tl.float32) }
 
-/-- error: Attribute assignment is not supported in Triton -/
+/-- error: Triton 3.7.1 assigns to a name only -/
 #guard_msgs in
 def attributeAssignment : ComputeKernel := triton { x.y = 1 }
 
@@ -152,14 +152,14 @@ def loadToWrittenType (X H : RegionName) : ComputeKernel := triton (X : *fp32, H
 }
 example : loadToVariableType = loadToWrittenType := rfl
 
-/-- error: .to(tl.float8e4b15): this 8-bit type of Triton is not modeled -/
+/-- error: tl.float8e4b15: the DSL does not support this name -/
 #guard_msgs in
 def loadToUnknownType (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   y = tl.load(X).to(tl.float8e4b15)
   tl.store(X, y)
 }
 
-/-- error: .to(tl.int33): `tl.int33` is not a type of Triton 3.7.1 -/
+/-- error: tl.int33: Triton 3.7.1 has no such name -/
 #guard_msgs in
 def maskedLoadToUnknownType (X : RegionName) : ComputeKernel := triton (X : *i32) {
   y = tl.load(X, mask=tl.program_id(0) > 0, other=0).to(tl.int33)

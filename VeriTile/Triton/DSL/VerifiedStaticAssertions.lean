@@ -18,7 +18,7 @@ private partial def natural (names : List Name) (value : TSyntax `tritonExpr) : 
     else Macro.throwError "static assertion depends on a non-constexpr name"
   | `(tritonExpr| ($value:tritonExpr))=>natural names value
   | _=>Macro.throwError "static assertion requires a natural constexpr equality"
-private partial def immutable (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def immutable (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args:=raw.getArgs.toList
   if raw.getKind.getString!.startsWith "tritonStmt" then
     for operator in ["=",":=","+=","-=","*=","/=","//=","%=",">>="] do

@@ -43,7 +43,7 @@ theorem scalar_address {A : Type} [Inhabited A] (M : Algebra A) [M.ExactInt]
     evalOp_unfold,evalOffsets,store,Option.bind,numeric,bop,Region.cast,
     ComputeDType.eraseDType,State.setReg,State.write,hs,ht,hr,hnn]
 
-/-- error: nat expression identifier `start`: dtype mismatch -/
+/-- error: `offsets`: a nonnegative integer is needed here, got a float -/
 #guard_msgs (error) in
 example (X Y : RegionName) (base B : Nat) : ComputeKernel :=
   with_triton_signature signature pointer_offsets [X := base] in triton {

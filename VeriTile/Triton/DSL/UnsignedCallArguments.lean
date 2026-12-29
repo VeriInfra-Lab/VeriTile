@@ -1,4 +1,5 @@
-import VeriTile.Triton.DSL.PythonInlineSuites
+import VeriTile.Triton.DSL.BodyReader
+import VeriTile.Triton.DSL.CallSignature
 
 /-! Optional specialization of integer call arguments through explicit unsigned
 self-casts. The original assignment remains in the program. Later reads use
@@ -41,7 +42,7 @@ private partial def identifiers (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes]
   else raw.getArgs.toList.flatMap identifiers
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some index := args.findIdx? (fun a => a.isAtom && a.getAtomVal.trimAscii.toString==operator) then
@@ -54,7 +55,7 @@ private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM 
       throwErrorAt counter "a loop cannot shadow an unsigned call argument"
   for arg in raw.getArgs do rejectWrites names arg
 
-private partial def substitute (values : List (Name × TSyntax `tritonExpr)) (raw : Syntax) : MacroM Syntax := do
+private partial def substitute (values : List (Name × TSyntax `tritonExpr)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if raw.isIdent then
     if let some (_,value) := values.find? (fun p => p.1==raw.getId.eraseMacroScopes) then return value.raw
   if let `(tritonExpr| $id:ident) := raw then
@@ -86,13 +87,8 @@ private def render (raw : Syntax) : String := Id.run do
 @[term_elab VeriTile.Triton.DSL.CallSignature.withCall]
 def elaborateInvocation : TermElab := fun stx expected => do
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwErrorAt raw "{message}"
-  let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed => pure parsed
-    | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete unsigned-argument body"
   let args := stx[4].getSepArgs
   let mut bindings : List (Name × Expr) := []
@@ -103,7 +99,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
     bindings:=bindings++[(name,← elabTerm value none)]
   let captured := (statements.toList.filterMap (unsignedSelfCast? ·.raw)).filter
     (fun name => bindings.any (fun p => p.1==name))
-  if captured.isEmpty then return ← PythonInlineSuites.elaborateInvocation stx expected
+  if captured.isEmpty then return ← CallSignature.elaborateInvocation stx expected
   unless captured.eraseDups.length==captured.length do throwError "duplicate unsigned argument self-cast"
   let profile ← elabTermEnsuringType stx[1] (mkConst ``Triton.CallSignature)
   let mut names : List String := []
@@ -168,9 +164,9 @@ def elaborateInvocation : TermElab := fun stx expected => do
       let sig : TSyntax `term := ⟨stx[1]⟩
       let sig ← `(term| withoutScalars $sig [$strings,*])
       let call ← `(term| with_triton_call $sig call_args [$kept,*] in triton {})
-      let raw := Syntax.atom .none ("{\n"++String.intercalate "\n" (body.map (render ·.raw))++"\n}")
+      let raw := Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n"++String.intercalate "\n" (body.map (render ·.raw))++"\n}")
       let call := call.raw.setArgs (call.raw.getArgs.set! (call.raw.getArgs.size-1) raw)
-      PythonInlineSuites.elaborateInvocation call expected
+      CallSignature.elaborateInvocation call expected
   bind bindings []
 
 end VeriTile.Triton.DSL.UnsignedCallArguments

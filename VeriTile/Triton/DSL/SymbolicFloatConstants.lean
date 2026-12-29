@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonTensorTuples
 
 /-! Symbolic FP32 materialization of immutable Python constexpr scalars.
@@ -27,7 +28,7 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   if let `(tritonStmt| $name:ident : tl.constexpr = $_:tritonExpr):=raw then
     if names.contains name.getId.eraseMacroScopes then
       throwError "symbolic constexpr arguments must remain immutable"
@@ -62,10 +63,8 @@ def elaborateInvocation : TermElab := fun stx expected=>do
   let base ← `(with_triton_call $signatureSyntax:term call_args [$arguments,*] in triton {})
   let base:=base.raw.setArgs (base.raw.getArgs.set! (base.raw.getArgs.size-1) stx.getArgs.back!)
   let base ← PythonTensorTuples.prepare base
-  let source ← match RawSourceText.normalize base.getArgs.back!.getAtomVal with
-    | .ok value=>pure value | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok value=>pure value | .error message=>throwError "{message}"
+  let source ← BodyReader.normalized base.getArgs.back!
+  let parsed ← BodyReader.readWritten base.getArgs.back! source
   rejectWrites names parsed
   PythonTensorTuples.elaborateInvocation base expected
 

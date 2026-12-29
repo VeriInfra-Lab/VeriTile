@@ -75,10 +75,10 @@ def Implements (io : MaskedKernelIO₂)
     (∀ p ∈ io.scratch, ∀ j : Fin io.B, io.mask pid j →
       p.2 pid + j.val < A.extent p.1) →
   ∀ (xs ys : Fin io.B → ℝ) (s₀ : BlockState),
-    -- the launch state: program id set, undef launch-clean, inputs loaded at
+    -- the launch state: program id set, undefined lanes arbitrary, inputs loaded at
     -- the ACTIVE lanes only; everything else in s₀ arbitrary
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B, io.mask pid j →
       s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
     (∀ j : Fin io.B, io.mask pid j →
@@ -171,12 +171,12 @@ theorem Implements.intro (io : MaskedKernelIO₂)
     io.Implements f := by
   -- assemble the unified-core triple once, then convert it back into the
   -- family statement; the flattening bridge lives in
-  -- `UKernelIO.Implements.intro`
-  have hcore : io.toU.Implements
+  -- `UKernelIO.ImplementsAnyUndef.intro`
+  have hcore : io.toU.ImplementsAnyUndef
       (fun _p₀ _p₁ vals _o j =>
         f (fun j' => vals (⟨0, by decide⟩ : Fin 2) j')
           (fun j' => vals (⟨1, by decide⟩ : Fin 2) j') j) := by
-    refine UKernelIO.Implements.intro _ hok ?_ ?_
+    refine UKernelIO.ImplementsAnyUndef.intro _ hok ?_ ?_
     · intro bounds s vals _hpins hib hob hsb
       refine hts bounds s (fun j hj => hib (⟨0, by decide⟩ : Fin 2) j hj)
         (fun j hj => hib (⟨1, by decide⟩ : Fin 2) j hj)
@@ -187,7 +187,7 @@ theorem Implements.intro (io : MaskedKernelIO₂)
           < bounds (io.scratch.get u).1 := hsb u j hj
       rw [hu] at h
       exact h
-    · intro s₀ vals _hundef hpins
+    · intro s₀ vals hpins
       obtain ⟨s1, hexec, hval, hframe⟩ :=
         hrun s₀ (fun j => vals (⟨0, by decide⟩ : Fin 2) j)
           (fun j => vals (⟨1, by decide⟩ : Fin 2) j)
@@ -474,7 +474,7 @@ def Implements (io : MaskedKernelIO₁)
       p.2 pid + j.val < A.extent p.1) →
   ∀ (xs : Fin io.B → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B, io.mask pid j →
       s₀.readMem io.inp (io.read pid + j.val) = xs j) →
     ∃ s',
@@ -549,11 +549,11 @@ theorem Implements.intro (io : MaskedKernelIO₁)
     io.Implements f := by
   -- assemble the unified-core triple once, then convert it back into the
   -- family statement; the flattening bridge lives in
-  -- `UKernelIO.Implements.intro`
-  have hcore : io.toU.Implements
+  -- `UKernelIO.ImplementsAnyUndef.intro`
+  have hcore : io.toU.ImplementsAnyUndef
       (fun _p₀ _p₁ vals _o j =>
         f (fun j' => vals (⟨0, by decide⟩ : Fin 1) j') j) := by
-    refine UKernelIO.Implements.intro _ hok ?_ ?_
+    refine UKernelIO.ImplementsAnyUndef.intro _ hok ?_ ?_
     · intro bounds s vals _hpins hib hob hsb
       refine hts bounds s (fun j hj => hib (⟨0, by decide⟩ : Fin 1) j hj)
         (fun j hj => hob (⟨0, by decide⟩ : Fin 1) j hj) ?_
@@ -563,7 +563,7 @@ theorem Implements.intro (io : MaskedKernelIO₁)
           < bounds (io.scratch.get u).1 := hsb u j hj
       rw [hu] at h
       exact h
-    · intro s₀ vals _hundef hpins
+    · intro s₀ vals hpins
       obtain ⟨s1, hexec, hval, hframe⟩ :=
         hrun s₀ (fun j => vals (⟨0, by decide⟩ : Fin 1) j)
           (fun j hj => hpins (⟨0, by decide⟩ : Fin 1) j hj)
@@ -812,7 +812,7 @@ def Implements (io : MaskedKernelIO₃ₓ₂)
     (∀ j : Fin io.B, io.mask pid j → io.write2 pid + j.val < A.extent io.out2) →
   ∀ (xs ys zs : Fin io.B → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B, io.mask pid j →
       s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
     (∀ j : Fin io.B, io.mask pid j →
@@ -922,8 +922,8 @@ theorem Implements.intro (io : MaskedKernelIO₃ₓ₂)
     io.Implements f := by
   -- assemble the unified-core triple once, then convert it back into the
   -- family statement; the flattening bridge lives in
-  -- `UKernelIO.Implements.intro`
-  have hcore : (io.toU hout1 hout2).Implements
+  -- `UKernelIO.ImplementsAnyUndef.intro`
+  have hcore : (io.toU hout1 hout2).ImplementsAnyUndef
       (fun _p₀ _p₁ vals o => match o with
         | ⟨0, _⟩ => fun j =>
             (f (fun j' => vals (⟨0, by decide⟩ : Fin 3) j')
@@ -933,14 +933,14 @@ theorem Implements.intro (io : MaskedKernelIO₃ₓ₂)
             (f (fun j' => vals (⟨0, by decide⟩ : Fin 3) j')
               (fun j' => vals (⟨1, by decide⟩ : Fin 3) j')
               (fun j' => vals (⟨2, by decide⟩ : Fin 3) j')).2 j) := by
-    refine UKernelIO.Implements.intro _ hok ?_ ?_
+    refine UKernelIO.ImplementsAnyUndef.intro _ hok ?_ ?_
     · intro bounds s vals _hpins hib hob _hsb
       exact hts bounds s (fun j hj => hib (⟨0, by decide⟩ : Fin 3) j hj)
         (fun j hj => hib (⟨1, by decide⟩ : Fin 3) j hj)
         (fun j hj => hib (⟨2, by decide⟩ : Fin 3) j hj)
         (fun j hj => hob (⟨0, by decide⟩ : Fin 2) j hj)
         (fun j hj => hob (⟨1, by decide⟩ : Fin 2) j hj)
-    · intro s₀ vals _hundef hpins
+    · intro s₀ vals hpins
       obtain ⟨s1, hexec, hval1, hval2, hframe⟩ :=
         hrun s₀ (fun j => vals (⟨0, by decide⟩ : Fin 3) j)
           (fun j => vals (⟨1, by decide⟩ : Fin 3) j)

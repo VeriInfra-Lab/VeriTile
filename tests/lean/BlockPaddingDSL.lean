@@ -73,7 +73,7 @@ theorem ordinary_pointer_empty_unchanged :
 /-- The actual source execution sees the oracle at the checked-off lane. -/
 theorem omitted_tail (s : BlockState) :
     (exec omitted s).bind (fun u => (u.regs .real [2] "x").map
-      (fun v => v.data (1, PUnit.unit))) = some (Ext.fin (s.undef "x" 11)) := by
+      (fun v => v.data (1, PUnit.unit))) = some (s.undef "x" 11) := by
   simp [exec, omitted, stepStmts, stepStmt, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?, ComputeDType.eraseDType, evalOp, xReg, Tile.blockLanesValid_iff, TileShape.indexToList,
     BlockState.paddingValue, BlockState.unspecifiedValue]
 
@@ -106,7 +106,7 @@ theorem nan_tail (s : BlockState) :
     (exec nan s).bind (fun u => (u.regs .real [2] "x").map
       (fun v => v.data (1, PUnit.unit))) = some Ext.nan := by
   simp [exec, nan, stepStmts, stepStmt, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?, ComputeDType.eraseDType, evalOp, xReg, Tile.blockLanesValid_iff, TileShape.indexToList,
-    BlockState.paddingValue, BlockState.nanCarrier]
+    BlockState.paddingValue, BlockState.nanValue]
 
 /-- error: padding_option: unsupported value `one`; Triton accepts "zero" and "nan" -/
 #guard_msgs in
@@ -116,7 +116,7 @@ example : ComputeKernel := triton (xReg : *fp32) {
   x = tl.load(p, boundary_check=(0,), padding_option="one")
 }
 
-/-- error: tl.load: duplicate `padding_option=` kwarg -/
+/-- error: tl.load: multiple values for argument 'padding_option' -/
 #guard_msgs in
 example : ComputeKernel := triton (xReg : *fp32) {
   p = tl.make_block_ptr(xReg, shape=[1], strides=[1],
@@ -130,7 +130,7 @@ example : ComputeKernel := triton (xReg : *fp32) {
   x = tl.load(xReg, padding_option="zero")
 }
 
-/-- error: tl.store: `padding_option` is only valid on tl.load -/
+/-- error: tl.store: got an unexpected keyword argument 'padding_option' -/
 #guard_msgs in
 example : ComputeKernel := triton (xReg : *fp32) {
   tl.store(xReg, 0.0, padding_option="")

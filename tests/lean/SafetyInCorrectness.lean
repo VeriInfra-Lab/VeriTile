@@ -59,7 +59,7 @@ theorem safe_of_correct {k h f} (M : TritonConfig) (std : (io k h).StandardLaunc
     (correct : io k h ⊨[M] f) : (k "X" "Y").toAlgKernel.TraceSafeR M.model tight.extent start := by
   obtain ⟨_, _, safe, _⟩ := correct tight (by simp [FlatAlloc.Disjoint, tight]) rfl
     (by intro r hr; simpa [tight] using hr) 0 std (by simp [io, tight]) (by simp [io, tight])
-    (by simp [io]) (fun _ => 0) start rfl rfl
+    (by simp [io]) (fun _ => 0) start rfl (tight.undefShared_of_zero rfl)
     (fun _ => by simp [io, start, BlockState.readMem])
   exact safe
 

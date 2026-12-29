@@ -33,7 +33,7 @@ def mathematicalBlock (A : RegionName) : ComputeKernel := triton (A : *fp32) {
 
 example (A : RegionName) : legacyBlock A = mathematicalBlock A := rfl
 
-/-- error: pointer .type.element_ty cast requires known supported storage provenance -/
+/-- error: `missing` is not defined -/
 #guard_msgs in
 def typedUnknown (A : RegionName) : ComputeKernel := triton (A : *fp32) {
   value = tl.load(A)
@@ -49,7 +49,7 @@ example (R : RegionName) :
     ∃ shape expr, (declaredStorage R).surfaceBody.getLast? =
       some (.assign .fp16 shape "value" expr) := ⟨_, _, rfl⟩
 
-/-- error: pointer .type.element_ty cast requires known supported storage provenance -/
+/-- error: `missing` is not defined -/
 #guard_msgs in
 def declaredRebound (R : RegionName) : ComputeKernel := triton (R : *fp16) {
   p = R + 0
@@ -58,7 +58,7 @@ def declaredRebound (R : RegionName) : ComputeKernel := triton (R : *fp16) {
   copied = (value).to(missing.type.element_ty)
 }
 
-/-- error: pointer .type.element_ty cast requires known supported storage provenance -/
+/-- error: pointer .type.element_ty cast needs a pointer with a declared element type -/
 #guard_msgs in
 example : ComputeKernel := lowered_triton {
   tl.source_alias _finitef = triton.language.extra.cuda.libdevice.finitef

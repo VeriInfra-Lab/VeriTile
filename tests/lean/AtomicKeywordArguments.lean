@@ -67,7 +67,7 @@ def badScope (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32)
   tl.atomic_max(O + o, x, scope="block")
 }
 
-/-- error: tl.atomic_max: the keywords are `mask`, `sem` and `scope` -/
+/-- error: tl.atomic_max: got an unexpected keyword argument 'cache_modifier' -/
 #guard_msgs in
 def cacheHint (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32) {
   o = tl.arange(0, 8)
@@ -75,7 +75,7 @@ def cacheHint (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32
   tl.atomic_max(O + o, x, cache_modifier=".cg")
 }
 
-/-- error: tl.atomic_add: unknown kwarg `dtype`. Only `mask`, `sem` and `scope` are recognized; Triton rejects any other -/
+/-- error: tl.atomic_add: got an unexpected keyword argument 'dtype' -/
 #guard_msgs in
 def addDType (A O : RegionName) : ComputeKernel := triton (A : *fp32, O : *fp32) {
   o = tl.arange(0, 8)
@@ -104,11 +104,12 @@ def exchangedMaskedReturned (A O : RegionName) : ComputeKernel := triton (A : *i
   old = tl.atomic_xchg(O + o, x, mask=o < 4)
 }
 
-/-- The exchange carries the mask and names the returned value. -/
+/-- The exchange carries the mask, names the returned value and records the
+element type of its undefined lanes. -/
 example (A O : RegionName) : (exchangedMaskedReturned A O).surfaceBody[3]? = some
     (.atomicRMW .xchg .int [8] (.region (Region.cast O) (.ref .nat [8] "o"))
       (.alg (.ref .int [8] "x")) none
-      (.mask (.ref .bool [8] "__atomic_mask_0")) (some "old")) := rfl
+      (.mask (.ref .bool [8] "__atomic_mask_0")) (some "old") (some .i32)) := rfl
 
 /-! The returned value on a masked-off lane is the state's unspecified value
 at that lane's address, not a fixed number; on a lane where the mask holds it
@@ -117,11 +118,10 @@ is the value the cell held. -/
 example (s : BlockState) (O : RegionName) (v : Tile .real []) :
     (rmwDispatch .xchg (.region (Region.cast O) (.constNat 5)) v none
         (fun _ => Bool.false) s).map (fun x => x.2.data PUnit.unit) =
-      some (Ext.fin (s.undef O 5)) := by
-  simp [rmwDispatch, foldAtomicRMWIndices, TileShape.allIndices,
-    BlockState.paddingValue, BlockState.unspecifiedValue]
+      some (s.undef O 5) := by
+  simp [rmwDispatch, foldAtomicRMWIndices, TileShape.allIndices, Op.signedLanes, Op.signedOffset?]
 
-/-- error: tl.atomic_cas: Triton has no `mask` keyword on atomic_cas -/
+/-- error: tl.atomic_cas: got an unexpected keyword argument 'mask' -/
 #guard_msgs in
 def casMasked (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)
@@ -129,7 +129,26 @@ def casMasked (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) 
   tl.atomic_cas(O + o, x, x, mask=o < 4)
 }
 
-/-- error: tl.atomic_xchg: the keywords are `mask`, `sem` and `scope` -/
+/-- error: tl.atomic_add: the mask is known when the kernel is compiled; Triton rejects this -/
+#guard_msgs in
+def addMaskedByConstant (O : RegionName) : ComputeKernel := triton (O : *i32) {
+  tl.atomic_add(O, 1, mask=True)
+}
+
+/-- error: tl.atomic_xchg: the mask is known when the kernel is compiled; Triton rejects this -/
+#guard_msgs in
+def exchangedMaskedByConstant (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i32) {
+  tl.atomic_xchg(O, 1, mask=n < 2)
+}
+
+-- `or` stops at the operand that is known to be true and gives that operand.
+/-- error: tl.atomic_add: the mask is known when the kernel is compiled; Triton rejects this -/
+#guard_msgs in
+def addMaskedByKnownOr (O : RegionName) (a : Int) : ComputeKernel := triton (O : *i32, A : i32 := a) {
+  tl.atomic_add(O, 1, mask=A > 0 or True)
+}
+
+/-- error: tl.atomic_xchg: got an unexpected keyword argument 'other' -/
 #guard_msgs in
 def exchangedOther (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   o = tl.arange(0, 8)

@@ -98,7 +98,8 @@ example (O : RegionName) :
     (carriedDown O).surfaceBody = (carriedDownWritten O).surfaceBody := rfl
 
 /-- A float converted to an integer is truncated toward zero: -7.9 is -7.
-A value outside the type, an infinity and NaN have no value. -/
+A value outside the type, an infinity and NaN have none, and their lane is
+unspecified. -/
 example : (Ext.fin (-7.9)).truncSigned 32 = some (-7) := by
   have h : tritonTruncTowardZero (-7.9) = -7 := by
     unfold tritonTruncTowardZero
@@ -111,7 +112,8 @@ example : Ext.posInf.truncSigned 32 = none := rfl
 example : Ext.nan.truncUnsigned 8 = none := rfl
 
 example (s : BlockState) :
-    evalOp (.floatToInt none .real 32 (.negInf)) s = none := by
-  simp [evalOp, TileShape.allIndices, Ext.truncSigned, FloatDType.toExt]
+    (evalOp (.floatToInt none .real 32 (.negInf)) s).map (fun v => v.data PUnit.unit) =
+      some (IntType.i32.choose (s.poison .i32 [] PUnit.unit (.inl .negInf))) := by
+  simp [evalOp, BlockState.toSignedInt, Ext.truncSigned, FloatDType.toExt]
 
 end VeriTile.Tests.GpuCheckedForms

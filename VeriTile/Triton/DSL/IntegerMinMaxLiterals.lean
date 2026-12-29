@@ -1,4 +1,5 @@
-import VeriTile.Triton.DSL.PythonInlineSuites
+import VeriTile.Triton.DSL.BodyReader
+import VeriTile.Triton.DSL.CallSignature
 
 /-! Retain weak zero literals in min/max on known signed metadata.
 The base floating min/max path is unchanged. This optional pass infers only
@@ -46,7 +47,7 @@ private partial def kind (names : List (Name × Nat)) (pointers : List Name)
     if ka==0 || kb==0 then 0 else max ka kb
   | _ => 0
 
-private partial def rewrite (names : List (Name × Nat)) (pointers : List Name) (raw : Syntax) : MacroM Syntax := do
+private partial def rewrite (names : List (Name × Nat)) (pointers : List Name) (raw : Syntax) : MacroM Syntax := withRef raw do
   let selected := kind names pointers ⟨raw⟩ == 2
   let raw := raw.setArgs (← raw.getArgs.mapM (rewrite names pointers))
   if selected then
@@ -103,13 +104,8 @@ def elaborateInvocation : TermElab := fun stx expected => do
     let type ← whnf (← inferType value)
     if type.isConstOf ``Nat then names:=names++[(name,1)]
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwErrorAt raw "{message}"
-  let source := PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body
-    | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
   let mut lowered : Array Syntax := #[]
   for stmt in stmts do

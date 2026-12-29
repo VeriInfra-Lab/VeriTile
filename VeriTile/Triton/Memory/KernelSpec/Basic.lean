@@ -64,10 +64,10 @@ def Implements (io : KernelIO₂)
     io.read2 pid + io.B ≤ A.extent io.in2 →
     io.write pid + io.B ≤ A.extent io.out →
   ∀ (xs ys : Fin io.B → ℝ) (s₀ : BlockState),
-    -- the launch state: program id set, undef launch-clean, input windows
+    -- the launch state: program id set, undefined lanes arbitrary, input windows
     -- loaded; everything else in s₀ (all buffer cells, registers) arbitrary
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B, s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
     (∀ j : Fin io.B, s₀.readMem io.in2 (io.read2 pid + j.val) = ys j) →
     ∃ s',
@@ -160,12 +160,12 @@ theorem Implements.intro (io : KernelIO₂)
     io.Implements f := by
   -- assemble the unified-core triple once, then convert it back into the
   -- family statement; the flattening bridge lives in
-  -- `UKernelIO.Implements.intro`
-  have hcore : io.toU.Implements
+  -- `UKernelIO.ImplementsAnyUndef.intro`
+  have hcore : io.toU.ImplementsAnyUndef
       (fun _p₀ _p₁ vals _o j =>
         f (fun j' => vals (⟨0, by decide⟩ : Fin 5) j')
           (fun j' => vals (⟨1, by decide⟩ : Fin 5) j') j) := by
-    refine UKernelIO.Implements.intro _ hok ?_ ?_
+    refine UKernelIO.ImplementsAnyUndef.intro _ hok ?_ ?_
     · intro bounds s vals _hpins hib _hob _hsb
       have hb1 : io.read1 (s.pids 0) + io.B ≤ bounds io.in1 := by
         by_cases hpos : 0 < io.read1 (s.pids 0) + io.B
@@ -186,7 +186,7 @@ theorem Implements.intro (io : KernelIO₂)
           omega
         · omega
       exact hts bounds s hb1 hb2 hb3
-    · intro s₀ vals _hundef hpins
+    · intro s₀ vals hpins
       obtain ⟨s1, hexec, hval, hframe⟩ :=
         hrun s₀ (fun j => vals (⟨0, by decide⟩ : Fin 5) j)
           (fun j => vals (⟨1, by decide⟩ : Fin 5) j)
@@ -320,7 +320,8 @@ theorem ImplementsR.intro (io : KernelIO₂) {R : MachineModel}
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys hx hy
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ h1 h2 h3
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok (A.undefShared_of_zero hu)
+    (shapesValid_of_execR hexec)
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
   · intro j
@@ -411,7 +412,7 @@ def Implements (io : KernelIO₁)
     (∀ p ∈ io.scratch, p.win pid + p.len ≤ A.extent p.buf) →
   ∀ (xs : Fin io.Bin → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.Bin, s₀.readMem io.inp (io.read pid + j.val) = xs j) →
     ∃ s',
       exec (A.flattenKernel io.kernel.toAlgKernel) (A.flattenState s₀)
@@ -499,11 +500,11 @@ theorem Implements.intro (io : KernelIO₁)
     io.Implements f := by
   -- assemble the unified-core triple once, then convert it back into the
   -- family statement; the flattening bridge lives in
-  -- `UKernelIO.Implements.intro`
-  have hcore : io.toU.Implements
+  -- `UKernelIO.ImplementsAnyUndef.intro`
+  have hcore : io.toU.ImplementsAnyUndef
       (fun _p₀ _p₁ vals _o j =>
         f (fun j' => vals (⟨0, by omega⟩ : Fin (3 + io.scratch.length)) j') j) := by
-    refine UKernelIO.Implements.intro _ hok ?_ ?_
+    refine UKernelIO.ImplementsAnyUndef.intro _ hok ?_ ?_
     · intro bounds s vals _hpins hib _hob _hsb
       have hb1 : io.read (s.pids 0) + io.Bin ≤ bounds io.inp := by
         by_cases hpos : 0 < io.read (s.pids 0) + io.Bin
@@ -534,7 +535,7 @@ theorem Implements.intro (io : KernelIO₁)
             (⟨0, by decide⟩ : Fin 1) hpos
         omega
       · omega
-    · intro s₀ vals _hundef hpins
+    · intro s₀ vals hpins
       obtain ⟨s1, hexec, hval, hframe⟩ :=
         hrun s₀ (fun j => vals (⟨0, by omega⟩ : Fin (3 + io.scratch.length)) j)
           (fun j => hpins (⟨0, by omega⟩ : Fin (3 + io.scratch.length)) j
@@ -686,7 +687,8 @@ theorem ImplementsR.intro (io : KernelIO₁) {R : MachineModel} {od : FloatDType
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs hu hx
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ h1 h4 hsc
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok (A.undefShared_of_zero hu)
+    (shapesValid_of_execR hexec)
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
   · intro j
@@ -798,7 +800,7 @@ def Implements (io : KernelIO₃)
   ∀ (xs : Fin io.B1 → ℝ) (ys : Fin io.B2 → ℝ) (zs : Fin io.B3 → ℝ)
       (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B1, s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
     (∀ j : Fin io.B2, s₀.readMem io.in2 (io.read2 pid + j.val) = ys j) →
     (∀ j : Fin io.B3, s₀.readMem io.in3 (io.read3 pid + j.val) = zs j) →
@@ -909,14 +911,14 @@ theorem Implements.intro (io : KernelIO₃)
     io.Implements f := by
   -- assemble the unified-core triple once, then convert it back into the
   -- family statement; the flattening bridge lives in
-  -- `UKernelIO.Implements.intro`
-  have hcore : io.toU.Implements
+  -- `UKernelIO.ImplementsAnyUndef.intro`
+  have hcore : io.toU.ImplementsAnyUndef
       (fun _p₀ _p₁ vals _o j =>
         f (fun j' => vals (⟨0, by omega⟩ : Fin (7 + io.scratch.length)) j')
           (fun j' => vals (⟨1, by omega⟩ : Fin (7 + io.scratch.length)) j')
           (fun j' => vals (⟨2, by omega⟩ : Fin (7 + io.scratch.length)) j')
           j) := by
-    refine UKernelIO.Implements.intro _ hok ?_ ?_
+    refine UKernelIO.ImplementsAnyUndef.intro _ hok ?_ ?_
     · intro bounds s vals _hpins hib _hob _hsb
       have hb1 : io.read1 (s.pids 0) + io.B1 ≤ bounds io.in1 := by
         by_cases hpos : 0 < io.read1 (s.pids 0) + io.B1
@@ -961,7 +963,7 @@ theorem Implements.intro (io : KernelIO₃)
             (⟨0, by decide⟩ : Fin 1) hpos
         omega
       · omega
-    · intro s₀ vals _hundef hpins
+    · intro s₀ vals hpins
       obtain ⟨s1, hexec, hval, hframe⟩ :=
         hrun s₀
           (fun j => vals (⟨0, by omega⟩ : Fin (7 + io.scratch.length)) j)
@@ -1156,7 +1158,8 @@ theorem ImplementsR.intro (io : KernelIO₃) {R : MachineModel} {od : FloatDType
   obtain ⟨s1, hexec, hval, hframe⟩ := hrun s₀ xs ys zs hu hx hy hz
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ h1 h2 h3 h4 hsc
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok (A.undefShared_of_zero hu)
+    (shapesValid_of_execR hexec)
   refine ⟨A.flattenState s1, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
   · intro j
@@ -1272,7 +1275,7 @@ def Implements (io : KernelIO₃ₓ₂)
   ∀ (xs : Fin io.B1 → ℝ) (ys : Fin io.B2 → ℝ) (zs : Fin io.B3 → ℝ)
       (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B1, s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
     (∀ j : Fin io.B2, s₀.readMem io.in2 (io.read2 pid + j.val) = ys j) →
     (∀ j : Fin io.B3, s₀.readMem io.in3 (io.read3 pid + j.val) = zs j) →
@@ -1393,8 +1396,8 @@ theorem Implements.intro (io : KernelIO₃ₓ₂)
     io.Implements f := by
   -- assemble the unified-core triple once, then convert it back into the
   -- family statement; the flattening bridge lives in
-  -- `UKernelIO.Implements.intro`
-  have hcore : io.toU.Implements
+  -- `UKernelIO.ImplementsAnyUndef.intro`
+  have hcore : io.toU.ImplementsAnyUndef
       (fun _p₀ _p₁ vals o => match o with
         | ⟨0, _⟩ => fun j =>
             (f (fun j' => vals (⟨0, by decide⟩ : Fin 8) j')
@@ -1404,7 +1407,7 @@ theorem Implements.intro (io : KernelIO₃ₓ₂)
             (f (fun j' => vals (⟨0, by decide⟩ : Fin 8) j')
               (fun j' => vals (⟨1, by decide⟩ : Fin 8) j')
               (fun j' => vals (⟨2, by decide⟩ : Fin 8) j')).2 j) := by
-    refine UKernelIO.Implements.intro _ hok ?_ ?_
+    refine UKernelIO.ImplementsAnyUndef.intro _ hok ?_ ?_
     · intro bounds s vals _hpins hib _hob _hsb
       have hb1 : io.read1 (s.pids 0) + io.B1 ≤ bounds io.in1 := by
         by_cases hpos : 0 < io.read1 (s.pids 0) + io.B1
@@ -1437,7 +1440,7 @@ theorem Implements.intro (io : KernelIO₃ₓ₂)
           omega
         · omega
       exact hts bounds s hb1 hb2 hb3 hb4 hb5
-    · intro s₀ vals _hundef hpins
+    · intro s₀ vals hpins
       obtain ⟨s1, hexec, hval1, hval2, hframe⟩ :=
         hrun s₀ (fun j => vals (⟨0, by decide⟩ : Fin 8) j)
           (fun j => vals (⟨1, by decide⟩ : Fin 8) j)
@@ -1620,7 +1623,8 @@ theorem ImplementsR.intro (io : KernelIO₃ₓ₂) {R : MachineModel} {od₁ od�
   obtain ⟨s1, hexec, hval1, hval2, hframe⟩ := hrun s₀ xs ys zs hu hx hy hz
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ h1 h2 h3 h4 h5
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok (A.undefShared_of_zero hu)
+    (shapesValid_of_execR hexec)
   refine ⟨A.flattenState s1, ?_, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
   · intro j
@@ -1731,7 +1735,7 @@ def Implements (io : KernelIO₁ₓ₂)
     (∀ p ∈ io.scratch, p.win pid + p.len ≤ A.extent p.buf) →
   ∀ (xs : Fin io.Bin → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.Bin, s₀.readMem io.inp (io.read pid + j.val) = xs j) →
     ∃ s',
       exec (A.flattenKernel io.kernel.toAlgKernel) (A.flattenState s₀) = some s'
@@ -1894,7 +1898,8 @@ theorem ImplementsR.intro (io : KernelIO₁ₓ₂) {R : MachineModel} {od₁ od�
   obtain ⟨s1, hexec, hval1, hval2, hframe⟩ := hrun s₀ xs hu hx
   have hts' : (io.kernel.toAlgKernel).TraceSafeR R A.extent s₀ :=
     hts A.extent s₀ h1 h2 h3 hsc
-  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok hu (shapesValid_of_execR hexec)
+  have hbridge := A.execR_flatten hd hcov R _ s₀ hts' hok (A.undefShared_of_zero hu)
+    (shapesValid_of_execR hexec)
   refine ⟨A.flattenState s1, ?_, ?_, ?_, ?_⟩
   · rw [hbridge, hexec, Option.map_some]
   · intro j

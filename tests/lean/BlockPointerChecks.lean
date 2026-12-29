@@ -26,7 +26,7 @@ example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   p = tl.make_block_ptr(base=A, shape=(16, 16), strides=(16, 1), offsets=(0, 0), block_shape=(3, 4), order=(1, 0))
 }
 
-/-- error: tl.make_block_ptr: `order` is a required argument; Triton rejects a call without it -/
+/-- error: tl.make_block_ptr: missing a required argument: 'order' -/
 #guard_msgs in
 example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
@@ -76,7 +76,7 @@ example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   z = tl.load(p, boundary_check=(0, 2))
 }
 
-/-- error: tl.store: the value does not have the shape of the block pointer; Triton broadcasts only a scalar here and rejects this -/
+/-- error: tl.store: a value of shape [4] for a block pointer of shape [2, 4]; Triton broadcasts only a scalar here and rejects this -/
 #guard_msgs in
 example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
@@ -85,7 +85,7 @@ example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   tl.store(p, tl.arange(0, 4))
 }
 
-/-- error: tl.store: the value does not have the shape of the block pointer; Triton broadcasts only a scalar here and rejects this -/
+/-- error: tl.store: a value of shape [4, 2] for a block pointer of shape [2, 4]; Triton broadcasts only a scalar here and rejects this -/
 #guard_msgs in
 example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))

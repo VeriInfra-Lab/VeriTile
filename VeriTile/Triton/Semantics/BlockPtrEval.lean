@@ -69,6 +69,32 @@ theorem makeBlockPtrDynMetadata_eval (region : RegionName) (baseOffset : Op .int
             , offsets := offs }⟩) := by
   simp [evalOp]
 
+/-- **`makeBlockPtrDynShape` eval**: the base, the parent extents, the
+strides and the offsets are signed scalar expressions, evaluated in source order. -/
+theorem makeBlockPtrDynShape_eval (region : RegionName) (baseOffset : Op .int [])
+    (parentShape : List (Op .int [])) (blockShape : TileShape)
+    (strides offsets : List (Op .int [])) (s : BlockState) :
+    evalOp (.makeBlockPtrDynShape region baseOffset parentShape blockShape strides offsets) s
+      = (do
+          let base ← evalOp baseOffset s
+          let parentShape ← parentShape.mapM (fun extent => do
+            let v ← evalOp extent s
+            some (v.data PUnit.unit))
+          let strides ← strides.mapM (fun stride => do
+            let v ← evalOp stride s
+            some (v.data PUnit.unit))
+          let offs ← offsets.mapM (fun off => do
+            let v ← evalOp off s
+            some (v.data PUnit.unit))
+          some ⟨fun _ =>
+            { region := region
+            , baseOffset := base.data PUnit.unit
+            , parentShape := parentShape.map Int.toNat
+            , blockShape := blockShape
+            , strides := strides
+            , offsets := offs }⟩) := by
+  simp [evalOp]
+
 /-- **`advanceBlockPtr` eval** (`tl.advance`): advances every lane's `BlockPtr`
 by `deltas` (per-axis offset add). -/
 @[simp] theorem advanceBlockPtr_eval {shape : TileShape}

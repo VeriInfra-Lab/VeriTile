@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.ConditionalPureJitFunctions
 
 /-! Implicit Boolean-to-int64 promotion in source integer additions. A known
@@ -37,7 +38,7 @@ private partial def kind (types : Types) (value : TSyntax `tritonExpr) : Kind :=
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => numeric (kind types a) (kind types b)
   | _ => .unknown
 
-private partial def lower (types : Types) (raw : Syntax) : MacroM Syntax := do
+private partial def lower (types : Types) (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw:=raw.setArgs (← raw.getArgs.mapM (lower types))
   if let `(tritonExpr| $a:tritonExpr + $b:tritonExpr) := raw then
     let ka:=kind types a
@@ -100,10 +101,8 @@ private partial def writtenNames (raw : Syntax) : List Name :=
 def prepare (stx : Syntax) : TermElabM Syntax := do
   let prepared ← PythonFullConstructors.prepareSource stx
   let raw:=prepared.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok value=>pure value | .error message=>throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete caller body"
   let mut types ← initialTypes stx[1]
   let mut result : Array (TSyntax `tritonStmt):=#[]

@@ -185,21 +185,4 @@ def expandDirectUniform32 (input : EOut) : MacroM EOut := do
   let value ← `(Op.uniform32 $input.term)
   return ⟨value, .real, input.shape, some (← fp32ComputeExpr value), some .fp32⟩
 
-/-- Native unsigned arithmetic retains the low bits of the signed mathematical
-sum/product. This also handles a negative signed operand without clamping it. -/
-def expandDirectUnsignedArithmetic (width : Nat) (multiply : Bool)
-    (left right : EOut) : MacroM EOut := do
-  ensureDType .int left.dtype "unsigned arithmetic lhs"
-  ensureDType .int right.dtype "unsigned arithmetic rhs"
-  ensureAlgorithmOnly "unsigned arithmetic lhs" left
-  ensureAlgorithmOnly "unsigned arithmetic rhs" right
-  let (bc, shape) ← broadcastTerm left.shape right.shape "unsigned source arithmetic"
-  let arithmetic ← if multiply then
-    `(Op.mul NumericDType.int $bc $left.term $right.term)
-  else
-    `(Op.add NumericDType.int $bc $left.term $right.term)
-  let bits : TSyntax `term := ⟨Syntax.mkNumLit (toString width)⟩
-  let value ← `(Op.intToUnsigned $bits $arithmetic)
-  return ⟨value, .nat, shape, none, none⟩
-
 end VeriTile.Triton.DSL

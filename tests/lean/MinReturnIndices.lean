@@ -24,13 +24,13 @@ example : negativeAxis = paired := rfl
 
 def separate : ComputeKernel := triton {
   x = tl.zeros([4, 8], dtype=tl.float32)
-  if True:
-    v = tl.min(x, axis=1)
-    i = tl.argmin(x, axis=1)
+  v = tl.min(x, axis=1)
+  i = tl.argmin(x, axis=1)
 }
 
 /-- The pair is the ordinary minimum and the smallest-index argmin. -/
-example : paired = separate := rfl
+example : paired.surfaceBody =
+    separate.surfaceBody.take 1 ++ [.ifThen (.constBool Bool.true) (separate.surfaceBody.drop 1)] := rfl
 
 def bf16Paired : ComputeKernel := triton {
   x = tl.zeros([4, 8], dtype=tl.bfloat16)

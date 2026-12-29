@@ -1293,7 +1293,7 @@ example : evalOp
       (MaskOpt.mask
         (Op.lt ComparableDType.nat Broadcast.nil (Op.constNat 0) (Op.constNat 0))))
     { mem := fun _ _ => 100, regs := fun _ _ _ => none
-    , pids := fun _ => 0, undef := fun _ _ => 42 }
+    , pids := fun _ => 0, undef := fun _ _ => .fin 42 }
     = some (Tile.scalar (Ext.fin (42 : ℝ) : Ext)) := by
   simp only [evalOp]
   rfl
@@ -1302,10 +1302,10 @@ example : evalOp
 example :
     let s1 : BlockState :=
       { mem := fun _ _ => 0, regs := fun _ _ _ => none
-      , pids := fun _ => 0, undef := fun _ _ => 42 }
+      , pids := fun _ => 0, undef := fun _ _ => .fin 42 }
     let s2 : BlockState :=
       { mem := fun _ _ => 0, regs := fun _ _ _ => none
-      , pids := fun _ => 0, undef := fun _ _ => 99 }
+      , pids := fun _ => 0, undef := fun _ _ => .fin 99 }
     let maskFalse : Op .bool [] :=
       Op.lt ComparableDType.nat Broadcast.nil (Op.constNat 0) (Op.constNat 0)
     evalOp (Op.load .real (MemAccess.region "X" (Op.constNat 0)) (MaskOpt.mask maskFalse)) s1
@@ -1977,25 +1977,25 @@ example (s : BlockState) (x : Op .int [4]) (v : Tile .int [4])
 
 /-! ### Integer `tl.dot` (`Op.dotInt`): int32-accumulator matmul -/
 
-/-- Two `.int`-channel 16×16 loads feeding an integer `tl.dot` into an
+/-- Two int8 32×32 loads feeding an integer `tl.dot` into an
 int32 zero accumulator via `+=`, then an int×real promotion
 (`Op.intToReal`) on the way to the store — the `int8_dequant_matmul`
 accumulator shape in miniature. -/
-def dotIntSmoke (aReg bReg : Region .int) (outReg : RegionName) :
-    ComputeKernel := triton (outReg : *fp32) {
-  rm = tl.arange(0, 16)
-  rn = tl.arange(0, 16)
-  offs = rm[:, None] * 16 + rn[None, :]
+def dotIntSmoke (aReg bReg outReg : RegionName) :
+    ComputeKernel := triton (aReg : *i8, bReg : *i8, outReg : *fp32) {
+  rm = tl.arange(0, 32)
+  rn = tl.arange(0, 32)
+  offs = rm[:, None] * 32 + rn[None, :]
   a = tl.load(aReg + offs)
   b = tl.load(bReg + offs)
-  acc = tl.zeros([16, 16], dtype=tl.int32)
+  acc = tl.zeros([32, 32], dtype=tl.int32)
   acc += tl.dot(a, b)
   out = acc * 0.5
   tl.store(outReg + offs, out)
 }
 
 /-- The integer-dot surface lowers to the algorithm layer. -/
-example (aReg bReg : Region .int) (outReg : RegionName) :
+example (aReg bReg outReg : RegionName) :
     ∃ alg, (dotIntSmoke aReg bReg outReg).toAlgorithm? = Except.ok alg := by
   unfold dotIntSmoke
   exact ⟨_, rfl⟩

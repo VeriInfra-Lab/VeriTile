@@ -63,7 +63,7 @@ def rejects_preceding_effect (Y : RegionName) (ENABLED BLOCKED : Bool) : Compute
 #guard_msgs in
 def rejects_return_from_loop (Y : RegionName) (ENABLED BLOCKED : Bool) : ComputeKernel :=
   with_triton_call flagsSignature call_args [] in triton {
-    while ENABLED:
+    while (tl.load(Y) > 0.0) & ENABLED:
         if BLOCKED:
             return
     tl.store(Y, 1.0)

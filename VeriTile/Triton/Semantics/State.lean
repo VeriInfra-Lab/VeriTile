@@ -274,11 +274,50 @@ theorem applyLinearized_cas_failure
 
 end RMWTrace
 
+/-- An unspecified integer: any value of the integer type, or any integer when
+no type is recorded. A choice outside the type stands for zero. -/
+noncomputable def unspecifiedInt (type : Option IntType) (value : Ext) : Int :=
+  match type with
+  | some type =>
+      if type.lo ≤ ⌊value.toReal⌋ ∧ ⌊value.toReal⌋ ≤ type.hi then ⌊value.toReal⌋ else 0
+  | none => ⌊value.toReal⌋
+
+@[simp] theorem unspecifiedInt_none (value : Ext) :
+    unspecifiedInt none value = ⌊value.toReal⌋ := rfl
+
+@[simp] theorem unspecifiedInt_zero (type : Option IntType) :
+    unspecifiedInt type (.fin 0) = 0 := by
+  cases type <;> simp [unspecifiedInt]
+
+theorem IntType.zero_mem (type : IntType) : type.lo ≤ 0 ∧ 0 ≤ type.hi := by
+  have h1 : (0 : Int) < 2 ^ (type.width - 1) := pow_pos (by decide) _
+  have h2 : (0 : Int) < 2 ^ type.width := pow_pos (by decide) _
+  unfold IntType.lo IntType.hi
+  constructor <;> split <;> omega
+
+/-- An unspecified integer lies in its type. -/
+theorem unspecifiedInt_mem (type : IntType) (value : Ext) :
+    type.lo ≤ unspecifiedInt (some type) value ∧
+      unspecifiedInt (some type) value ≤ type.hi := by
+  unfold unspecifiedInt
+  dsimp only
+  split
+  · assumption
+  · exact type.zero_mem
+
+/-- Every value of the type occurs. -/
+theorem unspecifiedInt_of_mem (type : IntType) (v : Int) (h : type.lo ≤ v ∧ v ≤ type.hi) :
+    unspecifiedInt (some type) (.fin v) = v := by
+  simp [unspecifiedInt, h]
+
 /--
 A block-level execution state.
 
 `regs` is typed directly; there is no dynamically tagged runtime value.
-`undef` models Triton's masked load with `other=None`.
+`undef` gives the value of a lane that Triton leaves undefined, by region and
+address: a number, an infinity or NaN. The address is an integer: a masked-off
+lane may lie before the start of its buffer.
+`poison` gives the integer of a lane that LLVM leaves without a value (poison).
 -/
 structure BlockState where
   mem   : RegionName → Nat → MemCell
@@ -288,7 +327,12 @@ structure BlockState where
   (or whatever the launch model picks). FA-1's batch/head launch grid uses
   axes 0/1/2 for `(q_block, head, batch)`. -/
   pids  : Nat → Nat
-  undef : RegionName → Nat → ℝ := fun _ _ => 0
+  undef : RegionName → Int → Ext := fun _ _ => 0
+  /-- The integer of a poison lane of type `type`. It may differ for each type,
+  lane and source: a float that is converted to an integer type which does not
+  hold it, or an integer and the count, outside the width, that shifts it. -/
+  poison : (type : IntType) → (shape : TileShape) → TileIndex shape → Ext ⊕ (Int × Int) → Int :=
+    fun _ _ _ _ => 0
   /-- Per-axis launch-grid dimensions (#92). `numPids axis` is the value of
   `tl.num_programs(axis)`. Total over `Nat`; unspecified/out-of-rank axes are
   `1` (a launch runs exactly one program along any axis it does not span),
@@ -301,7 +345,8 @@ instance : Inhabited BlockState :=
   ⟨{ mem := fun _ _ => MemCell.real 0
    , regs := fun _ _ _ => none
    , pids := fun _ => 0
-   , undef := fun _ _ => 0 }⟩
+   , undef := fun _ _ => 0
+   , poison := fun _ _ _ _ => 0 }⟩
 
 namespace BlockState
 
@@ -315,11 +360,13 @@ namespace BlockState
     (hregs : ∀ dtype shape name, s.regs dtype shape name = t.regs dtype shape name)
     (hpids : ∀ axis, s.pids axis = t.pids axis)
     (hundef : ∀ region offset, s.undef region offset = t.undef region offset)
-    (hnum : ∀ axis, s.numPids axis = t.numPids axis) :
+    (hnum : ∀ axis, s.numPids axis = t.numPids axis)
+    (hconv : s.poison = t.poison := by rfl) :
     s = t := by
   cases s
   cases t
-  simp only at hmem hregs hpids hundef hnum
+  simp only at hmem hregs hpids hundef hnum hconv
+  subst hconv
   congr
   · exact funext fun region => funext fun offset => hmem region offset
   · exact funext fun dtype => funext fun shape => funext fun name => hregs dtype shape name
@@ -382,8 +429,12 @@ def setReg (s : BlockState) (name : RegName)
 
 @[simp] theorem setReg_undef (s : BlockState) (name : RegName)
     (dtype : TileDType) (shape : TileShape) (v : Tile dtype shape)
-    (region : RegionName) (offset : Nat) :
-    (s.setReg name dtype shape v).undef region offset = s.undef region offset := rfl
+    (region : RegionName) (address : Int) :
+    (s.setReg name dtype shape v).undef region address = s.undef region address := rfl
+
+@[simp] theorem setReg_poison (s : BlockState) (name : RegName)
+    (dtype : TileDType) (shape : TileShape) (v : Tile dtype shape) :
+    (s.setReg name dtype shape v).poison = s.poison := rfl
 
 @[simp] theorem setReg_numPids (s : BlockState) (name : RegName)
     (dtype : TileDType) (shape : TileShape) (v : Tile dtype shape) :
@@ -467,7 +518,7 @@ def writeCell (s : BlockState) (region : RegionName) (offset : Nat)
     (s.writeMem region offset v).pid = s.pid := rfl
 
 @[simp] theorem writeMem_undef (s : BlockState) (region : RegionName)
-    (offset : Nat) (v : Ext) (r : RegionName) (o : Nat) :
+    (offset : Nat) (v : Ext) (r : RegionName) (o : Int) :
     (s.writeMem region offset v).undef r o = s.undef r o := rfl
 
 @[simp] theorem writeMem_numPids (s : BlockState) (region : RegionName)
@@ -490,7 +541,7 @@ def writeCell (s : BlockState) (region : RegionName) (offset : Nat)
 
 @[simp] theorem writeMemAs_undef (s : BlockState) (dtype : FloatDType)
     (region : RegionName) (offset : Nat) (v : TileCarrier dtype.toTileDType)
-    (r : RegionName) (o : Nat) :
+    (r : RegionName) (o : Int) :
     (s.writeMemAs dtype region offset v).undef r o = s.undef r o := rfl
 
 @[simp] theorem writeMemAs_numPids (s : BlockState) (dtype : FloatDType)
@@ -516,7 +567,7 @@ def writeCell (s : BlockState) (region : RegionName) (offset : Nat)
 
 @[simp] theorem writeMemTyped_undef (s : BlockState) (dtype : TileDType)
     (region : RegionName) (offset : Nat) (v : TileCarrier dtype)
-    (r : RegionName) (o : Nat) :
+    (r : RegionName) (o : Int) :
     (s.writeMemTyped dtype region offset v).undef r o = s.undef r o := by
   cases dtype <;> rfl
 
@@ -562,73 +613,168 @@ def defaultCarrier : (dtype : TileDType) → TileCarrier dtype
       { region := "", baseOffset := 0, parentShape := [], blockShape := [],
         strides := [], offsets := [] }
 
-/-- Unspecified block-load lanes are drawn from the state's oracle, without a
-memory read. Integer/boolean carriers project the same oracle into their value
-domain. Pointer-valued loads retain the model's default pointer restriction. -/
+/-- A float converted to a signed integer of `width` bits. In Triton 3.7.1 a lane
+whose float is NaN, an infinity or a number outside the type is poison and the
+other lanes are not affected. Such a lane has an unspecified integer of the type. -/
+noncomputable def toSignedInt (s : BlockState) (width : Nat) {shape : TileShape}
+    (i : TileIndex shape) (x : Ext) : Int :=
+  (x.truncSigned width).getD
+    ((⟨Bool.true, width⟩ : IntType).choose (s.poison ⟨Bool.true, width⟩ shape i (.inl x)))
+
+/-- The same for an unsigned integer of `width` bits. -/
+noncomputable def toUnsignedInt (s : BlockState) (width : Nat) {shape : TileShape}
+    (i : TileIndex shape) (x : Ext) : Nat :=
+  (x.truncUnsigned width).getD
+    ((⟨Bool.false, width⟩ : IntType).choose (s.poison ⟨Bool.false, width⟩ shape i (.inl x))).toNat
+
+/-- One lane of a shift at the type `t`. A count outside `[0, t.width)` is poison
+in Triton 3.7.1: the lane has an unspecified integer of the type. -/
+def shiftLane (s : BlockState) (t : IntType) (left : Bool) {shape : TileShape}
+    (i : TileIndex shape) (x count : Int) : Int :=
+  (t.shift left x count).getD (t.choose (s.poison t shape i (.inr (x, count))))
+
+theorem toSignedInt_of_some (s : BlockState) {width : Nat} {shape : TileShape}
+    (i : TileIndex shape) {x : Ext} {n : Int} (h : x.truncSigned width = some n) :
+    s.toSignedInt width i x = n := by simp [toSignedInt, h]
+
+theorem toUnsignedInt_of_some (s : BlockState) {width : Nat} {shape : TileShape}
+    (i : TileIndex shape) {x : Ext} {n : Nat} (h : x.truncUnsigned width = some n) :
+    s.toUnsignedInt width i x = n := by simp [toUnsignedInt, h]
+
+/-- The value of a lane that Triton leaves undefined: a masked-off lane of a
+load without `other`, a lane outside the tensor of a block-pointer load without
+padding, and the result of an atomic on a lane its mask turns off. It comes from
+the state's oracle, without a memory read, so a theorem over every state holds
+for every value. A floating lane may be any number, an infinity or NaN. An
+integer lane may be any value of `type`, its element type; without a recorded
+type it may be any integer. Both truth values occur. A pointer reads the default
+pointer. The DSL has no pointer to pointers. -/
 noncomputable def unspecifiedValue (s : BlockState) (dtype : TileDType)
-    (region : RegionName) (offset : Nat) : TileCarrier dtype :=
+    (region : RegionName) (address : Int) (type : Option IntType := none) :
+    TileCarrier dtype :=
   match dtype with
-  | .real => .fin (s.undef region offset)
-  | .fp32 => FloatDType.fp32.ofReal (s.undef region offset)
-  | .fp16 => FloatDType.fp16.ofReal (s.undef region offset)
-  | .bf16 => FloatDType.bf16.ofReal (s.undef region offset)
-  | .f8e4 => FloatDType.f8e4.ofReal (s.undef region offset)
-  | .f8e5 => FloatDType.f8e5.ofReal (s.undef region offset)
-  | .int => Int.floor (s.undef region offset)
-  | .nat => Nat.floor (s.undef region offset)
-  | .bool => decide (s.undef region offset ≠ 0)
+  | .real => s.undef region address
+  | .fp32 => FloatDType.fp32.ofExt (s.undef region address)
+  | .fp16 => FloatDType.fp16.ofExt (s.undef region address)
+  | .bf16 => FloatDType.bf16.ofExt (s.undef region address)
+  | .f8e4 => FloatDType.f8e4.ofExt (s.undef region address)
+  | .f8e5 => FloatDType.f8e5.ofExt (s.undef region address)
+  | .int => unspecifiedInt type (s.undef region address)
+  | .nat => (unspecifiedInt type (s.undef region address)).toNat
+  | .bool => decide (s.undef region address ≠ 0)
   | d => defaultCarrier d
 
-/-- NaN on a floating element type; zero on the others, which have no NaN. -/
-def nanCarrier : (dtype : TileDType) → TileCarrier dtype
-  | .real => Ext.nan
-  | .fp32 => Ext.nan
-  | .fp16 => Ext.nan
-  | .bf16 => Ext.nan
-  | .f8e4 => Ext.nan
-  | .f8e5 => Ext.nan
-  | d => defaultCarrier d
+@[simp] theorem unspecifiedValue_real (s : BlockState) (region : RegionName)
+    (address : Int) (type : Option IntType) : s.unspecifiedValue .real region address type =
+      s.undef region address := rfl
+
+@[simp] theorem unspecifiedValue_fp32 (s : BlockState) (region : RegionName)
+    (address : Int) (type : Option IntType) : s.unspecifiedValue .fp32 region address type =
+      FloatDType.fp32.ofExt (s.undef region address) := rfl
+
+@[simp] theorem unspecifiedValue_fp16 (s : BlockState) (region : RegionName)
+    (address : Int) (type : Option IntType) : s.unspecifiedValue .fp16 region address type =
+      FloatDType.fp16.ofExt (s.undef region address) := rfl
+
+@[simp] theorem unspecifiedValue_bf16 (s : BlockState) (region : RegionName)
+    (address : Int) (type : Option IntType) : s.unspecifiedValue .bf16 region address type =
+      FloatDType.bf16.ofExt (s.undef region address) := rfl
+
+@[simp] theorem unspecifiedValue_f8e4 (s : BlockState) (region : RegionName)
+    (address : Int) (type : Option IntType) : s.unspecifiedValue .f8e4 region address type =
+      FloatDType.f8e4.ofExt (s.undef region address) := rfl
+
+@[simp] theorem unspecifiedValue_f8e5 (s : BlockState) (region : RegionName)
+    (address : Int) (type : Option IntType) : s.unspecifiedValue .f8e5 region address type =
+      FloatDType.f8e5.ofExt (s.undef region address) := rfl
+
+@[simp] theorem unspecifiedValue_int (s : BlockState) (region : RegionName)
+    (address : Int) (type : Option IntType) : s.unspecifiedValue .int region address type =
+      unspecifiedInt type (s.undef region address) := rfl
+
+@[simp] theorem unspecifiedValue_nat (s : BlockState) (region : RegionName)
+    (address : Int) (type : Option IntType) : s.unspecifiedValue .nat region address type =
+      (unspecifiedInt type (s.undef region address)).toNat := rfl
+
+@[simp] theorem unspecifiedValue_bool (s : BlockState) (region : RegionName)
+    (address : Int) (type : Option IntType) : s.unspecifiedValue .bool region address type =
+      decide (s.undef region address ≠ 0) := rfl
+
+/-- NaN on a floating element type. The others have no NaN and Triton rejects
+the option there; the lane is left unspecified. -/
+noncomputable def nanValue (s : BlockState) (dtype : TileDType)
+    (region : RegionName) (address : Int) : TileCarrier dtype :=
+  match dtype with
+  | .real | .fp32 | .fp16 | .bf16 | .f8e4 | .f8e5 => Ext.nan
+  | d => s.unspecifiedValue d region address
 
 /-- The padding policy belongs to a load, not to the pointer or to a store. -/
 noncomputable def paddingValue (s : BlockState) (dtype : TileDType)
-    (padding : PaddingOption) (region : RegionName) (offset : Nat) : TileCarrier dtype :=
+    (padding : PaddingOption) (region : RegionName) (address : Int) : TileCarrier dtype :=
   match padding with
   | .zero => defaultCarrier dtype
-  | .unspecified => s.unspecifiedValue dtype region offset
-  | .nan => nanCarrier dtype
+  | .unspecified => s.unspecifiedValue dtype region address
+  | .unspecifiedInt type => s.unspecifiedValue dtype region address (some type)
+  | .nan => s.nanValue dtype region address
 
 @[simp] theorem paddingValue_zero (s : BlockState) (dtype : TileDType)
-    (region : RegionName) (offset : Nat) :
-    s.paddingValue dtype .zero region offset = defaultCarrier dtype := rfl
+    (region : RegionName) (address : Int) :
+    s.paddingValue dtype .zero region address = defaultCarrier dtype := rfl
+
+theorem unspecifiedValue_of_undef_zero (s : BlockState) (dtype : TileDType)
+    (region : RegionName) (address : Int) (type : Option IntType)
+    (h : s.undef = fun _ _ => 0) :
+    s.unspecifiedValue dtype region address type = defaultCarrier dtype := by
+  cases dtype <;> simp [unspecifiedValue, h, defaultCarrier, FloatDType.ofExt]
 
 theorem paddingValue_of_undef_zero (s : BlockState) (dtype : TileDType)
-    (padding : PaddingOption) (region : RegionName) (offset : Nat)
+    (padding : PaddingOption) (region : RegionName) (address : Int)
     (h : s.undef = fun _ _ => 0) (hnan : padding ≠ .nan) :
-    s.paddingValue dtype padding region offset = defaultCarrier dtype := by
+    s.paddingValue dtype padding region address = defaultCarrier dtype := by
   cases padding with
   | zero => rfl
   | nan => exact absurd rfl hnan
-  | unspecified =>
-      cases dtype <;> simp [paddingValue, unspecifiedValue, h, defaultCarrier,
-        FloatDType.ofReal]
+  | unspecified => exact s.unspecifiedValue_of_undef_zero dtype region address none h
+  | unspecifiedInt type => exact s.unspecifiedValue_of_undef_zero dtype region address type h
 
-theorem paddingValue_congr (s t : BlockState) (dtype : TileDType)
-    (padding : PaddingOption) (region : RegionName) (offset : Nat)
-    (h : s.undef = t.undef) :
-    s.paddingValue dtype padding region offset = t.paddingValue dtype padding region offset := by
+/-- Two states with the same oracle at one lane agree on its value. -/
+theorem unspecifiedValue_congr (s t : BlockState) (dtype : TileDType)
+    {region region' : RegionName} {address address' : Int} (type : Option IntType)
+    (h : s.undef region address = t.undef region' address') :
+    s.unspecifiedValue dtype region address type =
+      t.unspecifiedValue dtype region' address' type := by
+  cases dtype <;> simp only [unspecifiedValue, h]
+
+theorem paddingValue_congr_at (s t : BlockState) (dtype : TileDType)
+    {region region' : RegionName} {address address' : Int} (padding : PaddingOption)
+    (h : s.undef region address = t.undef region' address') :
+    s.paddingValue dtype padding region address =
+      t.paddingValue dtype padding region' address' := by
   cases padding with
   | zero => rfl
-  | nan => rfl
-  | unspecified => cases dtype <;> simp only [paddingValue, unspecifiedValue, h]
+  | unspecified => exact s.unspecifiedValue_congr t dtype none h
+  | unspecifiedInt type => exact s.unspecifiedValue_congr t dtype type h
+  | nan =>
+      cases dtype <;> first
+        | rfl
+        | exact s.unspecifiedValue_congr t .int none h
+        | exact s.unspecifiedValue_congr t .nat none h
+        | exact s.unspecifiedValue_congr t .bool none h
+
+theorem paddingValue_congr (s t : BlockState) (dtype : TileDType)
+    (padding : PaddingOption) (region : RegionName) (address : Int)
+    (h : s.undef = t.undef) :
+    s.paddingValue dtype padding region address = t.paddingValue dtype padding region address :=
+  s.paddingValue_congr_at t dtype padding (by rw [h])
 
 /-- Under the default oracle an unspecified lane does not depend on the state
 or on the address it is drawn at. -/
 theorem paddingValue_unspecified_of_undef_zero (s t : BlockState)
-    (dtype : TileDType) (region region' : RegionName) (offset offset' : Nat)
+    (dtype : TileDType) (region region' : RegionName) (address address' : Int)
     (hs : s.undef = fun _ _ => 0) (ht : t.undef = fun _ _ => 0) :
-    s.paddingValue dtype .unspecified region offset =
-      t.paddingValue dtype .unspecified region' offset' := by
-  cases dtype <;> simp only [paddingValue, unspecifiedValue, hs, ht]
+    s.paddingValue dtype .unspecified region address =
+      t.paddingValue dtype .unspecified region' address' :=
+  s.paddingValue_congr_at t dtype _ (by rw [hs, ht])
 
 def rmwReturnedValue (dtype : TileDType) (event : RMWEvent) : TileCarrier dtype :=
   match event.result with
@@ -1846,8 +1992,11 @@ def resetRegs (s : BlockState) : BlockState :=
 
 @[simp] theorem resetRegs_pid (s : BlockState) : s.resetRegs.pid = s.pid := rfl
 
-@[simp] theorem resetRegs_undef (s : BlockState) (region : RegionName) (offset : Nat) :
-    s.resetRegs.undef region offset = s.undef region offset := rfl
+@[simp] theorem resetRegs_undef (s : BlockState) (region : RegionName) (address : Int) :
+    s.resetRegs.undef region address = s.undef region address := rfl
+
+@[simp] theorem resetRegs_poison (s : BlockState) :
+    s.resetRegs.poison = s.poison := rfl
 
 @[simp] theorem resetRegs_numPids (s : BlockState) : s.resetRegs.numPids = s.numPids := rfl
 

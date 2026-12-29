@@ -729,12 +729,12 @@ theorem fa1_step_strided_boundaryD
   have h_offsN_step :
       stepStmt
         (Stmt.assign .int [Bk] "offs_n"
-          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "n")) (Op.castNatToInt (Op.constNat Bk)))) (Op.castNatToInt (Op.arange Bk))))) s0 = some s1 := by
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.mul .nat Broadcast.nil (Op.ref .nat [] "n") (Op.constNat Bk)))) (Op.castNatToInt (Op.arange Bk))))) s0 = some s1 := by
     simp [stepStmt, s1, s0, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
     rfl
   have h_offsN_eval :
       evalOp
-        (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "n")) (Op.castNatToInt (Op.constNat Bk)))) (Op.castNatToInt (Op.arange Bk))))
+        (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.mul .nat Broadcast.nil (Op.ref .nat [] "n") (Op.constNat Bk)))) (Op.castNatToInt (Op.arange Bk))))
         (s.setReg "n" .nat [] (Tile.scalar k)) =
       some (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])) := by
     simp [evalOp, Tile.bop, NumericDType.add, NumericDType.mul]
@@ -1857,12 +1857,12 @@ theorem fa1_step_strided_causal_boundaryD
   have h_offsN_step :
       stepStmt
         (Stmt.assign .int [Bk] "offs_n"
-          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "n")) (Op.castNatToInt (Op.constNat Bk)))) (Op.castNatToInt (Op.arange Bk))))) s0 = some s1 := by
+          (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.mul .nat Broadcast.nil (Op.ref .nat [] "n") (Op.constNat Bk)))) (Op.castNatToInt (Op.arange Bk))))) s0 = some s1 := by
     simp [stepStmt, s1, s0, offsN, Tile.bop, NumericDType.add, NumericDType.mul]
     rfl
   have h_offsN_eval :
       evalOp
-        (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.intFit (IntType.i32 : IntCheck) (Op.mul .int Broadcast.nil (Op.castNatToInt (Op.ref .nat [] "n")) (Op.castNatToInt (Op.constNat Bk)))) (Op.castNatToInt (Op.arange Bk))))
+        (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.mul .nat Broadcast.nil (Op.ref .nat [] "n") (Op.constNat Bk)))) (Op.castNatToInt (Op.arange Bk))))
         (s.setReg "n" .nat [] (Tile.scalar k)) =
       some (Tile.toInt ({ data := fun i : TileIndex [Bk] => k * Bk + i.1.val } : Tile .nat [Bk])) := by
     simp [evalOp, Tile.bop, NumericDType.add, NumericDType.mul]

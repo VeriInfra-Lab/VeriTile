@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 import VeriTile.Triton.DSL.SourceDType
 
@@ -86,7 +87,7 @@ private def literal : Constant → MacroM (TSyntax `tritonExpr)
 
 /-- Replace only constexpr names/properties. Never fold a runtime expression. -/
 private partial def substitute (pointer : Name) (dtype : Triton.SourceDType)
-    (bindings : Bindings) (raw : Syntax) : MacroM Syntax := do
+    (bindings : Bindings) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let some c := evaluate pointer dtype bindings ⟨raw⟩ then
     return (← literal c).raw
   match raw with
@@ -95,7 +96,7 @@ private partial def substitute (pointer : Name) (dtype : Triton.SourceDType)
 
 /-- Runtime control flow cannot define a compile-time binding. Reject it instead
 of letting the value escape a branch with an arbitrary specialization. -/
-private partial def rejectDynamicConstants (raw : Syntax) : MacroM Unit := do
+private partial def rejectDynamicConstants (raw : Syntax) : MacroM Unit := withRef raw do
   if let `(tritonStmt| $_name:ident : tl.constexpr = $_value:tritonExpr) := raw then
     Macro.throwErrorAt raw "dtype constexpr assignment under runtime control flow"
   for arg in raw.getArgs do rejectDynamicConstants arg
@@ -154,7 +155,7 @@ private partial def usedPointer (raw : Syntax) (name : String) : Bool :=
   (raw.isIdent && raw.getId.eraseMacroScopes.toString.startsWith (name++".dtype.element_ty.")) ||
     raw.getArgs.any (fun child=>usedPointer child name)
 
-private partial def immutablePointer (pointer : Name) (raw : Syntax) : MacroM Unit := do
+private partial def immutablePointer (pointer : Name) (raw : Syntax) : MacroM Unit := withRef raw do
   let args:=raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i:=args.findIdx? (fun a=>a.isAtom && a.getAtomVal.trimAscii.toString==operator) then
@@ -166,7 +167,7 @@ private partial def immutablePointer (pointer : Name) (raw : Syntax) : MacroM Un
       Macro.throwError "a loop cannot shadow a queried pointer parameter"
   for child in raw.getArgs do immutablePointer pointer child
 
-private partial def noQueries (pointer : Name) (raw : Syntax) : MacroM Unit := do
+private partial def noQueries (pointer : Name) (raw : Syntax) : MacroM Unit := withRef raw do
   if usedPointer raw pointer.toString then
     if raw.isIdent then Macro.throwError "unsupported pointer dtype constexpr property"
     for child in raw.getArgs do noQueries pointer child
@@ -175,8 +176,7 @@ private def elaborate (stx : Syntax) (expected : Option Expr) (withScalars : Boo
   let profile ← instantiateMVars (← elabTermEnsuringType stx[1] (mkConst ``CallSignature))
   let stx ← PythonFullConstructors.prepareSource stx
   let raw:=stx.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
-    | .ok body => pure body | .error message => throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw (BodyReader.statements raw)
   let entries ← listValues (← mkAppM ``CallSignature.pointers #[profile])
   let mut queried : List (Name × Expr) := []
   for pair in entries do

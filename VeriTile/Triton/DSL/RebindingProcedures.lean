@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.SourceSyntax
 import VeriTile.Triton.DSL.ProcedureJitFunctions
 
@@ -60,7 +61,7 @@ private def render (escaped : Bool) (raw : Syntax) : String := Id.run do
 /-- `Nat → Int` widening has the same nonnegative extent. Keep the
 executable widening assignment, while binding only the block-pointer's static
 parent extent to the immutable incoming argument. No narrowing cast qualifies. -/
-private partial def parentExtents (aliases : List (Name × Name)) (raw : Syntax) : MacroM Syntax := do
+private partial def parentExtents (aliases : List (Name × Name)) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| tl.make_block_ptr($baseKw:ident=$base:tritonExpr,
       $shapeKw:ident=($parent:tritonExpr,*), $strideKw:ident=($strides:tritonExpr,*),
       $offsetKw:ident=($offsets:tritonExpr,*), $blockKw:ident=($block:tritonExpr,*),
@@ -74,7 +75,7 @@ private partial def parentExtents (aliases : List (Name × Name)) (raw : Syntax)
 
 /-- Function and method forms of the same signed32 cast. Parenthesize the
 receiver so existing signed-offset inference retains the narrowing operation. -/
-private partial def signedOffsetCasts (raw : Syntax) : MacroM Syntax := do
+private partial def signedOffsetCasts (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw:=raw.setArgs (← raw.getArgs.mapM signedOffsetCasts)
   if let `(tritonExpr| tl.cast($value:tritonExpr, $dtype:tritonDType)):=raw then
     match dtype with
@@ -118,7 +119,7 @@ private partial def laneAssignments (constants : List Name) (raw : Syntax) : Lis
           | none=>[]
         else []
   direct++raw.getArgs.toList.flatMap (laneAssignments constants)
-private partial def signedLaneValues (lanes : List Name) (raw : Syntax) : MacroM Syntax := do
+private partial def signedLaneValues (lanes : List Name) (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw:=raw.setArgs (← raw.getArgs.mapM (signedLaneValues lanes))
   if let `(tritonExpr| -$value:tritonExpr):=raw then
     if laneView lanes value then return (← `(tritonExpr| -($value:tritonExpr).to(tl.int32))).raw
@@ -135,7 +136,7 @@ private partial def hasWeakFloat (raw : Syntax) : Bool :=
   else if let `(tritonExpr| $_:scientific):=raw then Bool.true
   else raw.getArgs.any hasWeakFloat
 
-private partial def fp32Literals (raw : Syntax) : MacroM Syntax := do
+private partial def fp32Literals (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| tl.full([$_:tritonExpr,*], $_:tritonExpr, dtype=$_:tritonDType)):=raw then return raw
   if let `(tritonExpr| $value:scientific):=raw then
     return (← `(tritonExpr| tl.full([], $value:scientific, dtype=tl.float32))).raw
@@ -160,13 +161,12 @@ private def fp32Profile (profile : Expr) : TermElabM Bool := do
     unless dtype.isConst && !dtype.isConstOf ``ScalarType.fp64 do return Bool.false
   return Bool.true
 
-private def lower (source : String) (parameters : List Name) (constants : List Name)
+private def lower (raw : Syntax) (parameters : List Name) (constants : List Name)
     (procedures : List Name := []) (defaultFP32 : Bool := Bool.false) : TermElabM Syntax := do
   let base ← `(with_triton_call ({} : CallSignature) call_args [] in triton {})
   let prepared ← PythonFullConstructors.prepareSource (base.raw.setArgs
-    (base.raw.getArgs.set! (base.raw.getArgs.size-1) (Syntax.atom .none source)))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++prepared.getArgs.back!.getAtomVal) with
-    | .ok parsed=>pure (first parsed) | .error message=>throwError "{message}"
+    (base.raw.getArgs.set! (base.raw.getArgs.size-1) raw))
+  let parsed := first (← BodyReader.readWritten .missing (BodyReader.statements prepared.getArgs.back!))
   let parsed ← liftMacroM (PositionalBlockPointer.normalize parsed)
   let parsed:=first parsed
   let `(lowered_triton { $body:tritonStmt* }):=parsed | throwError "complete rebinding source required"
@@ -222,7 +222,7 @@ def elaborateProcedure : TermElab := fun stx expected=>do
   let parameters:=stx[3].getSepArgs.toList.map (·.getId.eraseMacroScopes)
   let constants:=stx[7].getSepArgs.toList.map (·.getId.eraseMacroScopes)
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
-  let raw ← lower stx.getArgs.back!.getAtomVal parameters constants [] (← fp32Profile profile)
+  let raw ← lower stx.getArgs.back! parameters constants [] (← fp32Profile profile)
   let signature:TSyntax `term:=⟨stx[1]⟩
   let parameters:=stx[3].getSepArgs.map (⟨·⟩ : Syntax → Ident)
   let constants:=stx[7].getSepArgs.map (⟨·⟩ : Syntax → Ident)
@@ -233,7 +233,6 @@ def elaborateProcedure : TermElab := fun stx expected=>do
 @[term_elab rebindingCalls]
 def elaborateCalls : TermElab := fun stx expected=>do
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
-  let source:=stx.getArgs.back!.getAtomVal
   let mut parameters:List Name:=[]
   for entry in ← listEntries (← mkAppM ``CallSignature.scalars #[profile]) do
     let .lit (.strVal name) ← whnf (← mkAppM ``Prod.fst #[entry]) | throwError "static ABI names required"
@@ -243,7 +242,7 @@ def elaborateCalls : TermElab := fun stx expected=>do
   for entry in ← listEntries (← mkAppM ``CallSignature.constexpr #[profile]) do
     let .lit (.strVal name) ← whnf entry | throwError "static constexpr names required"
     constants:=constants++[name.toName]
-  let raw ← lower source parameters constants callees (← fp32Profile profile)
+  let raw ← lower stx.getArgs.back! parameters constants callees (← fp32Profile profile)
   let signature:TSyntax `term:=⟨stx[1]⟩
   let arguments:=stx[4].getSepArgs.map (⟨·⟩ : Syntax → TSyntax `tritonCallBinding)
   let procedures:=stx[8].getSepArgs.map (⟨·⟩ : Syntax → TSyntax `tritonCallBinding)

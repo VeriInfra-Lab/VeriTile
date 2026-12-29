@@ -10,15 +10,15 @@ def source (i : Nat) : ComputeKernel := triton {
   result = mask & 3
 }
 
-/-- The int32 shift count. A count of 32 or more is poison, an undefined
-result outside `[0, 32)`; the shift is the int32 one, whose result wraps and
-may be negative, so it is taken on the signed carrier. -/
-abbrev count : Op .nat [] := .natFit IntType.i32 (.mul .nat .nil (.constNat 2) (.ref .nat [] "index"))
+/-- The int32 shift count. A count of 32 or more leaves the lane unspecified; the
+shift is the int32 one, whose result wraps and may be negative, so it is taken on
+the signed carrier. -/
+abbrev count : Op .int [] := .intFit ⟨IntType.i32, FitKind.checked⟩
+  (.mul .int .nil (.castNatToInt (.constNat 2)) (.castNatToInt (.ref .nat [] "index")))
 
 def expected (i : Nat) : ComputeKernel := .mk [] [] [
   .assign .nat [] "index" (.alg (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat i))),
-  .assign .int [] "mask" (.alg (.intFit ⟨IntType.i32, FitKind.wraps⟩ (.intShiftLeft .nil (.constInt 3)
-    (.natFit ⟨⟨Bool.false, 5⟩, FitKind.undefined⟩ count)))),
+  .assign .int [] "mask" (.alg (.shiftIn .i32 Bool.true .nil (.constInt 3) count)),
   .assign .int [] "result" (.alg (.unsignedToInt 32
     (.bitAnd .nil (.intToUnsigned 32 (.ref .int [] "mask")) (.intToUnsigned 32 (.constInt 3)))))]
 
@@ -28,7 +28,7 @@ theorem complete_program (i : Nat) : source i=expected i := rfl
 theorem packed_masks : ∀ i : Fin 4,
     ((BitVec.ofNat 32 3) <<< (2*i.val)).toNat=3*2^(2*i.val) := by decide
 
-/-- error: `<<`: dtype mismatch -/
+/-- error: `<<`: a nonnegative integer is needed here, got a float -/
 #guard_msgs in
 example (i : Nat) : ComputeKernel := triton {
   mask = 3.0 << (2 * i)

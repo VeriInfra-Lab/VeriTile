@@ -227,13 +227,13 @@ def pastedStaticRange (Out : RegionName) (HEAD_DIM KCACHE_X : Nat) : ComputeKern
 /-- The iterations of `range(1, 6, 2)`: the index and the stored value are 1, 3, 5. -/
 example (Out : RegionName) (H K : Nat) : (pastedStaticRange Out H K).surfaceBody = [
     .assign .nat [] "i" (.alg (.constNat 1)),
-    .store .int [] (.region (Region.cast Out) (.ref .nat [] "i"))
+    .store .int [] (.region (Region.cast Out) (.constNat 1))
       (.alg (.intToSigned 32 (.castNatToInt (.constNat 1)))) .none,
     .assign .nat [] "i" (.alg (.constNat 3)),
-    .store .int [] (.region (Region.cast Out) (.ref .nat [] "i"))
+    .store .int [] (.region (Region.cast Out) (.constNat 3))
       (.alg (.intToSigned 32 (.castNatToInt (.constNat 3)))) .none,
     .assign .nat [] "i" (.alg (.constNat 5)),
-    .store .int [] (.region (Region.cast Out) (.ref .nat [] "i"))
+    .store .int [] (.region (Region.cast Out) (.constNat 5))
       (.alg (.intToSigned 32 (.castNatToInt (.constNat 5)))) .none] := rfl
 
 /-! ### Rejected forms -/
@@ -246,7 +246,7 @@ def zeroStep (X : RegionName) : ComputeKernel := triton (X : *fp32) {
     a = a + a
 }
 
-/-- error: `n` is a variable of the kernel; it has no value before an assignment on every path to this place, and a length, a shape or a count cannot read it -/
+/-- error: `n` is a variable of the kernel, and a length, a shape or a count needs a constexpr -/
 #guard_msgs in
 def runtimeBound (X N : RegionName) : ComputeKernel := triton (X : *fp32, N : *i32) {
   n = tl.load(N)

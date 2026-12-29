@@ -39,14 +39,20 @@ def maskedDirect (input : RegionName) (N : Nat) : ComputeKernel :=
   }
 theorem pointer_mask_exact (input : RegionName) (N : Nat) : maskedByte input N=maskedDirect input N := by rfl
 #axiomsClean pointer_mask_exact
-/-- error: signed-byte read requires unambiguous pointer storage -/
-#guard_msgs in
-example (input scale : RegionName) : ComputeKernel :=
-  with_triton_call {pointers := [("input",.i8),("scale",.fp32)]} call_args [] in triton {
+/-- A variable that points to int8 at one load and to int32 at the next is read
+as each. -/
+def reboundPointer (input scale : RegionName) : ComputeKernel :=
+  with_triton_call {pointers := [("input",.i8),("scale",.i32)]} call_args [] in triton {
     p = input + 0
     value = tl.load(p)
     p = scale + 0
+    other = tl.load(p)
   }
+example (input scale : RegionName) :
+    (reboundPointer input scale).surfaceBody[1]? = some (.assign .int [] "value"
+      (.alg (.intToSigned 8 (.load .int (.ptr (.ref .ptr [] "p")) .none .zero)))) ∧
+    (reboundPointer input scale).surfaceBody[3]? = some (.assign .int [] "other"
+      (.alg (.load .int (.ptr (.ref .ptr [] "p")) .none .zero))) := ⟨rfl, rfl⟩
 #guard_msgs (drop info) in
 #auditModuleAxioms
 end

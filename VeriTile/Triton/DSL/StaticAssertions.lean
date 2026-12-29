@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 
 /-! Top-level compile-time assertions over immutable integer/Boolean caller
@@ -124,10 +125,8 @@ private partial def host (known : Constants) (e : TSyntax `tritonExpr) :
 def elaborateInvocation : TermElab := fun stx expected => do
   let stx ← PythonFullConstructors.prepareSource stx
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok value => pure value | .error message => throwErrorAt raw "{message}"
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n" ++ source ++ "\n}") with
-    | .ok value => pure value | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $statements:tritonStmt* }) := parsed | throwError "expected a complete caller body"
   if !statements.any (containsAssertion ·.raw) then
     return ← CallSignature.elaborateInvocation stx expected

@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.BinaryPowerConstants
 import VeriTile.Triton.DSL.IntegerWhereLiterals
 import VeriTile.Triton.DSL.PythonFullConstructors
@@ -155,11 +156,8 @@ private def prepare (stx : Syntax) : TermElabM (Syntax × List (Name × Lean.Exp
   let profile ← elabTermEnsuringType stx[1] (mkConst ``CallSignature)
   let names ← (← listValues (← mkAppM ``CallSignature.constexpr #[profile])).mapM stringValue
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok text=>pure text | .error message=>throwErrorAt raw message
-  let source:=PythonCallSyntax.normalize (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed=>pure parsed | .error message=>throwErrorAt raw message
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
   let `(lowered_triton { $body:tritonStmt* }) := parsed | throwError "expected a complete constexpr call body"
   -- A name the body assigns is a variable, and Triton has no power of a tensor.
   let assigned := body.toList.flatMap fun statement =>
@@ -178,5 +176,5 @@ def elaborateCall : TermElab := fun stx expected => do
 @[term_elab CallSignature.withSignature]
 def elaborateSignature : TermElab := fun stx expected => do
   let (stx,bindings) ← prepare stx
-  bindConstants bindings (PythonInlineSuites.elaborateSignature stx expected)
+  bindConstants bindings (CallSignature.elaborateSignature stx expected)
 end VeriTile.Triton.DSL.ConstexprFloatExpressions

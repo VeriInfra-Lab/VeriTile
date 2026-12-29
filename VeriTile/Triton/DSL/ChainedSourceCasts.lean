@@ -1,4 +1,5 @@
-import VeriTile.Triton.DSL.PythonInlineSuites
+import VeriTile.Triton.DSL.BodyReader
+import VeriTile.Triton.DSL.CallSignature
 
 /-! Parenthesize consecutive source method casts without removing either cast.
 The stored Python quotation stays unchanged; this optional spelling adapter
@@ -19,7 +20,7 @@ private def topCast (raw : Syntax) : Bool :=
       | _ => Bool.false
     | _ => Bool.false
 
-private partial def rewrite (raw : Syntax) : MacroM Syntax := do
+private partial def rewrite (raw : Syntax) : MacroM Syntax := withRef raw do
   let receiver := raw[0]
   let chained := topCast receiver ||
     (receiver.isOfKind choiceKind && receiver.getArgs.any topCast)
@@ -56,15 +57,9 @@ private def render (raw : Syntax) : String := Id.run do
 @[term_elab VeriTile.Triton.DSL.CallSignature.withCall]
 def elaborateInvocation : TermElab := fun stx expected => do
   let raw := stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source => pure source
-    | .error message => throwErrorAt raw "{message}"
-  let source := PythonCallSyntax.normalize
-    (PythonInlineSuites.normalize (PythonInlineSuites.escapeNames source))
-  let parsed ← match Parser.runParserCategory (Parser.parserExtension.activateScoped (← getEnv)
-      `VeriTile.Triton.DSL.ChainedSourceCasts) `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok body => pure body
-    | .error message => throwErrorAt raw "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source
+    (environment? := Parser.parserExtension.activateScoped (← getEnv) `VeriTile.Triton.DSL.ChainedSourceCasts)
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed | throwError "expected complete source body"
   let stmts ← liftMacroM (stmts.mapM fun stmt => rewrite stmt.raw)
   let source := String.intercalate "\n" (stmts.toList.map render)

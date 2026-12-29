@@ -25,13 +25,13 @@ block sizes. None denotes an absent mask, preserving an unmasked access. -/
 theorem positional_program : positional = unmasked := rfl
 theorem keyword_program : keyword = unmasked := rfl
 
-/-- error: tl.load: duplicate `mask=` argument -/
+/-- error: tl.load: multiple values for argument 'mask' -/
 #guard_msgs (error) in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   value = tl.load(X, None, mask=True)
 }
 
-/-- error: tl.store: duplicate `mask=` kwarg -/
+/-- error: tl.store: multiple values for argument 'mask' -/
 #guard_msgs (error) in
 example (Y : RegionName) : ComputeKernel := triton (Y : *fp32) {
   tl.store(Y, 1.0, None, mask=True)

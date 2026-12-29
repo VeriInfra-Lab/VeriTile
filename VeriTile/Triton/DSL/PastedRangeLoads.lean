@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.StaticPointerProfiles
 
 /-! A one-argument Python range is the natural range from zero with step one.
@@ -13,7 +14,7 @@ private partial def containsLoad (raw : Syntax) : Bool :=
     | `(tritonExpr| tl.load($_:tritonExpr, $_:tritonExpr $[, $_:tritonMemKwarg]*))=>Bool.true
     | _=>Bool.false) || raw.getArgs.any containsLoad
 
-private partial def lower (raw : Syntax) : MacroM (Syntax × Bool) := do
+private partial def lower (raw : Syntax) : MacroM (Syntax × Bool) := withRef raw do
   if raw.getKind==choiceKind then return ← lower raw[0]!
   let mut args:=#[]
   let mut changed:=Bool.false
@@ -47,8 +48,7 @@ private partial def lower (raw : Syntax) : MacroM (Syntax × Bool) := do
 def elaborateInvocation : TermElab := fun stx expected=>do
   let prepared ← PythonFullConstructors.prepareSource stx
   let raw:=prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++raw.getAtomVal) with
-    | .ok body=>pure body | .error message=>throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw (BodyReader.statements raw)
   let (lowered,changed) ← liftMacroM (lower parsed)
   unless changed do throwUnsupportedSyntax
   let `(lowered_triton { $body:tritonStmt* }):=lowered | throwError "complete pasted source body required"

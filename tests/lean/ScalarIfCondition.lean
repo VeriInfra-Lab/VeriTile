@@ -38,7 +38,7 @@ example (O X I : RegionName) :
 example (O X I : RegionName) :
     (integer O I).surfaceBody[1]? = (written O X I).surfaceBody[3]? := rfl
 
-/-- error: if condition: dtype mismatch -/
+/-- error: if condition: a Bool is needed here, got a float -/
 #guard_msgs (error) in
 example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   v = tl.load(X + tl.arange(0, 4))

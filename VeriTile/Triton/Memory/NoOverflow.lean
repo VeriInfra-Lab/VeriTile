@@ -86,7 +86,10 @@ macro_rules
                hf.2.2 _ p o (evalOp_of_strict hp) (evalOp_of_strict ho)⟩
            | exact ⟨$ih _ _ hs.1 hf.1, fun o ho => $ih o _ (hs.2 o ho) (hf.2 o ho)⟩
            | exact ⟨$ih _ _ hs.1 hf.1, fun o ho => $ih o _ (hs.2.1 o ho) (hf.2.1 o ho),
-               fun o ho => $ih o _ (hs.2.2 o ho) (hf.2.2 o ho)⟩)))
+               fun o ho => $ih o _ (hs.2.2 o ho) (hf.2.2 o ho)⟩
+           | exact ⟨$ih _ _ hs.1 hf.1, fun o ho => $ih o _ (hs.2.1 o ho) (hf.2.1 o ho),
+               fun o ho => $ih o _ (hs.2.2.1 o ho) (hf.2.2.1 o ho),
+               fun o ho => $ih o _ (hs.2.2.2 o ho) (hf.2.2.2 o ho)⟩)))
 
 set_option maxHeartbeats 1600000 in
 /-- An expression safe in the exact semantics is safe in the strict mode. -/
@@ -115,10 +118,22 @@ theorem Op.safeAtR_strict {bounds : RegionBounds} :
   | _, _, .castNatToInt e, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .negFloat _ e, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .absFloat _ e, s => by safe_arm (Op.safeAtR_strict)
-  | _, _, .floatToInt _ _ _ e, s => by safe_arm (Op.safeAtR_strict)
-  | _, _, .floatToNat _ _ _ e, s => by safe_arm (Op.safeAtR_strict)
+  | _, _, .floatToInt _ _ _ e, s => by
+      intro hs hf
+      simp only [Op.SafeAt, Op.FlattenOk] at hs hf
+      simp only [Op.SafeAtR]
+      exact ⟨Op.safeAtR_strict _ _ hs.1 hf, fun v hv => hs.2 v (evalOp_of_strict hv)⟩
+  | _, _, .floatToNat _ _ _ e, s => by
+      intro hs hf
+      simp only [Op.SafeAt, Op.FlattenOk] at hs hf
+      simp only [Op.SafeAtR]
+      exact ⟨Op.safeAtR_strict _ _ hs.1 hf, fun v hv => hs.2 v (evalOp_of_strict hv)⟩
   | _, _, .castIntToNat e, s => by safe_arm (Op.safeAtR_strict)
-  | _, _, .castRealToInt8 e, s => by safe_arm (Op.safeAtR_strict)
+  | _, _, .castRealToInt8 e, s => by
+      intro hs hf
+      simp only [Op.SafeAt, Op.FlattenOk] at hs hf
+      simp only [Op.SafeAtR]
+      exact ⟨Op.safeAtR_strict _ _ hs.1 hf, fun v hv => hs.2 v (evalOp_of_strict hv)⟩
   | _, _, .decodeFloat8E5 _ e, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .add _ _ a b, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .sub _ _ a b, s => by safe_arm (Op.safeAtR_strict)
@@ -131,6 +146,12 @@ theorem Op.safeAtR_strict {bounds : RegionBounds} :
   | _, _, .bitOr _ a b, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .bitXor _ a b, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .shiftLeft _ a b, s => by safe_arm (Op.safeAtR_strict)
+  | _, _, .shiftIn _ _ _ a b, s => by
+      intro hs hf
+      simp only [Op.SafeAt, Op.FlattenOk] at hs hf
+      simp only [Op.SafeAtR]
+      exact ⟨Op.safeAtR_strict _ _ hs.1 hf.1, Op.safeAtR_strict _ _ hs.2.1 hf.2,
+        fun v hv => hs.2.2 v (evalOp_of_strict hv)⟩
   | _, _, .shiftRight _ a b, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .exp a, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .libdeviceExp a, s => by safe_arm (Op.safeAtR_strict)
@@ -222,6 +243,7 @@ theorem Op.safeAtR_strict {bounds : RegionBounds} :
   | _, _, .makeBlockPtrDyn _ base _ _ _ _, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .makeBlockPtrDynOffsets _ base _ _ _ offsets, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .makeBlockPtrDynMetadata _ base _ _ strides offsets, s => by safe_arm (Op.safeAtR_strict)
+  | _, _, .makeBlockPtrDynShape _ base shape _ strides offsets, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .advanceBlockPtr ptr _, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .advanceBlockPtrDyn ptr deltas, s => by safe_arm (Op.safeAtR_strict)
   | _, _, .natToReal a, s => by safe_arm (Op.safeAtR_strict)
@@ -330,7 +352,7 @@ theorem Stmt.traceSafeR_strict {bounds : RegionBounds} : ∀ (st : Stmt) (s : Bl
       rw [Stmt.TraceSafe] at hs; rw [Stmt.FlattenOk.eq_def] at hf; rw [Stmt.TraceSafeR]
       exact ⟨mem.safeAtR_strict hf.1 hs.1, Op.safeAtR_strict val s hs.2.1 hf.2.1,
         mask.safeAtR_strict hf.2.2 hs.2.2.1, MemAccess.activeAddressSafeR_strict hs.2.2.2⟩
-  | .atomicRMW _ _ _ _ _ _ _ _, s, hs, _ => by
+  | .atomicRMW _ _ _ _ _ _ _ _ _, s, hs, _ => by
       rw [Stmt.TraceSafe] at hs; rw [Stmt.TraceSafeR]
       exact hs
   | .forLoop idx n body, s, hs, hf => by
@@ -591,7 +613,7 @@ theorem Kernel.NoOverflow.exec_eq {k : Kernel} {s s' : BlockState} (h : k.NoOver
 /-- The condition carries over to the kernel on one flat address space. -/
 theorem Kernel.NoOverflow.flatten {k : Kernel} {s : BlockState} (h : k.NoOverflow s)
     (A : FlatAlloc) (hd : A.Disjoint) (hcov : ∀ r, r ∉ A.regions → A.extent r = 0)
-    (hok : k.FlattenOk) (hsafe : k.TraceSafe A.extent s) (hu : s.undef = fun _ _ => 0) :
+    (hok : k.FlattenOk) (hsafe : k.TraceSafe A.extent s) (hu : A.UndefShared s) :
     (A.flattenKernel k).NoOverflow (A.flattenState s) := by
   obtain ⟨t, ht⟩ := Option.isSome_iff_exists.mp h
   unfold Kernel.NoOverflow
@@ -613,7 +635,7 @@ theorem Kernel.NoOverflow.traceSafe {k : Kernel} {s : BlockState} (h : k.NoOverf
 /-- Both conditions for the launch on one flat address space. -/
 theorem Kernel.NoOverflow.runsSafely {k : Kernel} {s : BlockState} (h : k.NoOverflow s)
     (A : FlatAlloc) (hd : A.Disjoint) (hcov : ∀ r, r ∉ A.regions → A.extent r = 0)
-    (hok : k.FlattenOk) (hsafe : k.TraceSafe A.extent s) (hu : s.undef = fun _ _ => 0) :
+    (hok : k.FlattenOk) (hsafe : k.TraceSafe A.extent s) (hu : A.UndefShared s) :
     (A.flattenKernel k).NoOverflow (A.flattenState s) ∧
       ∀ M : TritonConfig, k.TraceSafeR M.model A.extent s :=
   ⟨h.flatten A hd hcov hok hsafe hu, h.traceSafe hok hsafe⟩
@@ -633,7 +655,7 @@ def RunsSafely (io : KernelIO₁) (P : Nat → Prop := io.StandardLaunch) : Prop
     (∀ p ∈ io.scratch, p.win pid + p.len ≤ A.extent p.buf) →
   ∀ (xs : Fin io.Bin → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.Bin, s₀.readMem io.inp (io.read pid + j.val) = xs j) →
     (A.flattenKernel io.kernel.toAlgKernel).NoOverflow (A.flattenState s₀) ∧
       ∀ M : TritonConfig, io.kernel.toAlgKernel.TraceSafeR M.model A.extent s₀
@@ -682,7 +704,7 @@ def RunsSafely (io : KernelIO₂) (P : Nat → Prop := io.StandardLaunch) : Prop
     io.write pid + io.B ≤ A.extent io.out →
   ∀ (xs ys : Fin io.B → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B, s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
     (∀ j : Fin io.B, s₀.readMem io.in2 (io.read2 pid + j.val) = ys j) →
     (A.flattenKernel io.kernel.toAlgKernel).NoOverflow (A.flattenState s₀) ∧
@@ -736,7 +758,7 @@ def RunsSafely (io : KernelIO₃) (P : Nat → Prop := io.StandardLaunch) : Prop
   ∀ (xs : Fin io.B1 → ℝ) (ys : Fin io.B2 → ℝ) (zs : Fin io.B3 → ℝ)
       (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B1, s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
     (∀ j : Fin io.B2, s₀.readMem io.in2 (io.read2 pid + j.val) = ys j) →
     (∀ j : Fin io.B3, s₀.readMem io.in3 (io.read3 pid + j.val) = zs j) →
@@ -793,7 +815,7 @@ def RunsSafely (io : KernelIO₁ₓ₂) (P : Nat → Prop := io.StandardLaunch) 
     (∀ p ∈ io.scratch, p.win pid + p.len ≤ A.extent p.buf) →
   ∀ (xs : Fin io.Bin → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.Bin, s₀.readMem io.inp (io.read pid + j.val) = xs j) →
     (A.flattenKernel io.kernel.toAlgKernel).NoOverflow (A.flattenState s₀) ∧
       ∀ M : TritonConfig, io.kernel.toAlgKernel.TraceSafeR M.model A.extent s₀
@@ -846,7 +868,7 @@ def RunsSafely (io : KernelIO₃ₓ₂) (P : Nat → Prop := io.StandardLaunch) 
   ∀ (xs : Fin io.B1 → ℝ) (ys : Fin io.B2 → ℝ) (zs : Fin io.B3 → ℝ)
       (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B1, s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
     (∀ j : Fin io.B2, s₀.readMem io.in2 (io.read2 pid + j.val) = ys j) →
     (∀ j : Fin io.B3, s₀.readMem io.in3 (io.read3 pid + j.val) = zs j) →
@@ -904,7 +926,7 @@ def RunsSafely (io : MaskedKernelIO₁) (P : Nat → Prop := io.StandardLaunch) 
       p.2 pid + j.val < A.extent p.1) →
   ∀ (xs : Fin io.B → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B, io.mask pid j →
       s₀.readMem io.inp (io.read pid + j.val) = xs j) →
     (A.flattenKernel io.kernel.toAlgKernel).NoOverflow (A.flattenState s₀) ∧
@@ -959,7 +981,7 @@ def RunsSafely (io : MaskedKernelIO₂) (P : Nat → Prop := io.StandardLaunch) 
       p.2 pid + j.val < A.extent p.1) →
   ∀ (xs ys : Fin io.B → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B, io.mask pid j →
       s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
     (∀ j : Fin io.B, io.mask pid j →
@@ -1018,7 +1040,7 @@ def RunsSafely (io : MaskedKernelIO₃ₓ₂) (P : Nat → Prop := io.StandardLa
     (∀ j : Fin io.B, io.mask pid j → io.write2 pid + j.val < A.extent io.out2) →
   ∀ (xs ys zs : Fin io.B → ℝ) (s₀ : BlockState),
     s₀.pid = pid →
-    s₀.undef = (fun _ _ => 0) →
+    A.UndefShared s₀ →
     (∀ j : Fin io.B, io.mask pid j →
       s₀.readMem io.in1 (io.read1 pid + j.val) = xs j) →
     (∀ j : Fin io.B, io.mask pid j →

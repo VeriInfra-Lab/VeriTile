@@ -29,15 +29,15 @@ Design notes:
   `RegionBounds`, and active-lane addresses below the extent are exactly
   what keeps the flat images of distinct regions from colliding.
 
-- Masked loads read `s.undef region offset` on inactive real lanes, and
-  inactive-lane offsets are *not* bounded by the safety contracts, so the
-  bridge assumes the default `undef = 0` (which every practical state uses);
-  the flattened state's `undef` is definitionally `0`.
+- A masked-off lane reads `s.undef region address`, and its address is *not*
+  bounded by the safety contracts, so in the flat space it may fall on another
+  region. The bridge therefore takes states whose undefined values depend on
+  the flat address alone (`UndefShared`). Every choice of undefined values in
+  the flat space comes from such a state.
 -/
 
 import VeriTile.Triton.Core
 import VeriTile.Triton.Semantics
-import VeriTile.Triton.Semantics.BlockPadding
 import VeriTile.Triton.Memory.Bounds
 
 namespace VeriTile.Triton
@@ -143,13 +143,14 @@ noncomputable def readFlat (s : BlockState) (o' : Nat) : MemCell :=
 /-- The flattened state: all listed regions' cells are laid out inside `flat`
 at their allocated intervals (values translated); every other flat offset and
 every other region reads as the default cell. Registers are translated
-pointwise; `pids`/`numPids` are preserved; `undef` is the default `0` (see the
-design note in the module docstring). -/
+pointwise; `pids`/`numPids` are preserved. An undefined lane keeps its value at
+the shifted address when `UndefShared` holds. -/
 noncomputable def flattenState (s : BlockState) : BlockState where
   mem := fun r' o' => if r' = A.flat then A.readFlat s o' else MemCell.real 0
   regs := A.trRegs s.regs
   pids := s.pids
-  undef := fun _ _ => 0
+  undef := fun _ address => s.undef A.flat (address - A.base A.flat)
+  poison := s.poison
   numPids := s.numPids
 
 /-- Reading the flat image of an in-bounds `(r, o)` sees the translated
@@ -162,6 +163,73 @@ theorem flattenState_mem_addr (hd : A.Disjoint) (s : BlockState)
   rw [if_pos rfl]
   unfold readFlat
   rw [A.decode_addr hd hr ho]
+
+/-- The value of an undefined lane depends on its flat address alone: two names
+of one address give one value. A state like this exists for every choice of
+undefined values in the flat space. -/
+def UndefShared (s : BlockState) : Prop :=
+  ∀ (r r' : RegionName) (z z' : Int),
+    (A.base r : Int) + z = A.base r' + z' → s.undef r z = s.undef r' z'
+
+/-- Every choice `g` of undefined values in the flat space is the choice of a
+flattened state, so a statement about all `UndefShared` states covers it. -/
+theorem undefShared_of_flat (s : BlockState) (g : Int → Ext) :
+    let t := { s with undef := fun r z => g (A.base r + z) }
+    A.UndefShared t ∧ (A.flattenState t).undef A.flat = g :=
+  ⟨fun _ _ _ _ h => congrArg g h, funext fun z => congrArg g (by omega)⟩
+
+/-- States whose undefined lanes are zero satisfy `UndefShared`. -/
+theorem undefShared_of_zero {s : BlockState} (h : s.undef = fun _ _ => 0) :
+    A.UndefShared s := fun _ _ _ _ _ => by simp only [h]
+
+theorem flattenState_undef {s : BlockState} (hu : A.UndefShared s) (r : RegionName)
+    {z z' : Int} (h : z' = A.base r + z) :
+    (A.flattenState s).undef A.flat z' = s.undef r z :=
+  hu _ _ _ _ (by rw [h]; omega)
+
+/-- A poison lane does not depend on an address, so it keeps its integer. -/
+@[simp] theorem flattenState_toSignedInt (s : BlockState) (width : Nat) {shape : TileShape}
+    (i : TileIndex shape) (x : Ext) :
+    (A.flattenState s).toSignedInt width i x = s.toSignedInt width i x := rfl
+
+@[simp] theorem flattenState_shiftLane (s : BlockState) (t : IntType) (left : Bool)
+    {shape : TileShape} (i : TileIndex shape) (x count : Int) :
+    (A.flattenState s).shiftLane t left i x count = s.shiftLane t left i x count := rfl
+
+@[simp] theorem flattenState_toUnsignedInt (s : BlockState) (width : Nat) {shape : TileShape}
+    (i : TileIndex shape) (x : Ext) :
+    (A.flattenState s).toUnsignedInt width i x = s.toUnsignedInt width i x := rfl
+
+/-- An undefined lane has the same value at the shifted address. -/
+theorem flattenState_unspecifiedValue {s : BlockState} (hu : A.UndefShared s)
+    {d : TileDType} (hdt : d ≠ .ptr ∧ d ≠ .blockPtr) (r : RegionName)
+    {z z' : Int} (h : z' = A.base r + z) {type : Option IntType} :
+    (A.flattenState s).unspecifiedValue d A.flat z' type
+      = A.trCarrier d (s.unspecifiedValue d r z type) := by
+  cases d
+  all_goals first
+    | exact absurd rfl hdt.1
+    | exact absurd rfl hdt.2
+    | simp only [BlockState.unspecifiedValue, A.flattenState_undef hu r h]; rfl
+
+/-- Padding has the same value at the shifted address. -/
+theorem flattenState_paddingValue {s : BlockState} (hu : A.UndefShared s)
+    {d : TileDType} (hdt : d ≠ .ptr ∧ d ≠ .blockPtr) (padding : PaddingOption)
+    (r : RegionName) {z z' : Int} (h : z' = A.base r + z) :
+    (A.flattenState s).paddingValue d padding A.flat z'
+      = A.trCarrier d (s.paddingValue d padding r z) := by
+  cases padding with
+  | unspecified => exact A.flattenState_unspecifiedValue hu hdt r h (type := none)
+  | unspecifiedInt type => exact A.flattenState_unspecifiedValue hu hdt r h (type := some type)
+  | zero | nan =>
+      cases d
+      all_goals first
+        | exact absurd rfl hdt.1
+        | exact absurd rfl hdt.2
+        | rfl
+        | exact A.flattenState_unspecifiedValue (d := .int) hu (by decide) r h (type := none)
+        | exact A.flattenState_unspecifiedValue (d := .nat) hu (by decide) r h (type := none)
+        | exact A.flattenState_unspecifiedValue (d := .bool) hu (by decide) r h (type := none)
 
 /-! ## Syntax translation -/
 
@@ -217,6 +285,7 @@ def flattenOp (A : FlatAlloc) :
   | _, _, .bitOr bc a b => .bitOr bc (A.flattenOp a) (A.flattenOp b)
   | _, _, .bitXor bc a b => .bitXor bc (A.flattenOp a) (A.flattenOp b)
   | _, _, .shiftLeft bc a b => .shiftLeft bc (A.flattenOp a) (A.flattenOp b)
+  | _, _, .shiftIn t left bc a b => .shiftIn t left bc (A.flattenOp a) (A.flattenOp b)
   | _, _, .shiftRight bc a b => .shiftRight bc (A.flattenOp a) (A.flattenOp b)
   | _, _, .exp a => .exp (A.flattenOp a)
   | _, _, .libdeviceExp a => .libdeviceExp (A.flattenOp a)
@@ -316,6 +385,12 @@ def flattenOp (A : FlatAlloc) :
         (.add .int .nil (.constInt (A.base r)) (A.flattenOp bo)) ps bs
         (strides.attach.map fun ⟨stride,_⟩ => A.flattenOp stride)
         (offs.attach.map fun ⟨off,_⟩ => A.flattenOp off)
+  | _, _, .makeBlockPtrDynShape r bo ps bs strides offs =>
+      .makeBlockPtrDynShape A.flat
+        (.add .int .nil (.constInt (A.base r)) (A.flattenOp bo))
+        (ps.attach.map fun ⟨extent,_⟩ => A.flattenOp extent) bs
+        (strides.attach.map fun ⟨stride,_⟩ => A.flattenOp stride)
+        (offs.attach.map fun ⟨off,_⟩ => A.flattenOp off)
   | _, _, .advanceBlockPtr p ds => .advanceBlockPtr (A.flattenOp p) ds
   | _, _, .advanceBlockPtrDyn p ds =>
       .advanceBlockPtrDyn (A.flattenOp p) (ds.map A.flattenOp)
@@ -382,9 +457,9 @@ def flattenStmt (A : FlatAlloc) : Stmt → Stmt
       .store d sh (A.flattenAccess mem) (A.flattenOp v) (A.flattenMask mask)
   | .atomicAdd nd sh mem v mask width =>
       .atomicAdd nd sh (A.flattenAccess mem) (A.flattenOp v) (A.flattenMask mask) width
-  | .atomicRMW op d sh mem input extra mask dest =>
+  | .atomicRMW op d sh mem input extra mask dest resultType =>
       .atomicRMW op d sh (A.flattenAccess mem) (A.flattenOp input)
-        (extra.map A.flattenOp) (A.flattenMask mask) dest
+        (extra.map A.flattenOp) (A.flattenMask mask) dest resultType
   | .forLoop idx n body => .forLoop idx n (A.flattenStmts body)
   | .forRange idx start stop step body =>
       .forRange idx start stop step (A.flattenStmts body)
@@ -563,6 +638,7 @@ def Op.FlattenOk : Op dtype shape → Prop
   | .bitOr _ a b => a.FlattenOk ∧ b.FlattenOk
   | .bitXor _ a b => a.FlattenOk ∧ b.FlattenOk
   | .shiftLeft _ a b => a.FlattenOk ∧ b.FlattenOk
+  | .shiftIn _ _ _ a b => a.FlattenOk ∧ b.FlattenOk
   | .shiftRight _ a b => a.FlattenOk ∧ b.FlattenOk
   | .exp a => a.FlattenOk
   | .libdeviceExp a => a.FlattenOk
@@ -651,6 +727,10 @@ def Op.FlattenOk : Op dtype shape → Prop
   | .makeBlockPtrDynMetadata _ base _ _ strides offsets =>
       base.FlattenOk ∧ (∀ stride ∈ strides,stride.FlattenOk) ∧
         ∀ off ∈ offsets,off.FlattenOk
+  | .makeBlockPtrDynShape _ base shape _ strides offsets =>
+      base.FlattenOk ∧ (∀ extent ∈ shape,extent.FlattenOk) ∧
+        (∀ stride ∈ strides,stride.FlattenOk) ∧
+        ∀ off ∈ offsets,off.FlattenOk
   | .advanceBlockPtr ptr _ => ptr.FlattenOk
   | .advanceBlockPtrDyn ptr deltas =>
       ptr.FlattenOk ∧ ∀ delta ∈ deltas, delta.FlattenOk
@@ -717,6 +797,7 @@ def Op.FlattenOkR : Op dtype shape → Prop
   | .bitOr _ a b => a.FlattenOkR ∧ b.FlattenOkR
   | .bitXor _ a b => a.FlattenOkR ∧ b.FlattenOkR
   | .shiftLeft _ a b => a.FlattenOkR ∧ b.FlattenOkR
+  | .shiftIn _ _ _ a b => a.FlattenOkR ∧ b.FlattenOkR
   | .shiftRight _ a b => a.FlattenOkR ∧ b.FlattenOkR
   | .exp a => a.FlattenOkR
   | .libdeviceExp a => a.FlattenOkR
@@ -802,6 +883,10 @@ def Op.FlattenOkR : Op dtype shape → Prop
       base.FlattenOkR ∧ ∀ off ∈ offsets, off.FlattenOkR
   | .makeBlockPtrDynMetadata _ base _ _ strides offsets =>
       base.FlattenOkR ∧ (∀ stride ∈ strides,stride.FlattenOkR) ∧
+        ∀ off ∈ offsets,off.FlattenOkR
+  | .makeBlockPtrDynShape _ base shape _ strides offsets =>
+      base.FlattenOkR ∧ (∀ extent ∈ shape,extent.FlattenOkR) ∧
+        (∀ stride ∈ strides,stride.FlattenOkR) ∧
         ∀ off ∈ offsets,off.FlattenOkR
   | .advanceBlockPtr ptr _ => ptr.FlattenOkR
   | .advanceBlockPtrDyn ptr deltas =>
@@ -1047,6 +1132,104 @@ theorem evalOp_shiftAdd {sh : TileShape} (b : Nat) (off : Op .nat sh)
           simp [hoff, FlatAlloc.shiftBroadcast, Tile.bop, NumericDType.nat_add]
 
 
+/-! ## The integer inside a translated offset -/
+
+/-- The number a natural-number literal names. -/
+private def Op.constNat? : {d : TileDType} → {sh : TileShape} → Op d sh → Option Nat
+  | _, _, .constNat n => some n
+  | _, _, _ => none
+
+private theorem Op.constNat?_some {d : TileDType} {sh : TileShape} (e : Op d sh) (n : Nat)
+    (h : e.constNat? = some n) : d = .nat ∧ sh = [] ∧ HEq e (Op.constNat n) := by
+  cases e with
+  | constNat m => cases h; exact ⟨rfl, rfl, HEq.rfl⟩
+  | _ => cases h
+
+private theorem FlatAlloc.constNat?_flattenOp (A : FlatAlloc) {d : TileDType} {sh : TileShape}
+    (e : Op d sh) : (A.flattenOp e).constNat? = e.constNat? := by
+  cases e with
+  | load _ access mask => cases access <;> cases mask <;> simp only [FlatAlloc.flattenOp] <;> rfl
+  | _ => simp only [FlatAlloc.flattenOp] <;> rfl
+
+/-- Translation keeps the integer inside an offset. -/
+theorem FlatAlloc.signedOffset?_flattenOp (A : FlatAlloc) {d : TileDType} {sh : TileShape}
+    (off : Op d sh) :
+    match off.signedOffset? with
+    | some z => ∃ small, (A.flattenOp off).signedOffset?
+        = some ⟨z.inner, A.flattenOp z.op, z.lane, z.base, small⟩
+    | none => (A.flattenOp off).signedOffset? = none := by
+  fun_induction Op.signedOffset? off with
+  | case1 _ c offset ih =>
+      rw [FlatAlloc.flattenOp]
+      cases hz : offset.signedOffset? with
+      | none => simp only [hz] at ih; simp [Op.signedOffset?, ih]
+      | some z =>
+          simp only [hz] at ih
+          obtain ⟨small, ih⟩ := ih
+          simp [Op.signedOffset?, ih]
+          omega
+  | case2 _ offset =>
+      rw [FlatAlloc.flattenOp]
+      exact ⟨_, rfl⟩
+  | case3 _ _ bc base offset ih =>
+      rw [FlatAlloc.flattenOp, FlatAlloc.flattenOp]
+      cases hz : offset.signedOffset? with
+      | none => simp only [hz] at ih; simp [Op.signedOffset?, ih]
+      | some z =>
+          simp only [hz] at ih
+          obtain ⟨small, ih⟩ := ih
+          simp [Op.signedOffset?, ih]
+          omega
+  | case4 _ _ off h1 h2 h3 =>
+      cases off with
+      | add nd bc a b =>
+          rw [FlatAlloc.flattenOp]
+          cases nd with
+          | nat =>
+              have hn := A.constNat?_flattenOp a
+              generalize A.flattenOp a = translated at hn ⊢
+              refine Op.signedOffset?.eq_4 _ _ _ (fun _ _ _ h => by cases h) (fun _ _ h => by cases h)
+                fun _ base _ _ _ h => ?_
+              cases h
+              obtain ⟨_, _, ha⟩ := Op.constNat?_some a base hn.symm
+              cases ha
+              exact h3 _ _ _ _ rfl HEq.rfl
+          | _ => rfl
+      | natRequire => exact (h1 _ _ rfl HEq.rfl).elim
+      | castIntToNat => exact (h2 _ rfl HEq.rfl).elim
+      | load _ access mask =>
+          cases access <;> cases mask <;> rw [FlatAlloc.flattenOp.eq_def] <;> rfl
+      | _ => rw [FlatAlloc.flattenOp]; rfl
+
+theorem FlatAlloc.shiftBroadcast_rightIndex : (sh : TileShape) →
+    (FlatAlloc.shiftBroadcast sh).rightIndex = id
+  | [] => rfl
+  | _ :: _ => rfl
+
+/-- The signed lanes of the translated offset are those of the source offset,
+shifted by `b`. -/
+theorem FlatAlloc.signedLanes_shiftAdd (A : FlatAlloc) {sh : TileShape} (b : Nat)
+    (off : Op .nat sh) (s : BlockState) (offsets : Tile .nat sh)
+    (h : ∀ z, off.signedOffset? = some z →
+      evalOp (A.flattenOp z.op) (A.flattenState s) = evalOp z.op s) :
+    (Op.add .nat (FlatAlloc.shiftBroadcast sh) (.constNat b) (A.flattenOp off) :
+        Op .nat sh).signedLanes (A.flattenState s) ⟨fun i => b + offsets.data i⟩
+      = (off.signedLanes s offsets).map fun lanes i => (b : Int) + lanes i := by
+  have hz := A.signedOffset?_flattenOp off
+  cases hs : off.signedOffset? with
+  | none =>
+      simp only [hs] at hz
+      simp [Op.signedLanes, Op.signedOffset?, hs, hz]
+  | some z =>
+      simp only [hs] at hz
+      obtain ⟨small, hz⟩ := hz
+      have he := h z hs
+      cases hv : evalOp z.op s with
+      | none => simp [Op.signedLanes, Op.signedOffset?, hs, hz, he, hv]
+      | some v =>
+          simp [Op.signedLanes, Op.signedOffset?, hs, hz, he, hv,
+            FlatAlloc.shiftBroadcast_rightIndex, add_assoc]
+
 /-! ## Per-state safety (bridge v1.2)
 
 `Op.MemorySafe` quantifies its active-address bounds over **all** states,
@@ -1061,7 +1244,12 @@ in). `∀`-state `MemorySafe` users can always specialize. -/
 set_option maxHeartbeats 1600000 in
 /-- Single-state analogue of `Op.MemorySafe`: every load's active lanes are
 in bounds **in the given state** (subterms recurse at the same state, since
-expression evaluation never changes it). -/
+expression evaluation never changes it).
+
+It also asks that no lane is poison: each converted float has a value in the
+integer type, and each shift count lies in `[0, width)`. LLVM gives a poison
+lane no value at all, and every operation on it is poison again, so a statement
+about the run says nothing about the compiled kernel once such a lane exists. -/
 def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .const _ => True
   | .constFloat _ _ => True
@@ -1086,10 +1274,13 @@ def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .castNatToInt e => e.SafeAt bounds s
   | .negFloat _ e => e.SafeAt bounds s
   | .absFloat _ e => e.SafeAt bounds s
-  | .floatToInt _ _ _ e => e.SafeAt bounds s
-  | .floatToNat _ _ _ e => e.SafeAt bounds s
+  | .floatToInt _ src width e => e.SafeAt bounds s ∧
+      ∀ v, evalOp e s = some v → ∀ i, ((src.toExt (v.data i)).truncSigned width).isSome
+  | .floatToNat _ src width e => e.SafeAt bounds s ∧
+      ∀ v, evalOp e s = some v → ∀ i, ((src.toExt (v.data i)).truncUnsigned width).isSome
   | .castIntToNat e => e.SafeAt bounds s
-  | .castRealToInt8 e => e.SafeAt bounds s
+  | .castRealToInt8 e => e.SafeAt bounds s ∧
+      ∀ v, evalOp e s = some v → ∀ i, ((v.data i : Ext).truncSigned 8).isSome
   | .decodeFloat8E5 _ e => e.SafeAt bounds s
   | .add _ _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .sub _ _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
@@ -1102,6 +1293,8 @@ def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .bitOr _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .bitXor _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .shiftLeft _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
+  | .shiftIn t _ _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s ∧
+      ∀ v, evalOp b s = some v → ∀ i, (0 : Int) ≤ v.data i ∧ (v.data i : Int) < t.width
   | .shiftRight _ a b => a.SafeAt bounds s ∧ b.SafeAt bounds s
   | .exp a => a.SafeAt bounds s
   | .libdeviceExp a => a.SafeAt bounds s
@@ -1188,6 +1381,10 @@ def Op.SafeAt (bounds : RegionBounds) (s : BlockState) : Op dtype shape → Prop
   | .makeBlockPtrDynMetadata _ base _ _ strides offsets =>
       base.SafeAt bounds s ∧ (∀ stride ∈ strides,stride.SafeAt bounds s) ∧
         ∀ off ∈ offsets,off.SafeAt bounds s
+  | .makeBlockPtrDynShape _ base shape _ strides offsets =>
+      base.SafeAt bounds s ∧ (∀ extent ∈ shape,extent.SafeAt bounds s) ∧
+        (∀ stride ∈ strides,stride.SafeAt bounds s) ∧
+        ∀ off ∈ offsets,off.SafeAt bounds s
   | .advanceBlockPtr ptr _ => ptr.SafeAt bounds s
   | .advanceBlockPtrDyn ptr deltas =>
       ptr.SafeAt bounds s ∧ ∀ delta ∈ deltas, delta.SafeAt bounds s
@@ -1227,6 +1424,32 @@ private theorem mapM_data_flatten {dtype : TileDType} (A : FlatAlloc) (s' s : Bl
           rw [mapM_data_flatten A s' s rest
             (fun off hoff => h off (List.mem_cons_of_mem _ hoff))]
 
+/-! A condition on an offset holds of the integer inside it. -/
+
+theorem Op.signedOffset?_flattenOk {d : TileDType} {sh : TileShape} {off : Op d sh}
+    {z : SignedOffset sh (sizeOf off)} (hz : off.signedOffset? = some z)
+    (h : off.FlattenOk) : z.op.FlattenOk :=
+  Op.signedOffset?_induct (P := fun e => e.FlattenOk)
+    (fun _ _ h => by simp only [Op.FlattenOk] at h; exact h.2)
+    (fun _ h => by simpa only [Op.FlattenOk] using h)
+    (fun _ _ _ h => by simp only [Op.FlattenOk] at h; exact h.2) off z hz h
+
+theorem Op.signedOffset?_flattenOkR {d : TileDType} {sh : TileShape} {off : Op d sh}
+    {z : SignedOffset sh (sizeOf off)} (hz : off.signedOffset? = some z)
+    (h : off.FlattenOkR) : z.op.FlattenOkR :=
+  Op.signedOffset?_induct (P := fun e => e.FlattenOkR)
+    (fun _ _ h => by simp only [Op.FlattenOkR] at h; exact h.2)
+    (fun _ h => by simpa only [Op.FlattenOkR] using h)
+    (fun _ _ _ h => by simp only [Op.FlattenOkR] at h; exact h.2) off z hz h
+
+theorem Op.signedOffset?_safeAt {d : TileDType} {sh : TileShape} {off : Op d sh}
+    {z : SignedOffset sh (sizeOf off)} {bounds : RegionBounds} {s : BlockState} (hz : off.signedOffset? = some z)
+    (h : off.SafeAt bounds s) : z.op.SafeAt bounds s :=
+  Op.signedOffset?_induct (P := fun e => e.SafeAt bounds s)
+    (fun _ _ h => by simp only [Op.SafeAt] at h; exact h.2)
+    (fun _ h => by simpa only [Op.SafeAt] using h)
+    (fun _ _ _ h => by simp only [Op.SafeAt] at h; exact h.2) off z hz h
+
 set_option maxHeartbeats 3200000 in
 /-- **Op-level bridge**: on the `FlattenOk` fragment, evaluating the
 translated op in the flattened state returns the translated value. The
@@ -1237,7 +1460,7 @@ membership in the allocation's region list (regions outside it have extent
 theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) :
     ∀ {d : TileDType} {sh : TileShape} (e : Op d sh) (s : BlockState),
-      e.SafeAt A.extent s → e.FlattenOk → s.undef = (fun _ _ => 0) →
+      e.SafeAt A.extent s → e.FlattenOk → A.UndefShared s →
       evalOp (A.flattenOp e) (A.flattenState s)
         = (evalOp e s).map A.trTile
   | _, _, .const c, s, _, _, _ => by
@@ -1325,13 +1548,13 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
   | _, _, .floatToInt _ src _ a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
-      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+      simp only [flattenOp, evalOp, A.flattenState_toSignedInt, evalOp_flatten A hd hcov a s hms.1 hok hu,
         A.trTileFun_data src.toTileDType_ne_ptr src.toTileDType_ne_blockPtr,
         A.trTileFun_data (d := .int) (by decide) (by decide), Option.map_id, id_eq]
   | _, _, .floatToNat _ src _ a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
-      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+      simp only [flattenOp, evalOp, A.flattenState_toUnsignedInt, evalOp_flatten A hd hcov a s hms.1 hok hu,
         A.trTileFun_data src.toTileDType_ne_ptr src.toTileDType_ne_blockPtr,
         A.trTileFun_data (d := .nat) (by decide) (by decide), Option.map_id, id_eq]
   | _, _, .castFloat src dst a, s, hms, hok, hu => by
@@ -1516,6 +1739,16 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
         evalOp_flatten A hd hcov a s hma hka hu,
         evalOp_flatten A hd hcov b s hmb hkb hu,
         A.trTileFun_data (d := .nat) (by decide) (by decide),
+        Option.map_id, id_eq]
+  | _, _, .shiftIn t left bc a b, s, hms, hok, hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      obtain ⟨hma, hmb, _⟩ := hms
+      obtain ⟨hka, hkb⟩ := hok
+      simp only [flattenOp, evalOp, A.flattenState_shiftLane,
+        evalOp_flatten A hd hcov a s hma hka hu,
+        evalOp_flatten A hd hcov b s hmb hkb hu,
+        A.trTileFun_data (d := .int) (by decide) (by decide),
         Option.map_id, id_eq]
   | _, _, .shiftRight bc a b, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
@@ -1818,7 +2051,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
   | _, _, .castRealToInt8 a, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
-      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms hok hu,
+      simp only [flattenOp, evalOp, evalOp_flatten A hd hcov a s hms.1 hok hu,
         A.trTileFun_data (d := .real) (by decide) (by decide),
         A.trTileFun_data (d := .int) (by decide) (by decide),
         Option.map_id, id_eq]
@@ -2179,6 +2412,54 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
               | none => rfl
               | some offsetValues =>
                   simp [Tile.bop,NumericDType.add,FlatAlloc.trTile,FlatAlloc.trCarrier,FlatAlloc.addr]
+  | _, _, .makeBlockPtrDynShape r bo ps bs strides offs,s,hms,hok,hu => by
+      simp only [Op.SafeAt] at hms
+      simp only [Op.FlattenOk] at hok
+      obtain ⟨hkb,hkshape,hkstrides,hkoffs⟩ := hok
+      obtain ⟨hmb,hmshape,hmstrides,hmoffs⟩ := hms
+      have hshape : ∀ extent ∈ ps,
+          evalOp (A.flattenOp extent) (A.flattenState s)=evalOp extent s :=
+        fun extent member => by
+          rw [evalOp_flatten A hd hcov extent s (hmshape extent member) (hkshape extent member) hu,
+            A.trTileFun_data (d:=.int) (by decide) (by decide),Option.map_id,id_eq]
+      have hstrides : ∀ stride ∈ strides,
+          evalOp (A.flattenOp stride) (A.flattenState s)=evalOp stride s :=
+        fun stride member => by
+          rw [evalOp_flatten A hd hcov stride s (hmstrides stride member) (hkstrides stride member) hu,
+            A.trTileFun_data (d:=.int) (by decide) (by decide),Option.map_id,id_eq]
+      have hoffsets : ∀ off ∈ offs,
+          evalOp (A.flattenOp off) (A.flattenState s)=evalOp off s :=
+        fun off member => by
+          rw [evalOp_flatten A hd hcov off s (hmoffs off member) (hkoffs off member) hu,
+            A.trTileFun_data (d:=.int) (by decide) (by decide),Option.map_id,id_eq]
+      have hattachE : (ps.attach.map fun value => A.flattenOp value.1)=ps.map A.flattenOp := by simp
+      have hattachS : (strides.attach.map fun value => A.flattenOp value.1)=strides.map A.flattenOp := by simp
+      have hattachO : (offs.attach.map fun value => A.flattenOp value.1)=offs.map A.flattenOp := by simp
+      simp only [flattenOp,evalOp,
+        evalOp_flatten A hd hcov bo s hmb hkb hu,
+        A.trTileFun_data (d:=.int) (by decide) (by decide),Option.map_id,id_eq]
+      cases hbase : evalOp bo s with
+      | none => rfl
+      | some base =>
+          rw [hattachE,mapM_data_flatten A (A.flattenState s) s ps hshape]
+          cases hextent : ps.mapM (fun extent => do
+              let value ← evalOp extent s
+              some (value.data PUnit.unit)) with
+          | none => rfl
+          | some extentValues =>
+              rw [hattachS,mapM_data_flatten A (A.flattenState s) s strides hstrides]
+              cases hstride : strides.mapM (fun stride => do
+                  let value ← evalOp stride s
+                  some (value.data PUnit.unit)) with
+              | none => rfl
+              | some strideValues =>
+                  rw [hattachO,mapM_data_flatten A (A.flattenState s) s offs hoffsets]
+                  cases hoffset : offs.mapM (fun off => do
+                      let value ← evalOp off s
+                      some (value.data PUnit.unit)) with
+                  | none => rfl
+                  | some offsetValues =>
+                      simp [Tile.bop,NumericDType.add,FlatAlloc.trTile,FlatAlloc.trCarrier,FlatAlloc.addr]
   | _, _, .advanceBlockPtr p ds, s, hms, hok, hu => by
       simp only [Op.SafeAt] at hms
       simp only [Op.FlattenOk] at hok
@@ -2207,11 +2488,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
               some (v.data PUnit.unit)) <;>
             simp [FlatAlloc.trTile, FlatAlloc.trCarrier_advance]
   | _, _, .load d mem mask padding, s, hms, hok, hu => by
-      have hnan : padding ≠ .nan := by
-        cases mem <;> cases mask <;> (simp only [Op.FlattenOk] at hok; exact hok.1)
-      rw [FlatAlloc.flattenOp_load (padding := padding),
-        evalOp_load_padding_of_undef_zero _ _ _ _ _ (show (A.flattenState s).undef = fun _ _ => 0 from rfl) hnan,
-        evalOp_load_padding_of_undef_zero _ _ _ _ _ hu hnan]
+      rw [FlatAlloc.flattenOp_load (padding := padding)]
       cases mem with
       | region r off =>
           cases mask with
@@ -2265,21 +2542,30 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
                 rw [evalOp_flatten A hd hcov m s hmsmask hokmask hu,
                   A.trTileFun_data (d := .bool) (by decide) (by decide),
                   Option.map_id, id_eq]
+              have IHz : ∀ z, off.signedOffset? = some z →
+                  evalOp (A.flattenOp z.op) (A.flattenState s) = evalOp z.op s := by
+                intro z hz
+                have := z.small
+                rw [evalOp_flatten A hd hcov z.op s
+                    (Op.signedOffset?_safeAt hz hmsmem) (Op.signedOffset?_flattenOk hz hokmem) hu,
+                  A.trTileFun_data (d := .int) (by decide) (by decide),
+                  Option.map_id, id_eq]
+              simp only [FlatAlloc.flattenAccess, FlatAlloc.flattenMask]
+              rw [evalOp_load_region_mask, evalOp_load_region_mask, evalOp_shiftAdd, IHoff, IHm]
               cases hoffs : evalOp off s with
-              | none =>
-                  simp [FlatAlloc.flattenAccess, FlatAlloc.flattenMask, evalOp,
-                    evalOp_shiftAdd, IHoff, hoffs]
+              | none => rfl
               | some offs =>
+                  simp only [Option.map_some, Option.bind_eq_bind, Option.bind_some]
+                  rw [A.signedLanes_shiftAdd _ off s offs IHz]
+                  cases hlanes : off.signedLanes s offs with
+                  | none => rfl
+                  | some lanes =>
                   cases hm : evalOp m s with
-                  | none =>
-                      simp [FlatAlloc.flattenAccess, FlatAlloc.flattenMask,
-                        evalOp, evalOp_shiftAdd, IHoff, hoffs, IHm, hm]
+                  | none => rfl
                   | some ms =>
-                      simp only [FlatAlloc.flattenAccess, FlatAlloc.flattenMask,
-                        evalOp, evalOp_shiftAdd, IHoff, hoffs, IHm, hm,
-                        Option.map_some]
+                      simp only [Option.map_some, Option.bind_some]
                       refine congrArg some (Tile.ext fun i => ?_)
-                      simp only [reduceIte, FlatAlloc.trTile, Region.cast_cast, Region.cast_self]
+                      simp only [FlatAlloc.trTile, Region.cast_cast, Region.cast_self]
                       by_cases hact : ms.data i = true
                       · have hbound : offs.data i < A.extent (Region.cast r) :=
                           haddr offs hoffs i ⟨ms, hm, hact⟩
@@ -2294,11 +2580,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           A.trCarrier_data hdt.1 hdt.2]
                       · simp only [Bool.not_eq_true] at hact
                         simp only [hact, Bool.false_eq_true, if_false]
-                        cases d
-                        all_goals first
-                          | exact absurd rfl hdt.1
-                          | exact absurd rfl hdt.2
-                          | simp [hu, FlatAlloc.flattenState, FlatAlloc.trCarrier]
+                        exact A.flattenState_unspecifiedValue hu hdt (Region.cast r) rfl
           | maskOther m other =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
@@ -2446,11 +2728,7 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           A.trCarrier_data hdt.1 hdt.2]
                       · simp only [Bool.not_eq_true] at hact
                         simp only [hact, Bool.false_eq_true, if_false]
-                        cases d
-                        all_goals first
-                          | exact absurd rfl hdt.1
-                          | exact absurd rfl hdt.2
-                          | simp [hu, FlatAlloc.flattenState, FlatAlloc.trCarrier]
+                        exact A.flattenState_unspecifiedValue hu hdt (ps.data i).1 rfl
           | maskOther m other =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
@@ -2551,8 +2829,9 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
                     rw [A.flattenState_readMemValue hd s hreg hbound.2 d hdt,
                       A.trCarrier_data hdt.1 hdt.2]
                   · simp only [Bool.not_eq_true] at hib
-                    simp only [hib, Bool.false_eq_true, if_false, BlockState.paddingValue_zero]
-                    rw [A.trCarrier_data hdt.1 hdt.2]
+                    simp only [hib, Bool.false_eq_true, if_false]
+                    exact A.flattenState_paddingValue hu hdt padding _
+                      (A.trCarrier_blockPtr_address _ _)
           | mask m =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
@@ -2600,15 +2879,16 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           rw [A.flattenState_readMemValue hd s hreg hbound.2 d hdt,
                             A.trCarrier_data hdt.1 hdt.2]
                         · simp only [Bool.not_eq_true] at hib
-                          simp only [hib, Bool.false_eq_true, if_false, BlockState.paddingValue_zero]
-                          rw [A.trCarrier_data hdt.1 hdt.2]
+                          simp only [hib, Bool.false_eq_true, if_false]
+                          exact A.flattenState_paddingValue hu hdt padding _
+                            (A.trCarrier_blockPtr_address _ _)
                       · simp only [Bool.not_eq_true] at hact
                         simp only [hact, Bool.false_eq_true, if_false]
-                        cases d
-                        all_goals first
-                          | exact absurd rfl hdt.1
-                          | exact absurd rfl hdt.2
-                          | simp [hu, FlatAlloc.flattenState, FlatAlloc.trCarrier]
+                        split_ifs
+                        · exact A.flattenState_unspecifiedValue hu hdt _
+                            (A.trCarrier_blockPtr_address _ _)
+                        · exact A.flattenState_paddingValue hu hdt padding _
+                            (A.trCarrier_blockPtr_address _ _)
           | maskOther m other =>
               simp only [Op.SafeAt] at hms
               simp only [Op.FlattenOk] at hok
@@ -2667,11 +2947,14 @@ theorem FlatAlloc.evalOp_flatten (A : FlatAlloc) (hd : A.Disjoint)
                                   d hdt,
                                 A.trCarrier_data hdt.1 hdt.2]
                             · simp only [Bool.not_eq_true] at hib
-                              simp only [hib, Bool.false_eq_true, if_false, BlockState.paddingValue_zero]
-                              rw [A.trCarrier_data hdt.1 hdt.2]
+                              simp only [hib, Bool.false_eq_true, if_false]
+                              exact A.flattenState_paddingValue hu hdt padding _
+                                (A.trCarrier_blockPtr_address _ _)
                           · simp only [Bool.not_eq_true] at hact
                             simp only [hact, Bool.false_eq_true, if_false]
                             rw [A.trCarrier_data hdt.1 hdt.2]
+termination_by _ _ op => sizeOf op
+decreasing_by all_goals first | decreasing_tactic | (subst_eqs; simp; omega)
 
 /-! ## State-level commutation (B3a)
 
@@ -2833,7 +3116,7 @@ def Stmt.TraceSafe (bounds : RegionBounds) : Stmt → BlockState → Prop
   | .atomicAdd _ _ mem val mask _, s =>
       mem.SafeAt bounds s ∧ val.SafeAt bounds s ∧ mask.SafeAt bounds s ∧
       mem.ActiveAddressSafe bounds s (mask.Active s)
-  | .atomicRMW _ _ _ mem input extra mask _, s =>
+  | .atomicRMW _ _ _ mem input extra mask _ _, s =>
       mem.SafeAt bounds s ∧ input.SafeAt bounds s ∧
       extra.elim True (·.SafeAt bounds s) ∧ mask.SafeAt bounds s ∧
       mem.ActiveAddressSafe bounds s (mask.Active s)
@@ -3363,13 +3646,14 @@ theorem stepAtomicRMWRaw_inv {op : RMWOp} {dtype : TileDType}
     {shape : TileShape} {mem : MemAccess dtype shape}
     {input : Op dtype shape} {extraInput : Option (Op dtype shape)}
     {mask : MaskOpt dtype shape} {dest : Option RegName} {s s' : BlockState}
-    (h : stepAtomicRMWRaw op dtype shape mem input extraInput mask dest s
+    {resultType : Option IntType}
+    (h : stepAtomicRMWRaw op dtype shape mem input extraInput mask dest s resultType
       = some s') :
     ∃ inputs extraFn active s1 rets,
       evalOp input s = some inputs ∧
       rmwExtras extraInput s = some extraFn ∧
       rmwActive mask s = some active ∧
-      rmwDispatch op mem inputs extraFn active s = some (s1, rets) ∧
+      rmwDispatch op mem inputs extraFn active s resultType = some (s1, rets) ∧
       rmwCommit dest s1 rets = some s' := by
   unfold stepAtomicRMWRaw at h
   cases h1 : evalOp input s with
@@ -3378,22 +3662,22 @@ theorem stepAtomicRMWRaw_inv {op : RMWOp} {dtype : TileDType}
       rw [h1] at h
       replace h : (rmwExtras extraInput s).bind (fun extraFn =>
           (rmwActive mask s).bind (fun active =>
-            (rmwDispatch op mem inputs extraFn active s).bind (fun x =>
+            (rmwDispatch op mem inputs extraFn active s resultType).bind (fun x =>
               rmwCommit dest x.1 x.2))) = some s' := h
       cases h2 : rmwExtras extraInput s with
       | none => rw [h2] at h; exact absurd h (by simp)
       | some extraFn =>
           rw [h2] at h
           replace h : (rmwActive mask s).bind (fun active =>
-              (rmwDispatch op mem inputs extraFn active s).bind (fun x =>
+              (rmwDispatch op mem inputs extraFn active s resultType).bind (fun x =>
                 rmwCommit dest x.1 x.2)) = some s' := h
           cases h3 : rmwActive mask s with
           | none => rw [h3] at h; exact absurd h (by simp)
           | some active =>
               rw [h3] at h
-              replace h : (rmwDispatch op mem inputs extraFn active s).bind
+              replace h : (rmwDispatch op mem inputs extraFn active s resultType).bind
                   (fun x => rmwCommit dest x.1 x.2) = some s' := h
-              cases h4 : rmwDispatch op mem inputs extraFn active s with
+              cases h4 : rmwDispatch op mem inputs extraFn active s resultType with
               | none => rw [h4] at h; exact absurd h (by simp)
               | some x =>
                   obtain ⟨s1, rets⟩ := x
@@ -3407,8 +3691,8 @@ theorem rmwDispatch_undef {dtype : TileDType} {shape : TileShape}
     {op : RMWOp} {mem : MemAccess dtype shape} {inputs : Tile dtype shape}
     {extraFn : Option (TileIndex shape → TileCarrier dtype)}
     {active : TileIndex shape → Bool} {s s' : BlockState}
-    {rets : Tile dtype shape}
-    (h : rmwDispatch op mem inputs extraFn active s = some (s', rets)) :
+    {rets : Tile dtype shape} {resultType : Option IntType}
+    (h : rmwDispatch op mem inputs extraFn active s resultType = some (s', rets)) :
     s'.undef = s.undef := by
   cases mem with
   | region r off =>
@@ -3417,7 +3701,12 @@ theorem rmwDispatch_undef {dtype : TileDType} {shape : TileShape}
       | none => rw [hoffs] at h; exact absurd h (by simp)
       | some offs =>
           rw [hoffs] at h
-          exact foldAtomicRMW_undef _ s s' _ rets h
+          simp only [Option.bind_eq_bind, Option.bind_some] at h
+          cases hl : off.signedLanes s offs with
+          | none => rw [hl] at h; exact absurd h (by simp)
+          | some lanes =>
+              rw [hl] at h
+              exact foldAtomicRMW_undef _ s s' _ rets h
   | ptr p =>
       simp only [rmwDispatch] at h
       cases hps : evalOp p s with
@@ -3442,7 +3731,8 @@ theorem stepAtomicRMWRaw_undef {op : RMWOp} {dtype : TileDType}
     {shape : TileShape} {mem : MemAccess dtype shape}
     {input : Op dtype shape} {extraInput : Option (Op dtype shape)}
     {mask : MaskOpt dtype shape} {dest : Option RegName} {s s' : BlockState}
-    (h : stepAtomicRMWRaw op dtype shape mem input extraInput mask dest s
+    {resultType : Option IntType}
+    (h : stepAtomicRMWRaw op dtype shape mem input extraInput mask dest s resultType
       = some s') :
     s'.undef = s.undef := by
   obtain ⟨inputs, extraFn, active, s1, rets, -, -, -, h4, h5⟩ :=
@@ -3470,7 +3760,7 @@ theorem rmwExtras_flatten (hd : A.Disjoint)
     (extra : Option (Op d sh)) (s : BlockState)
     (hms : extra.elim True (·.SafeAt A.extent s))
     (hok : extra.elim True (·.FlattenOk))
-    (hu : s.undef = (fun _ _ => 0)) :
+    (hu : A.UndefShared s) :
     rmwExtras (extra.map A.flattenOp) (A.flattenState s)
       = rmwExtras extra s := by
   cases extra with
@@ -3485,7 +3775,7 @@ theorem rmwActive_flatten (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0)
     {d : TileDType} {sh : TileShape} (mask : MaskOpt d sh) (s : BlockState)
     (hms : mask.SafeAt A.extent s) (hok : mask.FlattenOkC)
-    (hu : s.undef = (fun _ _ => 0)) :
+    (hu : A.UndefShared s) :
     rmwActive (A.flattenMask mask) (A.flattenState s) = rmwActive mask s := by
   cases mask with
   | none => rfl
@@ -3540,13 +3830,14 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
     (mem : MemAccess d sh) (inputs : Tile d sh)
     (extraFn : Option (TileIndex sh → TileCarrier d))
     (act : TileIndex sh → Bool) (s : BlockState) {mask : MaskOpt d sh}
+    (resultType : Option IntType)
     (hact : rmwActive mask s = some act)
     (hmsmem : mem.SafeAt A.extent s) (hokmem : mem.FlattenOkC)
     (haddr : mem.ActiveAddressSafe A.extent s (mask.Active s))
-    (hu : s.undef = (fun _ _ => 0)) :
+    (hu : A.UndefShared s) :
     rmwDispatch op (A.flattenAccess mem) inputs extraFn act
-        (A.flattenState s)
-      = (rmwDispatch op mem inputs extraFn act s).map
+        (A.flattenState s) resultType
+      = (rmwDispatch op mem inputs extraFn act s resultType).map
         (fun x => (A.flattenState x.1, x.2)) := by
   cases mem with
   | region r off =>
@@ -3563,18 +3854,28 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
       cases hoffs : evalOp off s with
       | none => rfl
       | some offs =>
+          simp only [Option.map_some, Option.bind_eq_bind, Option.bind_some]
+          rw [A.signedLanes_shiftAdd _ off s offs (fun z hz => by
+            rw [A.evalOp_flatten hd hcov z.op s (Op.signedOffset?_safeAt hz hmsmem)
+                (Op.signedOffset?_flattenOk hz hokmem) hu,
+              A.trTileFun_data (d := .int) (by decide) (by decide),
+              Option.map_id, id_eq])]
+          cases hl : off.signedLanes s offs with
+          | none => rfl
+          | some lanes =>
+          simp only [Option.map_some, Option.bind_some]
           refine Eq.trans
             (congrArg (foldAtomicRMWIndices op _ _ _ extraFn act _
                 (A.flattenState s))
               (funext fun i =>
-                BlockState.paddingValue_unspecified_of_undef_zero
-                  (A.flattenState s) s d _ _ _ _ rfl hu))
+                (A.flattenState_unspecifiedValue hu ⟨h1, h2⟩ (Region.cast r)
+                  (z := lanes i) rfl).trans
+                  (A.trCarrier_data h1 h2 _)))
             (A.flattenState_foldAtomicRMW hd hcov op h1 h2
             (fun _ => (Region.cast r : RegionName)) (fun i => offs.data i)
             (fun i => inputs.data i) extraFn act
             (TileShape.allIndices sh) s
-            (fun i => s.paddingValue d .unspecified (Region.cast r)
-              (offs.data i))
+            (fun i => s.unspecifiedValue d (Region.cast r) (lanes i) resultType)
             (fun i _ hia =>
               haddr offs hoffs i (rmwActive_active hact hia)))
   | ptr p =>
@@ -3596,8 +3897,8 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
             (congrArg (foldAtomicRMWIndices op _ _ _ extraFn act _
                 (A.flattenState s))
               (funext fun i =>
-                BlockState.paddingValue_unspecified_of_undef_zero
-                  (A.flattenState s) s d _ (ps.data i).1 _ (ps.data i).2.toNat rfl hu)) ?_
+                (A.flattenState_unspecifiedValue hu ⟨h1, h2⟩ (ps.data i).1
+                  (z := (ps.data i).2) rfl).trans (A.trCarrier_data h1 h2 _))) ?_
           refine Eq.trans
             (foldAtomicRMWIndices_congr_active op (fun _ => A.flat) _
               (fun i => A.addr (ps.data i).1 (ps.data i).2.toNat) _ extraFn act
@@ -3607,8 +3908,7 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
             (fun i => (ps.data i).1) (fun i => (ps.data i).2.toNat)
             (fun i => inputs.data i) extraFn act
             (TileShape.allIndices sh) s
-            (fun i => s.paddingValue d .unspecified (ps.data i).1
-              (ps.data i).2.toNat)
+            (fun i => s.unspecifiedValue d (ps.data i).1 (ps.data i).2 resultType)
             (fun i _ hia =>
               (haddr.2 ps hps i (rmwActive_active hact hia)).2)
   | blockPtr p bc =>
@@ -3630,9 +3930,8 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
             (congrArg (foldAtomicRMWIndices op _ _ _ extraFn _ _
                 (A.flattenState s))
               (funext fun i =>
-                BlockState.paddingValue_unspecified_of_undef_zero
-                  (A.flattenState s) s d _ (ps.data i).region _
-                  ((ps.data i).address (TileShape.indexToList sh i)).toNat rfl hu)) ?_
+                (A.flattenState_unspecifiedValue hu ⟨h1, h2⟩ (ps.data i).region
+                  (A.trCarrier_blockPtr_address _ _)).trans (A.trCarrier_data h1 h2 _))) ?_
           refine Eq.trans
             (foldAtomicRMWIndices_congr_active op (fun _ => A.flat) _
               (fun i => A.addr (ps.data i).region
@@ -3651,8 +3950,8 @@ theorem rmwDispatch_flatten (hd : A.Disjoint)
             (fun i => act i
               && (ps.data i).inBounds (TileShape.indexToList sh i) bc)
             (TileShape.allIndices sh) s
-            (fun i => s.paddingValue d .unspecified (ps.data i).region
-              ((ps.data i).address (TileShape.indexToList sh i)).toNat)
+            (fun i => s.unspecifiedValue d (ps.data i).region
+              ((ps.data i).address (TileShape.indexToList sh i)) resultType)
             (fun i _ hia => by
               simp only [Bool.and_eq_true] at hia
               exact (haddr.2 ps hps i (rmwActive_active hact hia.1) hia.2).2)
@@ -3691,7 +3990,7 @@ def Stmt.FlattenOk : Stmt → Prop
         | .none => True
         | .mask m => m.FlattenOk
         | .maskOther m o => m.FlattenOk ∧ o.FlattenOk)
-  | .atomicRMW _ d _ mem input extra mask _ =>
+  | .atomicRMW _ d _ mem input extra mask _ _ =>
       (d ≠ .ptr ∧ d ≠ .blockPtr) ∧
       mem.FlattenOkC ∧ input.FlattenOk ∧
       extra.elim True (·.FlattenOk) ∧ mask.FlattenOkC
@@ -3746,7 +4045,7 @@ def Stmt.FlattenOkR : Stmt → Prop
         | .none => True
         | .mask m => m.FlattenOkR
         | .maskOther m o => m.FlattenOkR ∧ o.FlattenOkR)
-  | .atomicRMW _ d _ mem input extra mask _ =>
+  | .atomicRMW _ d _ mem input extra mask _ _ =>
       -- RMW delegates to the exact semantics (see `stepStmtR`), so its
       -- fragment membership is the exact-side one, verbatim.
       (d ≠ .ptr ∧ d ≠ .blockPtr) ∧
@@ -3803,7 +4102,7 @@ theorem Stmt.FlattenOk.toR : ∀ (st : Stmt), st.FlattenOk → st.FlattenOkR
         | none => trivial
         | mask m => exact hmask.toR
         | maskOther m o => exact ⟨hmask.1.toR, hmask.2.toR⟩
-  | .atomicRMW _ _ _ _ _ _ _ _, h => by
+  | .atomicRMW _ _ _ _ _ _ _ _ _, h => by
       simp only [Stmt.FlattenOk] at h
       simp only [Stmt.FlattenOkR]
       exact h
@@ -4340,10 +4639,10 @@ theorem stepStmt_undef : ∀ (st : Stmt) (s s' : BlockState),
                         = some s' := h
                     obtain rfl := Option.some_inj.mp h
                     exact foldl_guarded_write_undef ..
-  | .atomicRMW op d sh mem input extra mask dest, s, s', hok, h => by
+  | .atomicRMW op d sh mem input extra mask dest resultType, s, s', hok, h => by
       simp only [stepStmt] at h
       unfold stepAtomicRMW at h
-      cases hraw : stepAtomicRMWRaw op d sh mem input extra mask dest s with
+      cases hraw : stepAtomicRMWRaw op d sh mem input extra mask dest s resultType with
       | none => rw [hraw] at h; exact absurd h (by simp)
       | some s1 =>
           rw [hraw] at h
@@ -4560,7 +4859,7 @@ step. -/
 theorem FlatAlloc.stepStmt_flatten (A : FlatAlloc) (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) :
     ∀ (st : Stmt) (s : BlockState),
-      st.TraceSafe A.extent s → st.FlattenOk → s.undef = (fun _ _ => 0) →
+      st.TraceSafe A.extent s → st.FlattenOk → A.UndefShared s →
       stepStmt (A.flattenStmt st) (A.flattenState s)
         = (stepStmt st s).map A.flattenState
   | .assign d sh n e, s, hms, hok, hu => by
@@ -5266,7 +5565,7 @@ theorem FlatAlloc.stepStmt_flatten (A : FlatAlloc) (hd : A.Disjoint)
                         simp only [Bool.and_eq_true] at hi
                         exact (haddr.2 ps hps i ⟨ms, hm, hi.1⟩ hi.2).1)]
                     · rfl
-  | .atomicRMW op d sh mem input extra mask dest, s, hms, hok, hu => by
+  | .atomicRMW op d sh mem input extra mask dest resultType, s, hms, hok, hu => by
       simp only [Stmt.TraceSafe] at hms
       simp only [Stmt.FlattenOk] at hok
       obtain ⟨hdt, hokmem, hokin, hokex, hokmask⟩ := hok
@@ -5292,8 +5591,8 @@ theorem FlatAlloc.stepStmt_flatten (A : FlatAlloc) (hd : A.Disjoint)
               | some act =>
                   simp only [Option.bind_eq_bind, Option.bind_some]
                   rw [A.rmwDispatch_flatten hd hcov op hdt.1 hdt.2 mem inputs
-                    extraFn act s hact hmsmem hokmem haddr hu]
-                  cases hdis : rmwDispatch op mem inputs extraFn act s with
+                    extraFn act s resultType hact hmsmem hokmem haddr hu]
+                  cases hdis : rmwDispatch op mem inputs extraFn act s resultType with
                   | none => rfl
                   | some x =>
                       obtain ⟨s1, rets⟩ := x
@@ -5463,7 +5762,7 @@ theorem FlatAlloc.stepStmts_flatten (A : FlatAlloc) (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) :
     ∀ (l : List Stmt) (s : BlockState),
       Stmt.TraceSafeList A.extent l s → StmtList.FlattenOk l →
-      s.undef = (fun _ _ => 0) →
+      A.UndefShared s →
       stepStmts (A.flattenStmts l) (A.flattenState s)
         = (stepStmts l s).map A.flattenState
   | [], s, _, _, _ => by
@@ -5476,8 +5775,10 @@ theorem FlatAlloc.stepStmts_flatten (A : FlatAlloc) (hd : A.Disjoint)
       cases h1 : stepStmt st s with
       | none => rfl
       | some s1 =>
-          have hu1 : s1.undef = (fun _ _ => 0) := by
-            rw [stepStmt_undef st s s1 hok.1 h1, hu]
+          have hu1 : A.UndefShared s1 := by
+            unfold FlatAlloc.UndefShared
+            rw [stepStmt_undef st s s1 hok.1 h1]
+            exact hu
           have hrest := hms.2
           rw [h1] at hrest
           replace hrest : Stmt.TraceSafeList A.extent rest s1 := hrest
@@ -5490,7 +5791,7 @@ theorem FlatAlloc.stepForLoopAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) :
     ∀ (idx : RegName) (start n : Nat) (body : List Stmt) (s : BlockState),
       Stmt.forLoopTraceSafe A.extent idx start n body s →
-      StmtList.FlattenOk body → s.undef = (fun _ _ => 0) →
+      StmtList.FlattenOk body → A.UndefShared s →
       stepForLoopAux idx start n (A.flattenStmts body) (A.flattenState s)
         = (stepForLoopAux idx start n body s).map A.flattenState
   | idx, start, n, body, s, hms, hok, hu => by
@@ -5508,7 +5809,8 @@ theorem FlatAlloc.stepForLoopAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
         cases h1 : stepStmts body (s.setReg idx .nat [] (Tile.scalar start)) with
         | none => rfl
         | some s1 =>
-            have hu1 : s1.undef = (fun _ _ => 0) := by
+            have hu1 : A.UndefShared s1 := by
+              unfold FlatAlloc.UndefShared
               rw [stepStmts_undef body _ s1 hok h1]
               exact hu
             rw [h1] at hnext
@@ -5526,7 +5828,7 @@ theorem FlatAlloc.stepForRangeAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
     ∀ (idx : RegName) (cur stop step : Nat) (body : List Stmt)
       (s : BlockState),
       Stmt.forRangeTraceSafe A.extent idx cur stop step body s →
-      StmtList.FlattenOk body → s.undef = (fun _ _ => 0) →
+      StmtList.FlattenOk body → A.UndefShared s →
       stepForRangeAux idx cur stop step (A.flattenStmts body)
           (A.flattenState s)
         = (stepForRangeAux idx cur stop step body s).map A.flattenState
@@ -5549,7 +5851,8 @@ theorem FlatAlloc.stepForRangeAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
           cases h1 : stepStmts body (s.setReg idx .nat [] (Tile.scalar cur)) with
           | none => rfl
           | some s1 =>
-              have hu1 : s1.undef = (fun _ _ => 0) := by
+              have hu1 : A.UndefShared s1 := by
+                unfold FlatAlloc.UndefShared
                 rw [stepStmts_undef body _ s1 hok h1]
                 exact hu
               rw [h1] at hnext
@@ -5566,7 +5869,7 @@ theorem FlatAlloc.stepForRangeIntAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
     ∀ (idx : RegName) (cur stop : Int) (step : Nat) (body : List Stmt)
       (s : BlockState),
       Stmt.forRangeIntTraceSafe A.extent idx cur stop step body s →
-      StmtList.FlattenOk body → s.undef = (fun _ _ => 0) →
+      StmtList.FlattenOk body → A.UndefShared s →
       stepForRangeIntAux idx cur stop step (A.flattenStmts body)
           (A.flattenState s)
         = (stepForRangeIntAux idx cur stop step body s).map A.flattenState
@@ -5589,7 +5892,8 @@ theorem FlatAlloc.stepForRangeIntAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
           cases h1 : stepStmts body (s.setReg idx .int [] (Tile.scalar cur)) with
           | none => rfl
           | some s1 =>
-              have hu1 : s1.undef = (fun _ _ => 0) := by
+              have hu1 : A.UndefShared s1 := by
+                unfold FlatAlloc.UndefShared
                 rw [stepStmts_undef body _ s1 hok h1]
                 exact hu
               rw [h1] at hnext
@@ -5604,7 +5908,7 @@ theorem FlatAlloc.stepForRangeIntAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
 theorem FlatAlloc.stepWhileAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (c : Op .bool []) (body : List Stmt)
     (n : Nat) (s : BlockState) (hms : Stmt.whileTraceSafe A.extent c body n s)
-    (hc : c.FlattenOk) (hok : StmtList.FlattenOk body) (hu : s.undef = (fun _ _ => 0)) :
+    (hc : c.FlattenOk) (hok : StmtList.FlattenOk body) (hu : A.UndefShared s) :
     stepWhileAux (A.flattenOp c) (A.flattenStmts body) n (A.flattenState s)
       = (stepWhileAux c body n s).map A.flattenState := by
   match n with
@@ -5628,7 +5932,8 @@ theorem FlatAlloc.stepWhileAux_flatten (A : FlatAlloc) (hd : A.Disjoint)
             cases h2 : stepStmts body s with
             | none => rfl
             | some s1 =>
-                have hu1 : s1.undef = (fun _ _ => 0) := by
+                have hu1 : A.UndefShared s1 := by
+                  unfold FlatAlloc.UndefShared
                   rw [stepStmts_undef body _ s1 hok h2]
                   exact hu
                 simp only [h2] at hnext
@@ -5806,6 +6111,11 @@ theorem FlatAlloc.shapesValid_flattenOp (A : FlatAlloc) :
       simp only [flattenOp, Op.ShapesValid] at h ⊢
       all_goals simp_all
   | _, _, .shiftLeft bc a b, h => by
+      have ih_a := A.shapesValid_flattenOp a
+      have ih_b := A.shapesValid_flattenOp b
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
+  | _, _, .shiftIn t left bc a b, h => by
       have ih_a := A.shapesValid_flattenOp a
       have ih_b := A.shapesValid_flattenOp b
       simp only [flattenOp, Op.ShapesValid] at h ⊢
@@ -6192,6 +6502,16 @@ theorem FlatAlloc.shapesValid_flattenOp (A : FlatAlloc) :
         fun o _ ho => A.shapesValid_flattenOp o ho
       simp only [flattenOp, Op.ShapesValid] at h ⊢
       all_goals simp_all
+  | _, _, .makeBlockPtrDynShape r bo ps bs strides offs, h => by
+      have ih_bo := A.shapesValid_flattenOp bo
+      have ih_shape : ∀ o ∈ ps, o.ShapesValid → (A.flattenOp o).ShapesValid :=
+        fun o _ ho => A.shapesValid_flattenOp o ho
+      have ih_strides : ∀ o ∈ strides, o.ShapesValid → (A.flattenOp o).ShapesValid :=
+        fun o _ ho => A.shapesValid_flattenOp o ho
+      have ih_offs : ∀ o ∈ offs, o.ShapesValid → (A.flattenOp o).ShapesValid :=
+        fun o _ ho => A.shapesValid_flattenOp o ho
+      simp only [flattenOp, Op.ShapesValid] at h ⊢
+      all_goals simp_all
   | _, _, .advanceBlockPtrDyn p ds, h => by
       have ih_p := A.shapesValid_flattenOp p
       have ih_ds : ∀ o ∈ ds, o.ShapesValid → (A.flattenOp o).ShapesValid :=
@@ -6330,6 +6650,7 @@ theorem FlatAlloc.flattenOp_of_closed (A : FlatAlloc) :
   | _, _, .bitOr bc a b, h => by simp only [Op.Closed] at h
   | _, _, .bitXor bc a b, h => by simp only [Op.Closed] at h
   | _, _, .shiftLeft bc a b, h => by simp only [Op.Closed] at h
+  | _, _, .shiftIn t left bc a b, h => by simp only [Op.Closed] at h
   | _, _, .shiftRight bc a b, h => by simp only [Op.Closed] at h
   | _, _, .exp a, h => by simp only [Op.Closed] at h
   | _, _, .libdeviceExp a, h => by simp only [Op.Closed] at h
@@ -6455,6 +6776,7 @@ theorem FlatAlloc.flattenOp_of_closed (A : FlatAlloc) :
   | _, _, .makeBlockPtrDyn r bo ps bs strides offs, h => by simp only [Op.Closed] at h
   | _, _, .makeBlockPtrDynOffsets r bo ps bs strides offs, h => by simp only [Op.Closed] at h
   | _, _, .makeBlockPtrDynMetadata r bo ps bs strides offs, h => by simp only [Op.Closed] at h
+  | _, _, .makeBlockPtrDynShape r bo ps bs strides offs, h => by simp only [Op.Closed] at h
   | _, _, .advanceBlockPtr p ds, h => by simp only [Op.Closed] at h
   | _, _, .advanceBlockPtrDyn p ds, h => by simp only [Op.Closed] at h
   | _, _, .load d mem mask padding, h => by simp only [Op.Closed] at h
@@ -6517,7 +6839,7 @@ theorem FlatAlloc.shapesValid_flattenStmt (A : FlatAlloc) :
       simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
       exact ⟨h.1, A.shapesValid_flattenAccess mem h.2.1, A.shapesValid_flattenOp v h.2.2.1,
         A.shapesValid_flattenMask mask h.2.2.2⟩
-  | .atomicRMW op d sh mem input extra mask dest, h => by
+  | .atomicRMW op d sh mem input extra mask dest resultType, h => by
       simp only [flattenStmt, Stmt.ShapesValid] at h ⊢
       refine ⟨h.1, A.shapesValid_flattenAccess mem h.2.1, A.shapesValid_flattenOp input h.2.2.1,
         ?_, A.shapesValid_flattenMask mask h.2.2.2.2⟩
@@ -6568,7 +6890,7 @@ a single flat address space. -/
 theorem FlatAlloc.exec_flatten (A : FlatAlloc) (hd : A.Disjoint)
     (hcov : ∀ r, r ∉ A.regions → A.extent r = 0) (k : Kernel)
     (s : BlockState) (hms : k.TraceSafe A.extent s) (hok : k.FlattenOk)
-    (hu : s.undef = (fun _ _ => 0)) (hv : k.ShapesValid) :
+    (hu : A.UndefShared s) (hv : k.ShapesValid) :
     exec (A.flattenKernel k) (A.flattenState s)
       = (exec k s).map A.flattenState := by
   have hv' : (A.flattenKernel k).ShapesValid := A.shapesValid_flattenStmts k.body hv

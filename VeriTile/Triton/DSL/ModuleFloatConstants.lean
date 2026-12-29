@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonFullConstructors
 
 /-! Optional immutable module-level floating literal bindings. Their metadata
@@ -29,7 +30,7 @@ private partial def floatingLiteral (value : TSyntax `tritonExpr) : Bool :=
 private partial def ids (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap ids
 
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   let args:=raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=",">>="] do
     if let some i:=args.findIdx? (fun x=>x.isAtom && x.getAtomVal.trimAscii.toString==operator) then
@@ -96,10 +97,8 @@ def prepareSource (stx : Syntax) : TermElabM Syntax := do
     throwError "module constants must be distinct from parameters and each other"
   let stx ← PythonFullConstructors.prepareSource stx
   let raw:=stx.getArgs.back!
-  let source ← match RawSourceText.normalize raw.getAtomVal with
-    | .ok source=>pure source | .error message=>throwError "{message}"
-  let parsed ← match Parser.runParserCategory environment `term ("lowered_triton {\n"++source++"\n}") with
-    | .ok parsed=>pure parsed | .error message=>throwError "{message}"
+  let source ← BodyReader.normalized raw
+  let parsed ← BodyReader.readWritten raw source (environment? := environment)
   rejectWrites (values.map Prod.fst) parsed
   let lowered:=substitute values parsed
   let `(lowered_triton { $stmts:tritonStmt* }):=lowered | throwError "expected a complete body"

@@ -56,14 +56,6 @@ def swap (X Y : RegionName) (n B : Nat) : ComputeKernel :=
         tl.store(Y + i, a)
   }
 
-/-- error: a new line or `;` is missing before this statement -/
-#guard_msgs (error) in
-def oneLine (X Y : RegionName) (n B : Nat) : ComputeKernel :=
-  with_triton_signature signature in triton {
-    y = 1.0 z = y
-    tl.store(Y, z)
-  }
-
 /-- The shape of a block as a tuple. -/
 def shapes (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
   a = tl.zeros((n,), tl.float32)

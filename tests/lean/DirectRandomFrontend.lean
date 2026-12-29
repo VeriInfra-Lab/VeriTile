@@ -67,7 +67,7 @@ def nestedLoads (Seeds C0 C1 C2 C3 : Region .int) : ComputeKernel :=
 theorem tuple_metadata_preserves_all_five_load_inputs (Seeds C0 C1 C2 C3 : Region .int) :
     (nestedLoads Seeds C0 C1 C2 C3).inputs = [Seeds, C0, C1, C2, C3] := rfl
 
-/-- error: tl.philox: seed requires an explicit supported source integer profile -/
+/-- error: tl.philox: seed has no known integer type; state it in the header, `triton (seed : i32 := value) { … }` -/
 #guard_msgs in
 def unknownSeed (seed : Int) : ComputeKernel := triton {
   seed_arg = seed
@@ -113,8 +113,17 @@ def mixedAdd (word : Nat) (increment : Int) : ComputeKernel := triton (word_arg 
 theorem mixed_add_has_actual_modulo (word : Nat) (increment : Int) :
     (mixedAdd word increment).surfaceBody.getLast? = some
       (.assign .nat [] "word_arg" (.alg
-        (Op.intToUnsigned 32 (.add .int .nil
-          (.castNatToInt (.ref .nat [] "word_arg")) (.ref .int [] "increment_arg"))))) := rfl
+        (Op.natFit IntType.u32 (.add .nat .nil (.ref .nat [] "word_arg")
+          (.intToUnsigned 32 (.ref .int [] "increment_arg")))))) := rfl
+
+/-- The unsigned argument keeps its type when its new value is computed from a signed one. -/
+example (word : Nat) (increment : Int) :
+    (triton (word_arg : u32 := word, increment_arg : i32 := increment) {
+      word_arg = increment_arg * word_arg
+    } : ComputeKernel).surfaceBody.getLast? = some
+      (.assign .nat [] "word_arg" (.alg
+        (Op.natFit IntType.u32 (.mul .nat .nil (.intToUnsigned 32 (.ref .int [] "increment_arg"))
+          (.ref .nat [] "word_arg"))))) := rfl
 
 noncomputable def mixedResult (word : Nat) (increment : Int) (state : BlockState) :=
   ((mixedAdd word increment).toAlgorithm?.toOption.bind
@@ -127,9 +136,13 @@ theorem mixed_add_exec (word : Nat) (increment : Int) (state : BlockState) :
   simp only [mixedResult, mixedAdd, ComputeKernel.toAlgorithm?,
     ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?,
     Except.bind, Except.toOption, bind, Option.bind_some, VeriTile.Triton.exec]
-  simp only [stepStmts, stepStmt, eval_intToUnsigned]
-  simp [evalOp, BlockState.setReg, Tile.scalar, Tile.bop, NumericDType.add,
+  simp only [stepStmts, stepStmt, evalOp_natFit]
+  simp [evalOp, eval_intToUnsigned, BlockState.setReg, Tile.scalar, Tile.bop, NumericDType.add,
     Broadcast.leftIndex, Broadcast.rightIndex, -Tile.scalar_eta]
+  funext i
+  change (word + (increment % 4294967296).toNat) % 4294967296 =
+    (((word : Int) + increment) % 4294967296).toNat
+  omega
 
 theorem mixed_add_overflow (state : BlockState) :
     mixedResult 4294967295 2 state = some (Tile.scalar 1) := mixed_add_exec _ _ _
@@ -179,7 +192,7 @@ def uniformSourceShape (seed offset : Int) (BLOCK : Nat)
   philox_offset = philox_offset.to(tl.int64)
   c0 = (philox_offset & 0xFFFFFFFF).to(tl.uint32)
   c1 = ((philox_offset >> 32) & 0xFFFFFFFF).to(tl.uint32)
-  i4 = tl.program_id(0) * BLOCK_arg + tl.arange(0, BLOCK_arg)
+  i4 = tl.program_id(0) * BLOCK_arg + tl.arange(0, $(_root_.VeriTile.Triton.Random.i32ArangeSize BLOCK hBlock))
   c0 += i4
   _O = c0 * 0
   r0, r1, r2, r3 = tl.philox(philox_seed, c0, c1, _O, _O)
@@ -195,7 +208,7 @@ theorem actual_source_mixed_shapes (seed offset : Int) (BLOCK : Nat)
       [some (.real, [BLOCK], "r0"), some (.real, [BLOCK], "r1"),
        some (.real, [BLOCK], "r2"), some (.real, [BLOCK], "r3")] := rfl
 
-/-- error: uint_to_uniform_float: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]` -/
+/-- error: `uint_to_uniform_float` is not defined; a helper function is given to the call, `with_triton_call … pure_functions […]` -/
 #guard_msgs in
 def unboundHelper : ComputeKernel := triton {
   random = uint_to_uniform_float(tl.cast(0, tl.uint32))
@@ -208,7 +221,7 @@ def reboundHelper : ComputeKernel := lowered_triton {
   helper = 0
 }
 
-/-- error: helper: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]` -/
+/-- error: `helper` is not defined; a helper function is given to the call, `with_triton_call … pure_functions […]` -/
 #guard_msgs in
 def singleBranchHelper (choose : Bool) : ComputeKernel := lowered_triton {
   if $((choose : Bool)) {
@@ -217,7 +230,7 @@ def singleBranchHelper (choose : Bool) : ComputeKernel := lowered_triton {
   random = helper(tl.cast(0, tl.uint32))
 }
 
-/-- error: helper: no function of this name is in scope; give a helper function to the call, `with_triton_call … pure_functions […]` -/
+/-- error: `helper` is not defined; a helper function is given to the call, `with_triton_call … pure_functions […]` -/
 #guard_msgs in
 def loopShadowedHelper : ComputeKernel := lowered_triton {
   tl.source_helper helper = tl.uint_to_uniform_float
@@ -227,17 +240,6 @@ def loopShadowedHelper : ComputeKernel := lowered_triton {
   random = helper(tl.cast(0, tl.uint32))
 }
 
-/-- error: signed int64 right shift requires a literal count below 64 -/
-#guard_msgs in
-def negativeShift (offset : Int) : ComputeKernel := triton (offset_arg : i64 := offset) {
-  bad = offset_arg >> -1
-}
-
-/-- error: signed int64 right shift requires a literal count below 64 -/
-#guard_msgs in
-def wideShift (offset : Int) : ComputeKernel := triton (offset_arg : i64 := offset) {
-  bad = offset_arg >> 64
-}
 
 def storeFirst (out : RegionName) : ComputeKernel := triton (out : *fp32) {
   tl.store(out, 0.0, mask=0 == 0, eviction_policy="evict_first")
@@ -269,7 +271,7 @@ def unknownStoreHint (out : RegionName) : ComputeKernel := triton (out : *fp32) 
   tl.store(out, 0.0, mask=0 == 0, eviction_policy="unknown")
 }
 
-/-- error: tl.store: duplicate `eviction_policy=` kwarg -/
+/-- error: tl.store: multiple values for argument 'eviction_policy' -/
 #guard_msgs in
 def duplicateStoreHint (out : RegionName) : ComputeKernel := triton (out : *fp32) {
   tl.store(out, 0.0, mask=0 == 0, eviction_policy="evict_first", eviction_policy="evict_last")

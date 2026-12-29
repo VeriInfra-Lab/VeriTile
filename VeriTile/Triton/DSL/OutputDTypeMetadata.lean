@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.PythonShapeExpressions
 
 /-! Python's OUT_DTYPE constexpr is caller type metadata. Its existing DSL
@@ -17,7 +18,7 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
     return value.getAppArgs[1]! :: (← listValues value.getAppArgs[2]!)
   throwError "output dtype metadata requires literal constexpr names"
 
-private partial def lower (dtype : TSyntax `tritonDType) (raw : Syntax) : TermElabM Syntax := do
+private partial def lower (dtype : TSyntax `tritonDType) (raw : Syntax) : TermElabM Syntax := withRef raw do
   if let `(tritonDType| OUT_DTYPE) := raw then return dtype.raw
   if (raw.isIdent && (raw.getId.eraseMacroScopes == `OUT_DTYPE ||
       raw.getId.eraseMacroScopes.toString.startsWith "OUT_DTYPE.")) ||
@@ -59,9 +60,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let argument ← elabTerm (mkIdent `OUT_DTYPE) (some (mkConst ``FloatDType))
   let prepared ← PythonFullConstructors.prepareSource stx
   let raw := prepared.getArgs.back!
-  let parsed ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++ raw.getAtomVal) with
-    | .ok parsed => pure parsed
-    | .error message => throwErrorAt raw "{message}"
+  let parsed ← BodyReader.readWritten raw (BodyReader.statements raw)
   let adjusted ← exprToSyntax (← mkAppM ``withoutOutputType #[profile])
   let variants : List (TSyntax `tritonDType) := [← `(tritonDType| tl.float64),
     ← `(tritonDType| tl.float32), ← `(tritonDType| tl.float16),
@@ -69,7 +68,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let elaborateVariant (dtype : TSyntax `tritonDType) : TermElabM Expr := do
     let lowered ← lower dtype parsed
     let `(lowered_triton { $statements:tritonStmt* }) := lowered | throwError "expected a complete typed source body"
-    let raw := Syntax.atom .none ("{\n" ++ String.intercalate "\n" (statements.toList.map (fun s => render s.raw)) ++ "\n}")
+    let raw := Syntax.atom stx.getArgs.back!.getHeadInfo ("{\n" ++ String.intercalate "\n" (statements.toList.map (fun s => render s.raw)) ++ "\n}")
     let args := (stx.getArgs.set! 1 adjusted.raw).set! (stx.getArgs.size - 1) raw
     PythonShapeExpressions.elaborateInvocation (stx.setArgs args) expected
   let constructors := [``FloatDType.real, ``FloatDType.fp32, ``FloatDType.fp16,

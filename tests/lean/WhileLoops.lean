@@ -175,7 +175,22 @@ def spin (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.store(I, 0)
 }
 
-def blockPointer (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
+/-- A loop carries the offset of a block pointer. -/
+def blockPointerOffset (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
+  b = tl.make_block_ptr(X, shape=(8,), strides=(1,), offsets=(0,), block_shape=(4,), order=(0,))
+  i = tl.load(I)
+  k = 0
+  while i > 0:
+      k = k + 4
+      i = i // 2
+  b = tl.advance(b, (k,))
+  tl.store(b, tl.zeros((4,), dtype=tl.float32))
+}
+
+/- Triton 3.7.1 cannot compile a `while` loop that carries a block pointer. -/
+/-- error: `b` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here, except one whose result nothing uses, which it removes and the DSL does not. Make one block pointer and choose its offsets, or use it inside the branch -/
+#guard_msgs (error) in
+def carriedBlockPointer (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   b = tl.make_block_ptr(X, shape=(8,), strides=(1,), offsets=(0,), block_shape=(4,), order=(0,))
   i = tl.load(I)
   while i > 0:
@@ -265,7 +280,7 @@ def scans (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 
 /-! ## Rejected, as Triton rejects them -/
 
-/-- error: loop: `p` is a pointer to elements of one type before the loop and of another after its body; Triton rejects that -/
+/-- error: loop: `p` is pointer<fp32> before the loop and pointer<fp64> after its body; Triton rejects that in a `range` or `while` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal -/
 #guard_msgs (error) in
 def pointerChanges (X D I : RegionName) : ComputeKernel :=
   triton (X : *fp32, D : *fp64, I : *i32) {
@@ -277,7 +292,7 @@ def pointerChanges (X D I : RegionName) : ComputeKernel :=
   tl.store(p, 1.0)
 }
 
-/-- error: loop: `p` is a pointer to elements of one type before the loop and of another after its body; Triton rejects that -/
+/-- error: loop: `p` is pointer<int32> before the loop and pointer<int64> after its body; Triton rejects that in a `range` or `while` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal -/
 #guard_msgs (error) in
 def pointerChangesInRange (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   p = I
@@ -292,6 +307,15 @@ def pointerChangesInRange (I L : RegionName) : ComputeKernel := triton (I : *i32
 def alwaysTrue (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = 0
   while True:
+      i += 1
+  tl.store(I, i)
+}
+
+/-- error: while: the condition is known when the kernel is compiled; Triton rejects this -/
+#guard_msgs (error) in
+def knownOr (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  i = 0
+  while i < 3 or True:
       i += 1
   tl.store(I, i)
 }

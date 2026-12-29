@@ -1,0 +1,133 @@
+import VeriTile.Triton.DSL.Expansion.PythonForms
+import VeriTile.Triton.DSL.SourceBinding
+
+/-! The parameters of a helper function that a call gives a number. Triton 3.7.1
+passes a number to the function as a constexpr (`call_JitFunction`): the body
+reads the number itself, which takes the type of the tensor beside it, until an
+assignment makes the name a tensor.
+
+A call is written out with one fresh name for each parameter. `place` puts the
+numbers where these names are read. -/
+namespace VeriTile.Triton.DSL.JitArguments
+open Lean
+
+private def word (raw : Syntax) : String := if raw.isAtom then raw.getAtomVal.trimAscii.toString else ""
+
+/-- Whether Triton knows the value when it compiles the call: numbers, `True`,
+`False` and the constexprs of the caller, under the operators of Python. -/
+partial def isConstant (constants : List Name) (raw : Syntax) : Bool :=
+  if raw.isIdent then (constants ++ [`True, `False]).contains raw.getId.eraseMacroScopes
+  else if raw.isAtom then
+    let text := word raw
+    ["(", ")", "+", "-", "*", "/", "//", "%", "&", "|", "^", "<<", ">>", "~", "<", "<=", ">", ">=", "==", "!=", "and", "or", "not",
+      "True", "False", "true", "false", "if", "else"].contains text || text.front.isDigit
+  else if raw.getKind == choiceKind then isConstant constants raw[0]
+  else !raw.isMissing && raw.getArgs.all (isConstant constants)
+
+private partial def read (name : Name) (value : TSyntax `tritonExpr) (raw : Syntax) : MacroM Syntax := do
+  if raw.isIdent then
+    let found := raw.getId.eraseMacroScopes
+    if found == name then return value.raw
+    if name.isPrefixOf found then
+      Macro.throwErrorAt raw "the call gives a number for a parameter of this helper function whose member the \
+        function reads; Triton has a Python number there, which has no members"
+    return raw
+  if let `(tritonExpr| $id:ident) := (⟨raw⟩ : TSyntax `tritonExpr) then
+    if id.getId.eraseMacroScopes == name then return value.raw
+  match raw with
+  | .node info kind args => return .node info kind (← args.mapM (read name value))
+  | other => return other
+
+/-- The binary operation of an augmented assignment. -/
+private def operation? : String → Option String
+  | "+=" => some "+" | "-=" => some "-" | "*=" => some "*" | "/=" => some "/" | ">>=" => some ">>"
+  | _ => none
+
+/-- The names that the caller annotates as constexprs: `s: tl.constexpr = 3`.
+Triton passes such a name to a helper function as the number it is. -/
+partial def annotated (statements : List Syntax) : List Name :=
+  statements.flatMap fun st =>
+    if SourceBinding.isConstexprAnnotation st then [st[0].getId.eraseMacroScopes]
+    else (SourceBinding.suites st).flatMap annotated
+
+private def assignPlace? (args : Array Syntax) : Option Nat :=
+  args.findIdx? fun arg => ["=", ":="].contains (word arg) || (operation? (word arg)).isSome
+
+mutual
+/-- The statements of the call with `value` for the parameter `name`.
+`constants` are the names that Triton knows when it compiles the call. -/
+private partial def placeOne (constants : List Name) (name : Name) (value : TSyntax `tritonExpr)
+    (statements : List Syntax) : MacroM (List Syntax) := do
+  let st :: rest := statements | return []
+  unless (PythonForms.writtenNames st).contains name do
+    return (← read name value st) :: (← placeOne constants name value rest)
+  let args := st.getArgs
+  if !(SourceBinding.suites st).isEmpty then return ← placeInBlock constants name value st rest
+  let some equal := assignPlace? args
+    | Macro.throwErrorAt st "the call gives a number for a parameter of this helper function, and the DSL does \
+        not read this statement, which writes the parameter"
+  match operation? (word args[equal]!) with
+  | none =>
+      let values ← (args.extract (equal + 1) args.size).mapM (read name value)
+      return st.setArgs (args.extract 0 (equal + 1) ++ values) :: rest
+  | some operator =>
+      let id := mkIdent name
+      let change : TSyntax `tritonExpr := ⟨← read name value args[equal + 1]!⟩
+      let result ← match operator with
+        | "+" => `(tritonExpr| $value:tritonExpr + ($change:tritonExpr))
+        | "-" => `(tritonExpr| $value:tritonExpr - ($change:tritonExpr))
+        | "*" => `(tritonExpr| $value:tritonExpr * ($change:tritonExpr))
+        | "/" => `(tritonExpr| $value:tritonExpr / ($change:tritonExpr))
+        | _ => `(tritonExpr| $value:tritonExpr >> ($change:tritonExpr))
+      return (← `(tritonStmt| $id:ident = $result:tritonExpr)).raw :: rest
+
+/-- `placeOne` for a statement with suites that writes the parameter. -/
+private partial def placeInBlock (constants : List Name) (name : Name) (value : TSyntax `tritonExpr)
+    (st : Syntax) (rest : List Syntax) : MacroM (List Syntax) := do
+  -- A loop over the parameter itself: only its bounds read the number.
+  if SourceBinding.loopIndex? st == some name then
+    let args := st.getArgs
+    let mut out := args
+    for i in [2:args.size] do
+      unless SourceBinding.isSuite args i do out := out.set! i (← read name value args[i]!)
+    return st.setArgs out :: rest
+  -- Triton visits the suite that the conditions select, with the statements
+  -- after it: one path reads the number there and another the variable.
+  if word (st.getArg 0) == "if" then
+    let (conditions, last) := SourceBinding.branches st
+    if conditions.all (isConstant constants ·.1) then
+      let mut paths := []
+      let mut otherwise := last
+      for (condition, suite) in conditions do
+        let condition ← read name value condition
+        match literalTruth? ⟨← foldPythonLiterals condition⟩ with
+        | some Bool.false => continue
+        | some Bool.true => otherwise := suite; break
+        | none => paths := (condition, suite) :: paths
+      let mut result ← placeOne constants name value (otherwise ++ rest)
+      for (condition, suite) in paths do
+        let yes : Array (TSyntax `tritonStmt) := ((← placeOne constants name value (suite ++ rest)).map (⟨·⟩)).toArray
+        let no : Array (TSyntax `tritonStmt) := (result.map (⟨·⟩)).toArray
+        let condition : TSyntax `tritonExpr := ⟨condition⟩
+        result := [(← if no.isEmpty then `(tritonStmt| if $condition:tritonExpr { $yes* })
+          else `(tritonStmt| if $condition:tritonExpr { $yes* } else { $no* })).raw]
+      return result
+  Macro.throwErrorAt st "the call gives a number for a parameter of this helper function, and the function \
+    assigns the parameter inside an `if` or a loop that the kernel decides at run time; Triton rejects this. \
+    Assign the parameter to another name first"
+end
+
+/-- The statements of the call with each number at the reads of its parameter.
+`constants` are the names that Triton knows in the caller. -/
+def place (constants : List Name) (numbers : List (Name × TSyntax `tritonExpr))
+    (statements : Array (TSyntax `tritonStmt)) : MacroM (Array (TSyntax `tritonStmt)) := do
+  let known := numbers.map (·.1) ++ constants
+  let placed ← numbers.foldlM (init := statements.toList.map (·.raw)) fun statements (name, value) => do
+    let value ← match value with
+      | `(tritonExpr| $_:ident) | `(tritonExpr| $_:num) | `(tritonExpr| $_:scientific)
+      | `(tritonExpr| ($_:tritonExpr)) => pure value
+      | _ => `(tritonExpr| ($value:tritonExpr))
+    placeOne known name value statements
+  return (placed.map (⟨·⟩)).toArray
+
+end VeriTile.Triton.DSL.JitArguments

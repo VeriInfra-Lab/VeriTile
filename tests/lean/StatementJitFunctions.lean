@@ -100,7 +100,7 @@ def wrongArity : ComputeKernel :=
 def runtimeSize (x : Int) (N : Nat) : ComputeKernel :=
   with_triton_call integerSignature call_args [x := x]
     jit_functions [lanes := lanes] in triton { result = lanes(x, x) }
-/-- error: JIT helpers may occur only in direct, plain assignments -/
+/-- error: the DSL reads the helper function `pair` only in a statement `v = pair(…)` of its own, and inside an `if` or a loop only where the call signature has a form for it -/
 #guard_msgs in
 def aliasFunction : ComputeKernel :=
   with_triton_call signature call_args [] jit_functions [pair := pair] in triton {
@@ -136,7 +136,7 @@ def unknownKeyword : ComputeKernel :=
   with_triton_call signature call_args [] jit_functions [pair := pair] in triton {
     c, d = pair(x=a, other=b)
   }
-/-- error: JIT helpers may occur only in direct, plain assignments -/
+/-- error: the DSL reads the helper function `pair` only in a statement `v = pair(…)` of its own, and inside an `if` or a loop only where the call signature has a form for it -/
 #guard_msgs in
 def conditionalCall : ComputeKernel :=
   with_triton_call signature call_args [] jit_functions [pair := pair] in triton {

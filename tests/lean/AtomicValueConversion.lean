@@ -41,9 +41,10 @@ def literal (O : RegionName) : ComputeKernel := triton (O : *i32) {
   tl.atomic_add(O + o, 3000000000)
 }
 
+/-- The integer is a tensor of its own type, uint32, and is then converted. -/
 def literalWrapped (O : RegionName) : ComputeKernel := triton (O : *i32) {
   o = tl.arange(0, 8)
-  tl.atomic_add(O + o, -1294967296)
+  tl.atomic_add(O + o, tl.cast(tl.to_tensor(3000000000), tl.int32))
 }
 
 example (O : RegionName) : (literal O).surfaceBody = (literalWrapped O).surfaceBody := rfl

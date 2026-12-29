@@ -32,7 +32,9 @@ theorem complete_program (X Y : RegionName) (B : Nat) : source X Y B =
       }
     }) := rfl
 
-/-- error: pointer alias is rebound under runtime control flow -/
+/--
+error: loop: `p` is pointer<fp32> before the loop and pointer<fp16> after its body; Triton rejects that in a `range` or `while` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal
+-/
 #guard_msgs in
 example (X Y : RegionName) (B : Nat) : ComputeKernel :=
   with_triton_call signature call_args [] in triton {
@@ -43,7 +45,9 @@ example (X Y : RegionName) (B : Nat) : ComputeKernel :=
         tl.store(p, 0.0)
   }
 
-/-- error: pointer alias is rebound under runtime control flow -/
+/--
+error: loop: `p` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs in
 example (X Y : RegionName) (B : Nat) : ComputeKernel :=
   with_triton_call signature call_args [] in triton {

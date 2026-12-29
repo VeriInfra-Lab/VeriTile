@@ -32,8 +32,46 @@ private def dtypeTerm? (bindings : List (String × TSyntax `term))
   | "tl.float8e5" => return some (← `(FloatDType.f8e5))
   | _ => return none
 
+/-- The names that a statement assigns or binds as a loop index, with those of
+the statements inside it. -/
+private partial def assignedNames (statement : Syntax) : List String := Id.run do
+  let args := statement.getArgs
+  let word (i : Nat) : String := match args[i]? with
+    | some arg => if arg.isAtom then arg.getAtomVal.trimAscii.toString else ""
+    | none => ""
+  let mut names := []
+  if args[0]?.any (·.isIdent) then
+    let left := args.toList.takeWhile fun arg => !(arg.isAtom && arg.getAtomVal.trimAscii.toString.endsWith "=")
+    if left.length < args.size then names := left.flatMap identifiers
+  if ["for", "tl.for", "tl.static_range"].contains (word 0) then
+    if let some index := args[1]? then names := identifiers index
+  for i in [1:args.size] do
+    if word (i-1) == "{" then
+      for inner in args[i]!.getArgs do names := names ++ assignedNames inner
+  return names
+where
+  identifiers (raw : Syntax) : List String :=
+    if raw.isIdent then [raw.getId.eraseMacroScopes.toString] else raw.getArgs.toList.flatMap identifiers
+
+/-- The type that a `tritonDType` of an element type test names. -/
+private def testedType? (dtype : Syntax) : MacroM (Option (TSyntax `term)) := do
+  match (⟨dtype⟩ : TSyntax `tritonDType) with
+  | `(tritonDType| tl.float16) => return some (← `(FloatDType.fp16))
+  | `(tritonDType| tl.bfloat16) => return some (← `(FloatDType.bf16))
+  | `(tritonDType| tl.float32) => return some (← `(FloatDType.fp32))
+  | `(tritonDType| tl.float64) => return some (← `(FloatDType.real))
+  | `(tritonDType| tl.float8e4nv) => return some (← `(FloatDType.f8e4))
+  | `(tritonDType| tl.float8e5) => return some (← `(FloatDType.f8e5))
+  | _ => return none
+
 private partial def condition? (bindings : List (String × TSyntax `term))
     (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `term)) := do
+  if e.raw.getKind == ``tritonElementTypeIs || e.raw.getKind == ``tritonElementTypeIsNot then
+    let name : Ident := ⟨e.raw[0]⟩
+    let some a ← dtypeTerm? bindings (← `(tritonExpr| $name:ident)) | return none
+    let some b ← testedType? e.raw[2] | return none
+    return some (← if e.raw.getKind == ``tritonElementTypeIs then `(($a : FloatDType) = ($b : FloatDType))
+      else `(($a : FloatDType) ≠ ($b : FloatDType)))
   match e with
   | `(tritonExpr| ($inner:tritonExpr)) => condition? bindings inner
   | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) =>
@@ -68,6 +106,10 @@ turns a runtime data comparison into a compile-time choice. -/
 partial def emit (bindings : List (String × TSyntax `term))
     (leaf : List (TSyntax `tritonStmt) → MacroM (TSyntax `term))
     (body : List (TSyntax `tritonStmt)) : MacroM (TSyntax `term) := do
+  -- The declared type is that of the parameter: a name that the body assigns
+  -- is decided where the test stands, from the binding in force.
+  let assigned := body.flatMap fun st => assignedNames st.raw
+  let bindings := bindings.filter fun binding => !assigned.contains binding.1
   match ← split? bindings body with
   | none => leaf body
   | some (condition,yes,no) =>

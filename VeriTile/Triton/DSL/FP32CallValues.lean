@@ -1,3 +1,4 @@
+import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.IntegerCallConditionals
 
 /-! FP32 value binding at the invocation boundary. Elaborate the unchanged body
@@ -15,7 +16,7 @@ private partial def listValues (value : Expr) : TermElabM (List Expr) := do
   throwError "call signature must be a static list"
 private partial def identifiers (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap identifiers
-private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := do
+private partial def rejectWrites (names : List Name) (raw : Syntax) : TermElabM Unit := withRef raw do
   if raw.getKind==choiceKind then return ← rejectWrites names raw[0]!
   let args := raw.getArgs.toList
   for operator in ["=",":=","+=","-=","*=","/=","//=","%=","&=","|=","^=","<<=",">>="] do
@@ -55,8 +56,7 @@ def elaborateInvocation : TermElab := fun stx expected => do
   let adjusted := adjusted.raw.setArgs (adjusted.raw.getArgs.set! (adjusted.raw.getArgs.size-1) stx.getArgs.back!)
   let adjusted ← PythonConditionGrouping.prepareSource adjusted
   let source := adjusted.getArgs.back!.getAtomVal
-  let body ← match Parser.runParserCategory (← getEnv) `term ("lowered_triton "++source) with
-    | .ok body => pure body | .error message => throwError "{message}"
+  let body ← BodyReader.readWritten adjusted.getArgs.back! (BodyReader.inside source)
   rejectWrites (values.map (·.1.toName)) body
   let result ← IntegerCallSyntax.elaborateInvocation adjusted expected
   let mut replacements : List (String × Expr) := []

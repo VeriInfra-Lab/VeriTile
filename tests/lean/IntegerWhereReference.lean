@@ -1,4 +1,4 @@
-import VeriTile.Triton.DSL.PythonInlineSuites
+import VeriTile.Triton.DSL.CallSignature
 namespace VeriTile.Tests.IntegerWhereReference
 open VeriTile.Triton
 

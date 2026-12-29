@@ -1,4 +1,4 @@
-import VeriTile.Triton.DSL.PythonInlineSuites
+import VeriTile.Triton.DSL.CallSignature
 namespace VeriTile.Tests.PythonFullConstructorReference
 open VeriTile.Triton
 
@@ -10,7 +10,7 @@ def constructors (B : Nat) : ComputeKernel := triton {
 
 def signedCasts (X : RegionName) (B : Nat) : ComputeKernel := ComputeKernel.withPorts [X] [] <| triton (X : *fp32, base : i64) {
   pid = tl.program_id(0).to(tl.int64) + base
-  offset = tl.cast(pid, tl.int64) * B + tl.arange(0,B).to(tl.int64)
+  offset = (pid).to(tl.int64) * B + tl.arange(0,B).to(tl.int64)
   value = tl.load(X + offset)
 }
 end VeriTile.Tests.PythonFullConstructorReference

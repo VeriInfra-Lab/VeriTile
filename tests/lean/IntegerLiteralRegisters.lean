@@ -147,4 +147,153 @@ example (I : RegionName) : (literalBesideProgramIndex I).surfaceBody[3]? = some
 example (I : RegionName) : (literalBesideProgramIndex I).surfaceBody[4]? = some
     (.assign .int [] "r" (.alg (.intFit IntType.i32 (.add .int .nil (.ref .int [] "a") (.ref .int [] "i"))))) := rfl
 
+/-- A literal of an unsigned type is held as `tl.to_tensor` holds it, and its
+uses are unsigned. -/
+def unsignedLiteral (U : RegionName) : ComputeKernel := triton (U : *u32) {
+  v = 4294967295
+  r = v * 3
+}
+
+example (U : RegionName) : (unsignedLiteral U).surfaceBody[0]? =
+    some (.assign .nat [] "v" (.alg (.constNat 4294967295))) := rfl
+example (U : RegionName) : (unsignedLiteral U).surfaceBody[1]? = (triton (U : *u32) {
+    v = tl.to_tensor(4294967295)
+    r = v * 3
+  }).surfaceBody[1]? := rfl
+
+/-- A choice of literals with one outside int32 is an `if`: each has the type
+that Triton gives it. -/
+def chosenLiteral (L : RegionName) (b : Bool) : ComputeKernel := triton (L : *i64) {
+  x = 3000000000 if b else 7
+  tl.store(L, x)
+}
+
+example (L : RegionName) (b : Bool) : (chosenLiteral L b).surfaceBody = (triton (L : *i64) {
+    if b:
+      x = 3000000000
+    else:
+      x = 7
+    tl.store(L, x)
+  }).surfaceBody := rfl
+
+def chosenOperand (I L : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32, L : *i64) {
+  tl.store(L, tl.maximum(tl.load(I), 5000000000 if b else 7))
+}
+
+example (I L : RegionName) (b : Bool) : (chosenOperand I L b).surfaceBody = (triton (I : *i32, L : *i64) {
+    if b:
+      tl.store(L, tl.maximum(tl.load(I), 5000000000))
+    else:
+      tl.store(L, tl.maximum(tl.load(I), 7))
+  }).surfaceBody := rfl
+
+/-- error: if: `v` is an integer of one type on one path through this `if` and of another type on the other; Triton rejects that. Convert one of them explicitly -/
+#guard_msgs in
+def runtimeTypes (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
+  v = 7
+  if tl.load(I) > 1:
+    v = 3000000000
+  tl.store(L, v)
+}
+
+/-! ## A variable whose integer type a compile-time condition decides -/
+
+/-- What reads the variable stands on each path, at the type it has there. -/
+def typePerPath (I U L : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64) {
+  if n > 3:
+    x = 5000000000
+  elif b:
+    x = tl.load(U)
+  else:
+    x = 2147483647
+  tl.store(L, x + 1)
+}
+
+example (I U L : RegionName) (n : Nat) (b : Bool) : (typePerPath I U L n b).surfaceBody =
+    (triton (I : *i32, U : *u32, L : *i64) {
+      if n > 3:
+        x = 5000000000
+        tl.store(L, x + 1)
+      elif b:
+        x = tl.load(U)
+        tl.store(L, x + 1)
+      else:
+        x = 2147483647
+        tl.store(L, x + 1)
+    }).surfaceBody := rfl
+
+/-- error: loop: `x` has a value before the loop, and a compile-time condition in the body gives it integers of different types; the DSL needs one type there. Convert them explicitly -/
+#guard_msgs in
+def carriedType (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
+  x = tl.load(I)
+  for i in range(3):
+    if n > 3:
+      x = tl.load(L)
+  tl.store(L, x)
+}
+
+/-- error: if: a compile-time condition inside this `if` gives `y` integers of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
+#guard_msgs in
+def undecidedInBranch (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
+  y = tl.load(I)
+  if tl.load(I) > 1:
+    if n > 3:
+      y = tl.load(L)
+  tl.store(L, y)
+}
+
+/-- `x.to` and `x.dtype` read the variable too. -/
+def convertedPerPath (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64) {
+  x = tl.load(I)
+  if n > 3:
+    x = tl.load(U)
+  tl.store(L, x.to(tl.int64))
+  tl.store(L + 1, tl.full((), 7, x.dtype))
+}
+
+example (I U L : RegionName) (n : Nat) : (convertedPerPath I U L n).surfaceBody.drop 1 =
+    (triton (I : *i32, U : *u32, L : *i64) {
+      x = tl.load(I)
+      if n > 3:
+        x = tl.load(U)
+        tl.store(L, x.to(tl.int64))
+        tl.store(L + 1, tl.full((), 7, x.dtype))
+      else:
+        tl.store(L, x.to(tl.int64))
+        tl.store(L + 1, tl.full((), 7, x.dtype))
+    }).surfaceBody.drop 1 := rfl
+
+/-- error: if: a compile-time condition inside this `if` gives `x` integers of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
+#guard_msgs in
+def convertedInBranch (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64) {
+  x = tl.load(I)
+  if tl.load(I) > 1:
+    if n > 3:
+      x = tl.load(U)
+  tl.store(L, x.to(tl.int64))
+}
+
+-- Triton compares the types at the tensor condition also when nothing reads the
+-- variable afterwards.
+/-- error: if: a compile-time condition inside this `if` gives `v` integers of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
+#guard_msgs in
+def unreadInBranch (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64) {
+  v = tl.load(I)
+  if tl.load(I) > 1:
+    if n > 3:
+      v = tl.load(U)
+  tl.store(L, 1)
+}
+
+/-- A variable of one path only is undefined after the `if` and free for a new
+use. -/
+def reusedName (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
+  if tl.load(I) > 1:
+    v = 3000000000 if n > 3 else 5
+    tl.store(L, v)
+  if tl.load(I) > 2:
+    v = tl.load(I)
+    tl.store(L + 1, v)
+}
+
 end VeriTile.Tests.IntegerLiteralRegisters

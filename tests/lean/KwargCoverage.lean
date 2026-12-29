@@ -9,7 +9,7 @@ open VeriTile.Triton
 
 def hinted (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
   o = tl.arange(0, 4)
-  a = tl.load(X + o, cache_modifier=".cg", volatile=True)
+  a = tl.load(X + o, cache_modifier=".cg")
   tl.store(Y + o, a, cache_modifier=".cs")
 }
 

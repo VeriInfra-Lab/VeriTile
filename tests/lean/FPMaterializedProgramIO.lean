@@ -154,7 +154,7 @@ theorem successor_safety_uses_actual_value (M : Algebra Pair)
     Invocation.initial,bindRegisters,MaterializedInvocation.embedded,MaterializedInvocation.embed,
     mapCell,mapValue,indexBackend]
   rw [hmiddle]
-  simp [toFloat,mapValue]
+  simp [toFloat,State.toUnsignedInt]
 
 def failing (M : Algebra Pair) : MaterializedInvocation Nat Pair :=
   { producer M with source := {
@@ -184,7 +184,7 @@ theorem failed_source_rejected (M : Algebra Pair) :
   let inputs : (emptyIO M).Inputs := fun i => Fin.elim0 i
   let memory : RegionName → Nat → Cell Nat := fun _ _ => .mk .int (-13)
   have bound : (emptyIO M).InputCells inputs memory := by intro i; exact Fin.elim0 i
-  obtain ⟨_,final,ran,_⟩ := proof inputs trivial memory bound
+  obtain ⟨_,final,ran,_⟩ := proof inputs trivial memory (fun _ _ _ _ => 0) bound
   simp [emptyIO,runMaterializedSchedule,MaterializedInvocation.run,MaterializedInvocation.embedded,
     failing,Invocation.run,Invocation.initial,bindRegisters,exec,run,step,eval_alg,evalOp_unfold] at ran
 

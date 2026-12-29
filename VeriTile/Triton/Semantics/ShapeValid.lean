@@ -74,6 +74,7 @@ def Op.Closed : Op dtype shape → Prop
   | .bitOr _ _ _ => False
   | .bitXor _ _ _ => False
   | .shiftLeft _ _ _ => False
+  | .shiftIn _ _ _ _ _ => False
   | .shiftRight _ _ _ => False
   | .exp _ => False
   | .libdeviceExp _ => False
@@ -158,6 +159,7 @@ def Op.Closed : Op dtype shape → Prop
   | .makeBlockPtrDyn _ _ _ _ _ _ => False
   | .makeBlockPtrDynOffsets _ _ _ _ _ _ => False
   | .makeBlockPtrDynMetadata _ _ _ _ _ _ => False
+  | .makeBlockPtrDynShape _ _ _ _ _ _ => False
   | .advanceBlockPtr _ _ => False
   | .advanceBlockPtrDyn _ _ => False
   | .load _ _ _ _ => False
@@ -225,6 +227,7 @@ def Op.ShapesValid : Op dtype shape → Prop
   | .bitOr _ a b => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
   | .bitXor _ a b => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
   | .shiftLeft _ a b => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
+  | .shiftIn _ _ _ a b => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
   | .shiftRight _ a b => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid) ∧ (TileShape.TritonValid (Op.shapeOf b) ∧ b.ShapesValid)
   | .exp a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
   | .libdeviceExp a => (TileShape.TritonValid (Op.shapeOf a) ∧ a.ShapesValid)
@@ -311,6 +314,10 @@ def Op.ShapesValid : Op dtype shape → Prop
   | .makeBlockPtrDynMetadata _ base _ _ strides offsets =>
       (TileShape.TritonValid (Op.shapeOf base) ∧ base.ShapesValid) ∧ (∀ stride ∈ strides,(TileShape.TritonValid (Op.shapeOf stride) ∧ stride.ShapesValid)) ∧
         ∀ off ∈ offsets,(TileShape.TritonValid (Op.shapeOf off) ∧ off.ShapesValid)
+  | .makeBlockPtrDynShape _ base shape _ strides offsets =>
+      (TileShape.TritonValid (Op.shapeOf base) ∧ base.ShapesValid) ∧ (∀ extent ∈ shape, (TileShape.TritonValid (Op.shapeOf extent) ∧ extent.ShapesValid)) ∧
+        (∀ stride ∈ strides,(TileShape.TritonValid (Op.shapeOf stride) ∧ stride.ShapesValid)) ∧
+        ∀ off ∈ offsets,(TileShape.TritonValid (Op.shapeOf off) ∧ off.ShapesValid)
   | .advanceBlockPtr ptr _ => (TileShape.TritonValid (Op.shapeOf ptr) ∧ ptr.ShapesValid)
   | .advanceBlockPtrDyn ptr deltas =>
       (TileShape.TritonValid (Op.shapeOf ptr) ∧ ptr.ShapesValid) ∧ ∀ delta ∈ deltas, (TileShape.TritonValid (Op.shapeOf delta) ∧ delta.ShapesValid)
@@ -350,7 +357,7 @@ def ShapesValid : Stmt → Prop
       TileShape.TritonValid shape ∧ mem.ShapesValid ∧ value.ShapesValid ∧ mask.ShapesValid
   | .atomicAdd _ shape mem value mask _ =>
       TileShape.TritonValid shape ∧ mem.ShapesValid ∧ value.ShapesValid ∧ mask.ShapesValid
-  | .atomicRMW _ _ shape mem input extraInput mask _ =>
+  | .atomicRMW _ _ shape mem input extraInput mask _ _ =>
       TileShape.TritonValid shape ∧ mem.ShapesValid ∧ input.ShapesValid ∧
       (match extraInput with
         | none => True
@@ -419,7 +426,7 @@ def ShapesValid : ComputeStmt → Prop
       TileShape.TritonValid shape ∧ mem.ShapesValid ∧ value.ShapesValid ∧ mask.ShapesValid
   | .atomicAdd _ shape mem value mask _ =>
       TileShape.TritonValid shape ∧ mem.ShapesValid ∧ value.ShapesValid ∧ mask.ShapesValid
-  | .atomicRMW _ _ shape mem input extraInput mask _ =>
+  | .atomicRMW _ _ shape mem input extraInput mask _ _ =>
       TileShape.TritonValid shape ∧ mem.ShapesValid ∧ input.ShapesValid ∧
       (match extraInput with
         | none => True

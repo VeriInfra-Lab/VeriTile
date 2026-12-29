@@ -11,7 +11,9 @@ namespace VeriTile.Tests.LoopCarriedVariableTypes
 
 open VeriTile.Triton
 
-/-- error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X : *fp32) {
   a = tl.load(H)
@@ -20,7 +22,9 @@ example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X 
   tl.store(O, a)
 }
 
-/-- error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   offs = tl.arange(0, 4)
@@ -49,7 +53,9 @@ in a `range` or `while` body (`Loop-carried variable a has initial type fp32
 but is re-assigned to fp64 in loop!`) and accepts a conversion that returns
 to fp32 before the end of the body. -/
 
-/-- error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   a = tl.load(X)
@@ -58,7 +64,9 @@ example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   tl.store(O, a + 1.0)
 }
 
-/-- error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   a = tl.load(X).to(tl.float64)
@@ -70,7 +78,9 @@ example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
 def whileSignature : CallSignature :=
   {pointers := [("O", .fp32), ("X", .fp32)], scalars := [("N", .i64)]}
 
-/-- error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `a` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 example : ComputeKernel :=
   with_triton_signature whileSignature in triton {
@@ -98,8 +108,7 @@ example (O X : RegionName) : ∃ body, (temporaries O X).surfaceBody[1]? = some 
   ⟨_, rfl⟩
 
 /-- An fp64 accumulator filled with `tl.full(..., dtype=tl.float64)` carries
-fp64 values: Triton accepts the loop. The fill records no precision in the
-DSL, and the check does not take it for fp32. -/
+fp64 values: Triton accepts the loop. -/
 def fp64Accumulator (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   offs = tl.arange(0, 4)
   acc = tl.full([4], 0.0, dtype=tl.float64)
@@ -159,7 +168,9 @@ def int32CastBack (A B O : RegionName) : ComputeKernel :=
       tl.store(O + o, acc)
     }
 
-/-- error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 example (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : *i64) {
   o = tl.arange(0, 8)
@@ -169,7 +180,9 @@ example (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : 
   tl.store(O + o, acc)
 }
 
-/-- error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 example (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : *i64) {
   o = tl.arange(0, 8)
@@ -179,7 +192,9 @@ example (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : 
   tl.store(O + o, acc)
 }
 
-/-- error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 example (A B O : RegionName) : ComputeKernel := triton (A : *i8, B : *i32, O : *i32) {
   o = tl.arange(0, 8)
@@ -189,7 +204,9 @@ example (A B O : RegionName) : ComputeKernel := triton (A : *i8, B : *i32, O : *
   tl.store(O + o, acc)
 }
 
-/-- error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 example (A B O : RegionName) : ComputeKernel := triton (A : *i8, B : *i32, O : *i32) {
   o = tl.arange(0, 8)
@@ -221,7 +238,9 @@ def int64IndexIntoInt64 (A B O : RegionName) : ComputeKernel :=
       tl.store(O + o, acc)
     }
 
-/-- error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 example (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : *i64) {
   o = tl.arange(0, 8)
@@ -232,7 +251,9 @@ example (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : 
   tl.store(O + o, acc)
 }
 
-/-- error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 example (A B O : RegionName) : ComputeKernel := triton (A : *i32, B : *i64, O : *i64) {
   o = tl.arange(0, 8)
@@ -254,7 +275,9 @@ def int32PlusArange (A O : RegionName) : ComputeKernel := triton (A : *i32, O : 
   tl.store(O + o, acc)
 }
 
-/-- error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `acc` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 example (A O : RegionName) : ComputeKernel := triton (A : *i8, O : *i32) {
   o = tl.arange(0, 8)
@@ -276,7 +299,7 @@ def twoNarrowBounds (Z O : RegionName) : ComputeKernel := triton (Z : *i8, O : *
   tl.store(O, acc)
 }
 
-/-- error: range: with three int8 or int16 tensors Triton gives the index that narrow type, which is not modeled; convert a bound with .to(tl.int32) -/
+/-- error: range: with three tensors of 8 or 16 bits Triton gives the index that narrow type, which is not modeled; convert a bound with .to(tl.int32) -/
 #guard_msgs (error) in
 example (Z O : RegionName) : ComputeKernel := triton (Z : *i8, O : *i32) {
   a = tl.load(Z)
@@ -352,7 +375,9 @@ def signedBecomesUnsigned (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKer
   tl.store(I, i)
 }
 
-/-- error: loop: `x` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `x` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 def literalWidens (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKernel :=
   triton (U : *u32, I : *i32, L : *i64, NU : u32 := NU, N : i32 := N, NL : i64 := N) {
@@ -365,7 +390,9 @@ def literalWidens (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKernel :=
   tl.store(L, x)
 }
 
-/-- error: loop: `x` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `x` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 def literalWidensInRange (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKernel :=
   triton (U : *u32, I : *i32, L : *i64, NU : u32 := NU, N : i32 := N, NL : i64 := N) {
@@ -376,7 +403,9 @@ def literalWidensInRange (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKern
   tl.store(L, x)
 }
 
-/-- error: loop: `i` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `i` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 def counterWidens (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKernel :=
   triton (U : *u32, I : *i32, L : *i64, NU : u32 := NU, N : i32 := N, NL : i64 := N) {
@@ -386,7 +415,9 @@ def counterWidens (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKernel :=
   tl.store(L, i)
 }
 
-/-- error: loop: `x` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal. Give it one type before the loop -/
+/--
+error: loop: `x` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
+-/
 #guard_msgs (error) in
 def wideTakesLiteral (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKernel :=
   triton (U : *u32, I : *i32, L : *i64, NU : u32 := NU, N : i32 := N, NL : i64 := N) {

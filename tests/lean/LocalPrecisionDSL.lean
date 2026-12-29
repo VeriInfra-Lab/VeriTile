@@ -83,4 +83,35 @@ theorem scalar_literal_promotes : scalarPromoted.surfaceBody.drop 1 = [
 
 #guard_msgs (drop info) in
 #auditModuleAxioms
+/-- Beside an fp64 tensor the branches of a choice on constexprs are fp64
+constants, as a single number is. -/
+example (G : RegionName) (n : Nat) : (triton (G : *fp64) {
+    g = tl.load(G)
+    r = g + (0.1 if n > 3 else 0.2)
+  }).surfaceBody = (triton (G : *fp64) {
+    g = tl.load(G)
+    r = g + (tl.full([], 0.1, tl.float64) if n > 3 else tl.full([], 0.2, tl.float64))
+  }).surfaceBody := rfl
+
+example (G : RegionName) (n : Nat) : (triton (G : *fp64) {
+    g = tl.load(G)
+    g /= 0.1 if n > 3 else 0.2
+  }).surfaceBody = (triton (G : *fp64) {
+    g = tl.load(G)
+    g = g / (0.1 if n > 3 else 0.2)
+  }).surfaceBody := rfl
+
+example (n : Nat) : (triton {
+    r = tl.full([], 0.1 if n > 3 else 0.2, tl.float64)
+  }).surfaceBody = (triton {
+    r = tl.full([], 0.1, tl.float64) if n > 3 else tl.full([], 0.2, tl.float64)
+  }).surfaceBody := rfl
+
+/-- A choice of choices of numbers takes the type of the tensor beside it too. -/
+example (H : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton (H : *fp16) {
+  h = tl.load(H)
+  tl.store(H + 8, h + (0.5 if n > 3 else (0.1 if b else 0.3)))
+  z = tl.full([4], 0.5 if n > 3 else (0.1 if b else 0.3), tl.float32)
+}
+
 end VeriTile.Tests.LocalPrecisionDSL

@@ -39,6 +39,6 @@ def returnFirst (x y : RegionName) (N B : Nat) : ComputeKernel :=
     return
     tl.store(y, tl.load(x))
   }
-example (x y : RegionName) (N B : Nat) : (returnFirst x y N B).surfaceBody = [] := rfl
+example (x y : RegionName) (N B : Nat) : returnFirst x y N B = .mk [] [] [] := rfl
 
 end VeriTile.Tests.RawBodyControlNames

@@ -77,7 +77,7 @@ def symbolicBlock (seed : Int) (B : Nat) (hB : Random.ArangeSizeDomain B) : Comp
   BLOCK_SIZE = $(_root_.VeriTile.Triton.Random.i32ArangeSize B hB)
   pid = tl.program_id(axis=0)
   block_start = pid * BLOCK_SIZE
-  offsets = block_start + tl.arange(0, BLOCK_SIZE)
+  offsets = block_start + tl.arange(0, $(_root_.VeriTile.Triton.Random.i32ArangeSize B hB))
   random = tl.rand(seed_arg, offsets)
 }
 
@@ -171,7 +171,9 @@ private def hasFixedFP32InsideFP64 (k : ComputeKernel) : Bool :=
 theorem promoted_retainsFP32 (seed : Int) :
     hasFixedFP32InsideFP64 (promoted seed) = Bool.true := rfl
 
-/-- error: tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
+/--
+error: tl.rand: seed has no known integer type; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature
+-/
 #guard_msgs in
 def missingSeedProfile (seed : Int) : ComputeKernel := triton {
   seed_arg = seed
@@ -186,7 +188,9 @@ def unknownBlock (seed : Int) (B : Nat) : ComputeKernel := triton (seed_arg : i3
   random = tl.rand(seed_arg, offsets)
 }
 
-/-- error: tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
+/--
+error: tl.rand: seed has no known integer type; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature
+-/
 #guard_msgs in
 def reassignClears (seed next : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   seed_arg = next
@@ -194,7 +198,7 @@ def reassignClears (seed next : Int) : ComputeKernel := triton (seed_arg : i32 :
   random = tl.rand(seed_arg, offsets)
 }
 
-/-- error: tl.source_integer: expected a preceding direct external Int/Nat scalar binding; computed values and aliases cannot acquire an ABI profile -/
+/-- error: the value of an integer argument is a name or a number of type `Nat` or `Int` -/
 #guard_msgs in
 def computedAnnotation (seed : Int) : ComputeKernel := lowered_triton {
   seed_arg = $((seed : Int))
@@ -204,7 +208,7 @@ def computedAnnotation (seed : Int) : ComputeKernel := lowered_triton {
   random = tl.rand(other, offsets)
 }
 
-/-- error: tl.source_integer: expected a preceding direct external Int/Nat scalar binding; computed values and aliases cannot acquire an ABI profile -/
+/-- error: the value of an integer argument is a name or a number of type `Nat` or `Int` -/
 #guard_msgs in
 def aliasCannotManufactureProfile (seed : Int) : ComputeKernel := lowered_triton {
   original = $((seed : Int))
@@ -234,7 +238,9 @@ def sumOfVariables (a b : Nat) (ha : a < 2^31) (hb : b < 2^31) :
   random = tl.rand(seed_arg, offsets)
 }
 
-/-- error: tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
+/--
+error: tl.rand: seed has no known integer type; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature
+-/
 #guard_msgs in
 def branchDifferentProfile (left right : Int) (choose : Bool) : ComputeKernel := triton (left_seed : i32 := left, right_seed : i64 := right) {
   if choose:
@@ -245,7 +251,9 @@ def branchDifferentProfile (left right : Int) (choose : Bool) : ComputeKernel :=
   random = tl.rand(seed_arg, offsets)
 }
 
-/-- error: tl.rand: seed has no supported source integer profile; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature -/
+/--
+error: tl.rand: seed has no known integer type; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature
+-/
 #guard_msgs in
 def branchReassignClears (seed next : Int) (choose : Bool) : ComputeKernel := triton (seed_arg : i32 := seed) {
   if choose:

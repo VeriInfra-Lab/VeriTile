@@ -23,7 +23,10 @@ run_cmd liftTermElabM do
       let fullExpr ← expandFullDTypeTerm expandExpr [] #[] value term
       unless fullExpr.dtype == expected do
         Macro.throwError s!"Wrong tl.full dtype for {name}"
-      unless fullExpr.computeDType? == (if name == `tl.float32 then some .fp32 else none) do
+      -- fp64 shares the real register with fp32, and the record tells them apart.
+      let recorded : Option DInfo := if name == `tl.float32 then some .fp32
+        else if name == `tl.float64 then some .real else none
+      unless fullExpr.computeDType? == recorded do
         Macro.throwError s!"Wrong compute projection for {name}"
       -- Numeric zero construction must use the same dtype dispatch as full.
       if expected != .bool then
@@ -38,10 +41,19 @@ run_cmd liftTermElabM do
       let some (.pointerElement name) ← resolveDTypeTerm? term
         | Macro.throwError "Expected a pointer-element dtype"
       unless name == `out do Macro.throwError "Wrong pointer name"
-      let fullExpr ← expandFullDTypeTerm expandExpr [] #[] (← `(tritonExpr| 7)) term
-      let zeros ← expandZerosDTypeTerm expandExpr [] #[] term
-      unless fullExpr.dtype == .real && zeros.dtype == .real do
-        Macro.throwError "Pointer-element constructor inference changed"
+      -- The type is that of the pointer binding in force.
+      for (type, carrier) in [(({ carrier := .fp32 } : ElementType), DInfo.real),
+          ({ carrier := .fp16 }, .fp16), ({ carrier := .int32, integer? := some (Bool.true, 32) }, .int)] do
+        let env := [pointerTypeRecord "out" (.known type)]
+        let fullExpr ← expandFullDTypeTerm expandExpr env #[] (← `(tritonExpr| 7)) term
+        let zeros ← expandZerosDTypeTerm expandExpr env #[] term
+        unless fullExpr.dtype == carrier && zeros.dtype == carrier do
+          Macro.throwError "Wrong constructor type for a pointer element"
+      let rejected ← try
+        let _ ← expandZerosDTypeTerm expandExpr [] #[] term
+        pure Bool.false
+      catch _ => pure Bool.true
+      unless rejected do Macro.throwError "A pointer without a declared type was given one"
 
     let invalid : Array (TSyntax `term) := #[
       ⟨mkIdent `NOT_OUT_DTYPE⟩, ⟨mkIdent `tl.float32_extra⟩,
@@ -82,7 +94,8 @@ run_cmd liftTermElabM do
     liftMacroM do
       let env : Env := [("tl.intensity", .real, SInfo.scalar, none),
                         ("tl.uintensity", .real, SInfo.scalar, none),
-                        ("other", .real, SInfo.scalar, none)]
+                        ("other", .real, SInfo.scalar, none),
+                        pointerTypeRecord "out" (.known { carrier := .fp32 })]
       let expr : TSyntax `tritonExpr := ⟨parsed⟩
       unless (← methodCastTargetDType? expr).isNone do
         Macro.throwError "Cast operand spelling leaked into its target dtype"
@@ -123,13 +136,13 @@ def signedZeroFull (out : Region .int) : ComputeKernel := triton {
 theorem zeros_preserves_integer_kernel (out : Region .int) :
     signedZeros out = signedZeroFull out := rfl
 
-/-- error: tl.full: expected `dtype=<ptr>.dtype.element_ty` or a Triton dtype -/
+/-- error: `NOT_OUT_DTYPE` is not defined -/
 #guard_msgs (error, drop info) in
 #check fun (out_dtype : FloatDType) => (triton {
   value = tl.full([], 7, dtype=NOT_OUT_DTYPE)
 } : ComputeKernel)
 
-/-- error: tl.zeros: expected `dtype=<ptr>.dtype.element_ty` or a Triton dtype -/
+/-- error: `NOT_OUT_DTYPE` is not defined -/
 #guard_msgs (error, drop info) in
 #check fun (out_dtype : FloatDType) => (triton {
   value = tl.zeros([], dtype=NOT_OUT_DTYPE)

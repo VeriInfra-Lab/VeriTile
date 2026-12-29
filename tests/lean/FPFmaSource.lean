@@ -76,7 +76,7 @@ theorem fused_not_unfused (rest : FP.Structural.Algebra Word)
     (FP.Value.ofBits .fp32 0x3f7ff800) (FP.Value.ofBits .fp32 0xbf800000)).toRat?) = _
   rw [FP.fp32_fma_witness.2]
 
-/-- error: tl.fma: assign the result to a variable before using it in another expression or conversion -/
+/-- error: tl.fma, and `%` of fp16, bf16 or fp32 values: assign the result to a variable before using it in another expression or conversion -/
 #guard_msgs in
 example : ComputeKernel := triton {
   x = tl.cast(1.0, tl.float32)

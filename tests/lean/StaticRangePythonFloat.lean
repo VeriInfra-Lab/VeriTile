@@ -120,7 +120,7 @@ def into64 (X : RegionName) : ComputeKernel := triton (X : *fp64) {
 example (X : RegionName) :
     (into64 X).surfaceBody[0]? = some (.forLoop "j" 4
       [.store .real [] (.region X (.constNat 0))
-          (.alg (.full [] (.withPrecision .real .fp64 tenth))) .none,
+          (.compute (.full [] (.alg .fp64 tenth))) .none,
        .store .real [] (.region X (.constNat 0))
           (.alg (.castFloat .fp32 .real (asFP32 tenth))) .none]) := rfl
 
@@ -137,14 +137,16 @@ def assigned (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
     w = j * 0.1
 }
 
-/--
-error: tl.full: a Python float computed from a tl.static_range index needs an explicit floating dtype
--/
-#guard_msgs in
+/-- The element type of the pointer is the dtype of the constant. -/
 def openFill (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
   for j in tl.static_range(N):
     tl.store(X, tl.full([], j * 0.1, dtype=X.dtype.element_ty))
 }
+def openFillWritten (X : RegionName) (N : Nat) : ComputeKernel := triton (X : *fp32) {
+  for j in tl.static_range(N):
+    tl.store(X, tl.full([], j * 0.1, dtype=tl.float32))
+}
+example (X : RegionName) (N : Nat) : openFill X N = openFillWritten X N := rfl
 
 /-- With a literal count the loop is expanded as Triton unrolls it: each
 iteration fills with the Python product of its own index. -/

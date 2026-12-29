@@ -27,7 +27,7 @@ def mixedDot (X H : RegionName) : ComputeKernel := triton (X : *fp32, H : *bf16)
   r = tl.dot(a, b)
 }
 
-/-- error: tl.dot: an int32 operand: Triton rejects this (its operands are int8 or floating) -/
+/-- error: tl.dot: an operand that is neither int8 nor floating: Triton rejects this -/
 #guard_msgs (error) in
 def wordDot (I : RegionName) : ComputeKernel := triton (I : *i32) {
   a = tl.load(I + tl.arange(0, 16)[:, None] * 16 + tl.arange(0, 16)[None, :])

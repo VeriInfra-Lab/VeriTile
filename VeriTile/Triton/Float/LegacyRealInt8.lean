@@ -7,7 +7,9 @@ Explicit compatibility notation for historical mathematical int8 contracts.
 signed-eight-bit numeric conversion with the old unbounded Real truncation
 primitive. It also retains the historical Real comparison/subtraction spelling
 of absolute value, which is mathematically equivalent but not a bitwise FP abs. This is a mathematical projection, not a typed FP execution or a
-source-preserving cast rewrite. The real frontend and Structural evaluator are
+source-preserving cast rewrite. The old primitive is total: it keeps an integer
+outside int8 and gives 0 for an infinity or a NaN, where Triton has no value. A
+public statement still asks that every converted lane fits in int8. The real frontend and Structural evaluator are
 unchanged. New FP specifications must never use this notation.
 
 Keeping this boundary visible lets old mathematical statements remain checked
