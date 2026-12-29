@@ -924,6 +924,8 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
         Macro.throwError ("`-=`: unknown identifier `" ++ name ++ "`")
       let (lhsDType, lhsShape) ← lookupEnv site.env name
       if lhsDType == .ptr then
+        if let some negated ← narrowNegatedOffset? site.env e then
+          return ← site.expandStatement (← `(tritonStmt| $i:ident += $negated:tritonExpr))
         let rhs0 := (← site.expandExpr site.env e).forgetStorageWidth
         let rhs ←
           match rhs0.dtype with

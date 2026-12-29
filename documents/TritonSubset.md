@@ -1451,6 +1451,17 @@ Supported stores:
   Bool stored through an integer pointer is stored as 0 or 1, and through a
   floating pointer as 1.0 or 0.0.
 - `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
+- `p - q` is `p + (-q)`, as in Triton: `q` is negated in its own integer type
+  and then widened to 64 bits. For an int32, int64 or uint64 value, a program
+  index or a constexpr count this is the plain difference. For a uint8, uint16
+  or uint32 value other than zero the address is `p + (2^w - q)`, because Triton
+  widens the unsigned result with zeros; an int8 or int16 value is negated in
+  its width too, where -128 (or -32768) is its own negation. A written Python
+  integer from 2^31 to 2^32 - 1 is a uint32 value here
+  (`tests/lean/UnsignedPointerSubtraction.lean`). Write `p - q.to(tl.int64)` for
+  the difference. A constexpr integer is read as int32 here, so `p - n` is the
+  plain difference for every `n`; Triton makes one from 2^31 to 2^32 - 1 a
+  uint32 value.
 - A pointer plus a Bool is the pointer plus 0 or 1, as Triton extends the Bool
   with zeros. A Bool offset in a block pointer and in `tl.advance` is rejected, as
   in Triton.

@@ -131,8 +131,27 @@ def pointerAddTerm (bc ptr : TSyntax `term) (off : EOut) : MacroM (TSyntax `term
   else
     `(Op.ptrAdd $bc $ptr $off.term)
 
-/-- A pointer moved back by an offset. Triton adds the negated offset, and the
-negation is the checked integer negation of the source expression `negated`. -/
+/-- The negated offset of a pointer subtraction `p - offset`, where its own
+width decides the address. Triton 3.7.1 computes `p - q` as `p + (-q)`: it
+negates `q` in the type of `q` and then widens the result to 64 bits, an
+unsigned one with zeros. For an unsigned `q` of 8, 16 or 32 bits other than
+zero that is `p + (2^width - q)`, and the int8 value -128 is its own negation.
+A Python integer from 2^31 to 2^32 - 1 becomes a uint32 tensor here, and one
+that the kernel writes out follows the same rule. Such a subtraction is
+expanded as the sum it stands for. An int32, int64 or uint64 offset gives the
+plain signed difference, and has no result here. -/
+def narrowNegatedOffset? (env : Env) (offset : TSyntax `tritonExpr) :
+    MacroM (Option (TSyntax `tritonExpr)) := do
+  if (unsignedWidthIn env offset).any (· < 64) || (signedWidthIn env offset).any (· < 32) then
+    return some (← `(tritonExpr| -($offset:tritonExpr)))
+  let written : TSyntax `tritonExpr := ⟨← substitutePythonIntegers env offset⟩
+  let some value := (literalInteger? written).orElse fun _ => writtenIntegerValue? written | return none
+  unless 2 ^ 31 ≤ value && value < 2 ^ 32 do return none
+  let digits := Syntax.mkNumLit (toString value)
+  return some (← `(tritonExpr| -(tl.full([], $digits:num, tl.uint32))))
+
+/-- A pointer moved back by an offset that `narrowNegatedOffset?` leaves. Triton
+adds the negated offset, and the negation is the checked integer negation of the source expression `negated`. -/
 def pointerSubTerm (env : Env) (negated : TSyntax `tritonExpr)
     (bc ptr : TSyntax `term) (off : EOut) : MacroM (TSyntax `term) := do
   if off.dtype == .int then
@@ -779,6 +798,8 @@ partial def expandStaticPtrExpr (env : Env) (stx : TSyntax `tritonExpr) :
       if pythonBoolean env a && number stx then return none
       match ← expandStaticPtrExpr env a with
       | some p =>
+          if let some negated ← narrowNegatedOffset? env b then
+            return ← expandStaticPtrExpr env (← `(tritonExpr| $a:tritonExpr + $negated:tritonExpr))
           -- Accumulate signed offsets before converting the final address:
           -- `base + 2 - 5 + 7` must retain the intermediate negative offset.
           let left ← match p.offset with
@@ -4178,6 +4199,8 @@ partial def expandOperator (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       if a'.dtype != .ptr then
         let op ← `(Op.sub)
         arithResult env op stx a'.shape (← expandArith expandExpr env "arithmetic" op x (← operand b))
+      else if let some negated ← narrowNegatedOffset? env b then
+        expandExpr env (← `(tritonExpr| $a:tritonExpr + $negated:tritonExpr))
       else
         match ← expandStaticPtrExpr env stx with
         | some sp =>

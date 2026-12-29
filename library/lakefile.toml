@@ -69,7 +69,7 @@ globs = [
   "tests.lean.BoolTimesFloatLiteral",
   "tests.lean.StoreIntegerCarrier",
   "tests.lean.ComparisonOperandPrecision",
-  "tests.lean.UnsignedRangeBounds", "tests.lean.LoopAliases", "tests.lean.HelperNumberArguments", "tests.lean.LoopIndexAfterLoop",
+  "tests.lean.UnsignedRangeBounds", "tests.lean.UnsignedPointerSubtraction", "tests.lean.LoopAliases", "tests.lean.HelperNumberArguments", "tests.lean.LoopIndexAfterLoop",
   "tests.lean.BranchVariableTypes",
   "tests.lean.LoopCarriedVariableTypes",
   "tests.lean.IntegerMinReduction",
