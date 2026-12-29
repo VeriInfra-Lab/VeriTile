@@ -917,32 +917,9 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
       if ← updateIsOperation site.env i e then
         return ← site.expandStatement (← `(tritonStmt| $i:ident = $i:ident - ($e)))
       unless site.env.any (fun entry => entry.1 == name) do
-        -- A pointer argument becomes a variable, as in `X = X - e`.
-        if (pointerType? site.env name).isSome then
-          return ← site.expandStatement
-            (← `(tritonStmt| $i:ident = ($i:ident + 0) - ($e:tritonExpr)))
         Macro.throwError ("`-=`: unknown identifier `" ++ name ++ "`")
       let (lhsDType, lhsShape) ← lookupEnv site.env name
-      if lhsDType == .ptr then
-        if let some negated ← narrowNegatedOffset? site.env e then
-          return ← site.expandStatement (← `(tritonStmt| $i:ident += $negated:tritonExpr))
-        let rhs0 := (← site.expandExpr site.env e).forgetStorageWidth
-        let rhs ←
-          match rhs0.dtype with
-          | .nat => pure rhs0
-          | .int => pure rhs0
-          | _ => site.expandNatExpectedExpr site.env e
-        ensureAlgorithmOnly "`-=` pointer offset" rhs
-        let lhsShapeTerm ← lhsShape.term
-        let lhsTerm ← `(Op.ref TileDType.ptr $lhsShapeTerm $nameLit)
-        let (bc, outShape) ← broadcastTerm lhsShape rhs.shape "`-=` pointer offset"
-        let outShapeTerm ← outShape.term
-        let term ← pointerSubTerm site.env (← `(tritonExpr| -($e:tritonExpr))) bc lhsTerm rhs
-        pure (← `(Stmt.assign TileDType.ptr $outShapeTerm $nameLit $term),
-          ← `(ComputeStmt.assign TileDType.ptr $outShapeTerm $nameLit (ComputeExpr.alg $term)),
-          (name, .ptr, outShape, none) :: site.env,
-          Bool.false)
-      else if lhsDType == .blockPtr then
+      if lhsDType == .blockPtr then
         Macro.throwError "`-=`: block pointer subtraction is not supported"
       else
       let lhsShapeTerm ← lhsShape.term

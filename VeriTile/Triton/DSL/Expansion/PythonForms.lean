@@ -91,6 +91,18 @@ private partial def substitute (name : Name) (value : TSyntax `tritonExpr) (raw 
       | `(tritonExpr| $_:num) | `(tritonExpr| $_:ident) => return value.raw
       | _ => return (← `(tritonExpr| ($value:tritonExpr))).raw
     return raw
+  if let `(tritonExpr| $x:tritonExpr[$i:ident]) := (⟨raw⟩ : TSyntax `tritonExpr) then
+    -- The index of a component is a bare name, no expression.
+    let x : TSyntax `tritonExpr := ⟨← substitute name value x.raw⟩
+    unless i.getId.eraseMacroScopes == name do return (← `(tritonExpr| $x:tritonExpr[$i:ident])).raw
+    let rec index (value : TSyntax `tritonExpr) : MacroM Syntax := do
+      match value with
+      | `(tritonExpr| ($e:tritonExpr)) => index e
+      | `(tritonExpr| $n:num) => return (← `(tritonExpr| $x:tritonExpr[$n:num])).raw
+      | `(tritonExpr| -$n:num) => return (← `(tritonExpr| $x:tritonExpr[-$n:num])).raw
+      | `(tritonExpr| $k:ident) => return (← `(tritonExpr| $x:tritonExpr[$k:ident])).raw
+      | _ => return (← `(tritonExpr| $x:tritonExpr[($value:tritonExpr)])).raw
+    return ← index value
   return raw.setArgs (← raw.getArgs.mapM (substitute name value))
 
 private partial def readNames (raw : Syntax) : List Name :=
@@ -144,7 +156,9 @@ def holdResults? (st : TSyntax `tritonStmt) (index : Nat) : MacroM (Option (Arra
   let call : TSyntax `tritonStmt := ⟨(st.raw.setArg 0 held[0]!).setArg 2 held[1]!⟩
   return some (#[call] ++ (← assignHeld #[a, b] held))
 
-private partial def readsRuntime (raw : Syntax) : Bool :=
+/-- Whether an expression calls a function whose value is known only when the
+kernel runs. -/
+partial def readsRuntime (raw : Syntax) : Bool :=
   (raw.isAtom && ["tl.program_id", "tl.num_programs", "tl.load", "tl.arange", "tl.atomic", "tl.full",
     "tl.zeros", "tl.rand"].any fun head => raw.getAtomVal.trimAscii.toString.startsWith head) ||
   raw.getArgs.any readsRuntime
@@ -272,6 +286,28 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
       let rest ← more.mapM fun part => `(tritonExpr| $part:ident)
       out := out.push (← withRef st
         `(tritonStmt| $target:ident = $ex:tritonExpr, $ey:tritonExpr $[, $rest:tritonExpr]*))
+      continue
+    if kind == ``tritonTupleBindNested then
+      -- `x = ((a, b))` is `x = (a, b)`.
+      let mut tuple := st.raw[4]
+      while tuple.getKind == ``tritonNestedTupleMore do tuple := tuple[1]
+      let target : Ident := ⟨st.raw[0]⟩
+      let more : Array Ident := st.raw[1].getArgs.map fun part => ⟨part[1]⟩
+      let same : TSyntax `tritonStmt ← withRef st do
+        if more.isEmpty then
+          match (⟨tuple⟩ : TSyntax `tritonNestedTuple) with
+          | `(tritonNestedTuple| ($x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)) =>
+              `(tritonStmt| $target:ident = ($x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*))
+          | `(tritonNestedTuple| ($x:tritonExpr,)) => `(tritonStmt| $target:ident = ($x:tritonExpr,))
+          | _ => throwUnsupportedSyntax
+        else
+          let `(tritonNestedTuple| ($x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)) :=
+              (⟨tuple⟩ : TSyntax `tritonNestedTuple) |
+            throwErrorAt st "{more.size + 1} names for a tuple of 1 value: Python rejects this"
+          let second := more[0]!
+          let others := more.extract 1 more.size
+          `(tritonStmt| $target:ident, $second:ident $[, $others:ident]* = $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)
+      todo := same :: rest
       continue
     if [``tritonTargetTuple, ``tritonTargetTupleOfTuple, ``tritonTupleOfTuple].contains kind then
       let text := PythonSyntaxText.render st.raw

@@ -151,8 +151,13 @@ private partial def termInfo (t : TSyntax `term) : MacroM Info := do
   | `(($e:term : Nat)) =>
       let info ← termInfo e
       if info.constant.isSome then return { info with constant := some t }
-      return { externalInput := e.raw.isIdent }
-  | `(($e:term : Int)) => return { externalInput := e.raw.isIdent }
+      return { info with externalInput := e.raw.isIdent }
+  | `(($e:term : Int)) => return { machine := (← termInfo e).machine, externalInput := e.raw.isIdent }
+  -- An argument of the call has the type that the call signature states.
+  | `(VeriTile.Triton.DSL.CallValue.natural32 $_:term) | `(VeriTile.Triton.DSL.CallValue.integer32 $_:term) =>
+      return { machine := some .i32 }
+  | `(VeriTile.Triton.DSL.CallValue.natural64 $_:term) | `(VeriTile.Triton.DSL.CallValue.integer64 $_:term) =>
+      return { machine := some .i64 }
   | `($n:num) => literalInfo n.getNat
   | `(_root_.VeriTile.Triton.Random.i32NatConstexpr $_n:term $_h:term) =>
       return { machine := some .i32, constant := some t }

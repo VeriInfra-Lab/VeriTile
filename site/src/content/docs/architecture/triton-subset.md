@@ -1096,7 +1096,10 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   that it is nonzero (for example `0 < BLOCK` for `pid // BLOCK`). This covers
   `//`, `%` and `tl.cdiv`. A runtime argument is a tensor, so a division by it
   has the condition too, also where `with_triton_call` gives the argument its
-  value (`tests/lean/RuntimeArgumentDivision.lean`). A nonzero literal divisor
+  value (`tests/lean/RuntimeArgumentDivision.lean`). For the same reason a
+  runtime argument is no length, axis, round count or bound of `tl.static_range`:
+  Triton rejects that, and so does the DSL. It may stand in the shape, strides
+  and offsets of a block pointer and in a bound of `range`. A nonzero literal divisor
   carries no condition, and neither does a division of two values Python
   computes before compilation, where a zero divisor is a Python error and no
   kernel exists.
@@ -1462,16 +1465,20 @@ Supported stores:
   floating pointer as 1.0 or 0.0.
 - `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
 - `p - q` is `p + (-q)`, as in Triton: `q` is negated in its own integer type
-  and then widened to 64 bits. For an int32, int64 or uint64 value, a program
-  index or a constexpr count this is the plain difference. For a uint8, uint16
-  or uint32 value other than zero the address is `p + (2^w - q)`, because Triton
-  widens the unsigned result with zeros; an int8 or int16 value is negated in
-  its width too, where -128 (or -32768) is its own negation. A written Python
-  integer from 2^31 to 2^32 - 1 is a uint32 value here
+  and then widened to 64 bits; `p -= q` is `p = p - (q)`. For an int32, int64
+  or uint64 value, a program index or a constexpr count this is the plain
+  difference. An int32 value of -2^31 that is known only at the launch has no
+  negation in int32, and the address has no value. For a uint8, uint16 or uint32
+  value other than zero the address is `p + (2^w - q)`, because Triton widens
+  the unsigned result with zeros; an int8 or int16 value is negated in its
+  width too, where -128 (or -32768) is its own negation. A Python integer that
+  the kernel writes has the type of its value: one from 2^31 to 2^32 - 1 is a
+  uint32 value, and -2^31 is its own negation. This holds for each value of a
+  choice, `p - (4294967290 if b else 3)`, of a computation with such a number,
+  `p - max(4294967290, n)`, and of the index of a `tl.static_range` loop
   (`tests/lean/UnsignedPointerSubtraction.lean`). Write `p - q.to(tl.int64)` for
-  the difference. A constexpr integer is read as int32 here, so `p - n` is the
-  plain difference for every `n`; Triton makes one from 2^31 to 2^32 - 1 a
-  uint32 value.
+  the difference. A named constexpr integer is int32 here (see
+  [What a theorem does not cover](#what-a-theorem-does-not-cover)).
 - A pointer plus a Bool is the pointer plus 0 or 1, as Triton extends the Bool
   with zeros. A Bool offset in a block pointer and in `tl.advance` is rejected, as
   in Triton.
@@ -2626,8 +2633,13 @@ One more needs a longer explanation:
   one variable for each component (`__tuple_t_0`, …). All values on the right
   are computed before a component is assigned, so `t = t[1], t[0]` swaps the
   two. `t[K]` needs `K` to
-  be a constant with a value; for a `K` that is a parameter of the Lean
-  definition it is rejected, and so is an expression, `t[n - 7]`.
+  be a constant with a value, which may be annotated in the kernel
+  (`K: tl.constexpr = 1`); for a `K` that is a parameter of the Lean
+  definition it is rejected, and so is an expression, `t[n - 7]`. Any other
+  assignment to `t`, also as one of several targets or as the index of a loop,
+  makes it an ordinary variable. Where a run-time `if`, a `range` loop or a
+  `while` loop would leave a tuple on one path and something else on another,
+  the kernel is rejected, as in Triton.
   *Why:* the components of a tuple may differ in type and shape. Triton
   compiles one kernel for each value of a constant; one Lean definition
   covers every value, and the type of `t[K]` would depend on `K`.
@@ -2669,6 +2681,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | A call of a helper function inside a `while` or a `tl.static_range` loop; in a helper function a `return` before its end or without a value, a `while` or `tl.static_range` loop, an `assert`, `//=`, the bitwise assignments (`&=`, `<<=`) and a call of another helper | A call is replaced by the statements of the function, written once in the kernel. | the statements in the kernel |
 | `j += 1` after the loop `for j in range(n)` | The index of a finished loop has no defined value in Triton. | an assignment of `j` before it |
 | `j` after a run-time `if` that uses it as the index of a `tl.static_range` loop on both paths, where `j` was a variable before | Triton gives `j` its earlier value after the `if`, not the one that its last loop leaves. | another name for the index |
+| `t[0]` in a `tl.static_range` loop of one iteration that then assigns `t` something other than a tuple of that length | The body is read once for every count, and with more iterations Triton rejects it. | another name |
 | `t = ()`, `t = (a, (b, c))` | A tuple is one variable for each component, and a component is one value. | variables for the inner values |
 | A tuple inside a larger right side: `t = (a, b) if c else (b, a)`, `t = t + (a,)`, `t += (a, b)`, `x, t = 1, (a, b)` | A tuple is read as the whole right side of an assignment to one name. | an `if` with an assignment on each path; `t = (t[0], t[1], a)`; one assignment for each name |
 | `tl.where(c, X, X + 1)` between pointers | A pointer has one region, known when the kernel is read. | `X + tl.where(c, 0, 1)` |
@@ -2767,8 +2780,8 @@ rejected, not ignored.
   `tl.maximum`, `tl.minimum`, both branches of `tl.where`, a branch of
   `x if t else y` under a tensor `t`, an operand beside a Bool tensor, the
   argument of `tl.to_tensor`, `tl.abs` and `tl.umulhi`, the operand of an atomic on
-  integers, a bound of `tl.arange`, the first bound of `range`, and assigned to
-  a variable. A number computed from constexpr names is a named one.
+  integers, a bound of `tl.arange`, the first bound of `range`, the offset `n` of
+  `p - n` for a pointer `p`, and assigned to a variable. A number computed from constexpr names is a named one.
   - In [-2^31, 2^31) Triton chooses int32 too.
   - Outside int32 but in 64 bits, state the type: `tl.full([], K, tl.int64)`
     (or `tl.uint32`, `tl.uint64`), and theorems cover those values as well.

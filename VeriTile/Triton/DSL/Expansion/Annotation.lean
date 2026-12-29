@@ -557,33 +557,71 @@ def tupleSlot (t : String) (k : Nat) : Ident :=
 statement of a block. `expandTupleVariables` puts them into the block. -/
 private def statementGroup : SyntaxNodeKind := `VeriTile.Triton.DSL.statementGroup
 
+/-- What a name holds at a place of the kernel. -/
+inductive Held where
+  /-- A tuple with this number of components. -/
+  | tuple (length : Nat)
+  /-- A value that is known only when the kernel runs. -/
+  | value
+  /-- The index of a `tl.static_range` loop. -/
+  | index
+  deriving BEq, Inhabited
+
+private def Held.isTuple : Held → Bool
+  | .tuple _ => Bool.true
+  | _ => Bool.false
+
+/-- The names with a value at a place of the kernel. -/
+abbrev HeldNames := List (String × Held)
+
+/-- What the names hold where several paths meet. A path on which a name has no
+value says nothing of it. A name that holds a tuple on one path and something
+else on another is read as an ordinary variable. That needs a path that Triton
+chooses when it compiles the kernel: where the kernel chooses it, at `runtime`,
+Triton rejects the statement `st`. -/
+private def meetHeld (st : Syntax) (runtime : Bool) (paths : List HeldNames) : MacroM HeldNames :=
+  ((paths.flatMap (·.map (·.1))).eraseDups).mapM fun name =>
+    match (paths.filterMap (·.lookup name)).eraseDups with
+    | [held] => return (name, held)
+    | several => do
+        if runtime && several.any (·.isTuple) then
+          Macro.throwErrorAt st s!"`{name}` holds a tuple on one path of this statement and another kind of \
+            value, or a tuple of another length, on another path; Triton rejects this. Use another name"
+        return (name, .value)
+
 /-- A variable that holds a tuple is one variable for each component.
 `t = tl.swizzle2d(…)`, `t = tl.max(x, axis, return_indices=True)`, `t = a, b`
 and `t = u` (another tuple) bind the components; `t[k]` reads one and
 `a, b = t` unpacks them. The statements are read in source order, as Python
-binds names; the state is each tuple variable with its length. `x = x[1], x[0]`
+binds names; the state is what each name holds (`HeldNames`). Every
+other statement that assigns a name, and a loop over it, makes it an ordinary
+variable. Each branch of an `if` starts from the names before it, and a loop
+body also from those that an iteration leaves (`meetHeld`). `x = x[1], x[0]`
 reads both components before it binds them, so the values are held first, as
 for `a, b = b, a` (`PythonForms.holdValues?`, `PythonForms.holdResults?`). `index` is the place of `stx`
 among the arguments of its parent. -/
-partial def expandTupleVariables (stx : Syntax) (index : Nat := 0) : StateT (List (String × Nat)) MacroM Syntax := withRef stx do
-  let sub (e : TSyntax `tritonExpr) : StateT (List (String × Nat)) MacroM (TSyntax `tritonExpr) := do
+partial def expandTupleVariables (stx : Syntax) (index : Nat := 0) : StateT HeldNames MacroM Syntax := withRef stx do
+  let sub (e : TSyntax `tritonExpr) : StateT HeldNames MacroM (TSyntax `tritonExpr) := do
     return ⟨← expandTupleVariables e.raw⟩
-  let bind (t : Ident) (n : Nat) : StateT (List (String × Nat)) MacroM (Array Ident) := do
+  let bind (t : Ident) (n : Nat) : StateT HeldNames MacroM (Array Ident) := do
     let name := t.getId.toString
-    modify fun vars => (name, n) :: vars.filter (·.1 != name)
+    modify fun vars => (name, .tuple n) :: vars.filter (·.1 != name)
     return (Array.range n).map (tupleSlot name)
-  let unbind (t : Ident) : StateT (List (String × Nat)) MacroM Unit :=
-    modify fun vars => vars.filter (·.1 != t.getId.toString)
-  let lengthOf (t : Ident) : StateT (List (String × Nat)) MacroM (Option Nat) := do
-    return (← get).lookup t.getId.toString
+  let unbindName (name : String) (held : Held := .value) : StateT HeldNames MacroM Unit :=
+    modify fun vars => (name, held) :: vars.filter (·.1 != name)
+  let unbind (t : Ident) : StateT HeldNames MacroM Unit := unbindName t.getId.toString
+  let lengthOf (t : Ident) : StateT HeldNames MacroM (Option Nat) := do
+    match (← get).lookup t.getId.toString with
+    | some (.tuple n) => return some n
+    | _ => return none
   let group (stmts : Array (TSyntax `tritonStmt)) : Syntax := .node .none statementGroup (stmts.map (·.raw))
   -- The two results of one call, both computed before a component is bound.
-  let results (st : TSyntax `tritonStmt) : StateT (List (String × Nat)) MacroM Syntax := do
+  let results (st : TSyntax `tritonStmt) : StateT HeldNames MacroM Syntax := do
     if let some held ← PythonForms.holdResults? st index then return group held
     return st.raw
   -- `targets = values`, component by component, all values read first.
   let parallel (targets : Array Ident) (values : Array (TSyntax `tritonExpr)) :
-      StateT (List (String × Nat)) MacroM Syntax := do
+      StateT HeldNames MacroM Syntax := do
     if let some held ← PythonForms.holdValues? stx index targets values then return group held
     let a := targets[0]!
     if targets.size == 1 then
@@ -595,12 +633,12 @@ partial def expandTupleVariables (stx : Syntax) (index : Nat := 0) : StateT (Lis
     let y := values[1]!
     let rest := values.extract 2 values.size
     return (← `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)).raw
-  let readSlots (t : Ident) (n : Nat) : StateT (List (String × Nat)) MacroM (Array (TSyntax `tritonExpr)) :=
+  let readSlots (t : Ident) (n : Nat) : StateT HeldNames MacroM (Array (TSyntax `tritonExpr)) :=
     (Array.range n).mapM fun k => do
       let slot := tupleSlot t.getId.toString k
       `(tritonExpr| $slot:ident)
   let literal (t : Ident) (values : Array (TSyntax `tritonExpr)) :
-      StateT (List (String × Nat)) MacroM Syntax := do
+      StateT HeldNames MacroM Syntax := do
     let values ← values.mapM sub
     parallel (← bind t values.size) values
   -- `return_indices=True`, in any of its spellings.
@@ -663,7 +701,7 @@ partial def expandTupleVariables (stx : Syntax) (index : Nat := 0) : StateT (Lis
       return (← `(tritonStmt| $t:ident = $value:tritonExpr)).raw
   | _ =>
   let component (x : TSyntax `tritonExpr) (index : Nat → Option Nat) :
-      StateT (List (String × Nat)) MacroM (Option Syntax) := do
+      StateT HeldNames MacroM (Option Syntax) := do
     let `(tritonExpr| $t:ident) := x | return none
     let some n := ← lengthOf t | return none
     let some k := index n |
@@ -684,10 +722,52 @@ partial def expandTupleVariables (stx : Syntax) (index : Nat := 0) : StateT (Lis
   | _ => pure ()
   match stx with
   | .node info kind args =>
+      let atom (i : Nat) : String := match args[i]? with
+        | some arg => if arg.isAtom then arg.getAtomVal.trimAscii.toString else ""
+        | none => ""
+      let isBlock (i : Nat) : Bool := 0 < i && atom (i - 1) == "{" && atom (i + 1) == "}"
+      let blocks := (List.range args.size).filter isBlock
+      if !blocks.isEmpty && atom 0 != "lowered_triton" then
+        let before ← get
+        let index? := if ["for", "tl.for", "tl.static_range"].contains (atom 0) then args[1]?.filter (·.isIdent) else none
+        let loop := index?.isSome || atom 0 == "while"
+        let isStatic := (List.range args.size).any fun i => (atom i).startsWith "tl.static_range"
+        let conditions := (List.range args.size).filter fun i => !args[i]!.isAtom && !isBlock i
+        let runtime (raw : Syntax) : Bool := PythonForms.readsRuntime raw || mentionsCallValue raw ||
+          (raw.find? fun node => node.isIdent && (before.lookup node.getId.toString).any (· != .index)).isSome
+        let runtime := if loop then !isStatic else conditions.all fun i => runtime args[i]!
+        let hasElse := (List.range args.size).any (atom · == "else")
+        let read (entry : HeldNames) : StateT HeldNames MacroM (Array Syntax × HeldNames) := do
+          let mut out := args
+          let mut paths := []
+          for i in [0:args.size] do
+            -- The bounds of a `for` are read once, before the loop.
+            set (if index?.isSome && !isBlock i then before else entry)
+            if isBlock i then if let some name := index? then
+              unbindName name.getId.toString (if isStatic then .index else .value)
+            unless some args[i]! == index? do out := out.set! i (← expandTupleVariables args[i]!)
+            if isBlock i then paths := paths ++ [← get]
+          -- The index of a loop replaces what its name held before.
+          let entry := if let some name := index? then entry.filter (·.1 != name.getId.toString) else entry
+          -- Triton also compares both paths of a run-time `if` with the value before it.
+          return (out, ← meetHeld stx runtime (paths ++ if loop || runtime || !hasElse then [entry] else []))
+        let (out, after) ← read before
+        let kept (name : String) (held : Held) : Bool :=
+          index?.any (·.getId.toString == name) || after.lookup name == some held
+        if !loop || before.all (fun (name, held) => kept name held) then
+          set after
+          return .node info kind out
+        -- What an iteration leaves is not what the name held before the loop.
+        let (out, after) ← read (before.map fun (name, held) => (name, if kept name held then held else .value))
+        set after
+        return .node info kind out
       let mut out : Array Syntax := #[]
       for arg in args do
         let expanded ← expandTupleVariables arg out.size
         out := if expanded.isOfKind statementGroup then out ++ expanded.getArgs else out.push expanded
+      -- Any other statement leaves an ordinary value in its targets.
+      if (kind.toString.splitOn "Kwarg").length == 1 then
+        for name in PythonForms.writtenNames stx do unbindName name.toString
       return .node info kind out
   | other => return other
 
@@ -1002,7 +1082,7 @@ partial def declaredRegionTypes (raw : Syntax) : List (String × TSyntax `triton
 /-- `X - e` for a pointer argument `X` that the program has not assigned. A
 bare name on the left of `-` is otherwise read as a number: the name is written
 as the pointer `X + 0`, and the subtraction is then the pointer subtraction,
-which keeps the signed offset. -/
+which keeps the signed offset. `p -= e` of a pointer is `p = p - (e)`. -/
 partial def markPointerSubtraction (env : Env) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| $($_:term)) := (⟨raw⟩ : TSyntax `tritonExpr) then return raw
   let raw := raw.setArgs (← raw.getArgs.mapM (markPointerSubtraction env))
@@ -1017,7 +1097,13 @@ partial def markPointerSubtraction (env : Env) (raw : Syntax) : MacroM Syntax :=
   | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) =>
       if argument a then return (← `(tritonExpr| ($a:tritonExpr + 0) - $b:tritonExpr)).raw
       else return raw
-  | _ => return raw
+  | _ =>
+      let `(tritonStmt| $p:ident -= $e:tritonExpr) := (⟨raw⟩ : TSyntax `tritonStmt) | return raw
+      let pointer ← `(tritonExpr| $p:ident)
+      if argument pointer then return (← `(tritonStmt| $p:ident = ($pointer + 0) - ($e))).raw
+      if (env.find? (·.1 == p.getId.toString)).any (·.2.1 == .ptr) then
+        return (← `(tritonStmt| $p:ident = $pointer - ($e))).raw
+      return raw
 
 /-- A condition that is known when the statement is expanded. -/
 private def decidedCondition (value : Bool) : MacroM (TSyntax `tritonExpr) := do

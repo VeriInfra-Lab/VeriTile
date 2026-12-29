@@ -516,6 +516,14 @@ private partial def stmtRegionsWith (assigned : RegionBindings)
       ([], [], (List.range targets.size).foldl (fun acc k => match targets[k]? with
         | some target => bindRegister acc target ((assigned.lookup (componentName t k)).getD [])
         | none => acc) assigned)
+  -- Each result of `tl.broadcast` is its operand at another shape.
+  | `(tritonStmt| $a:ident, $b:ident = tl.broadcast($x:tritonExpr, $y:tritonExpr))
+  | `(tritonStmt| $a:ident, $b:ident := tl.broadcast($x:tritonExpr, $y:tritonExpr)) =>
+      (exprRegions assigned x ++ exprRegions assigned y, [],
+        bindRegister (bindRegister assigned a (staticPtrRegions assigned x)) b (staticPtrRegions assigned y))
+  | `(tritonStmt| $a:ident, _ = tl.broadcast($x:tritonExpr, $y:tritonExpr))
+  | `(tritonStmt| $a:ident, _ := tl.broadcast($x:tritonExpr, $y:tritonExpr)) =>
+      (exprRegions assigned x ++ exprRegions assigned y, [], bindRegister assigned a (staticPtrRegions assigned x))
   | `(tritonStmt| $_i:ident % $e:tritonExpr) =>
       (exprRegions assigned e, [], assigned)
   | `(tritonStmt| $i:ident := $e:tritonExpr) =>

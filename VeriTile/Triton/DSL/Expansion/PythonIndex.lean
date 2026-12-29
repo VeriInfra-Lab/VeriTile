@@ -473,8 +473,8 @@ def namedIntegerBesideTensor? (env : Env) (stx : TSyntax `tritonExpr) :
 /-- The Python integers without a written value that become tensors of their own
 type in `stx` (Triton 3.7.1 `to_tensor`): an operand of a comparison,
 `tl.maximum`, `tl.minimum` or `tl.umulhi` beside a tensor, an operand of
-arithmetic beside a Bool tensor, a branch of `tl.where` whose other branch is a
-Python integer too, a branch of `x if c else y` under a tensor `c`, and the
+arithmetic beside a Bool tensor, the offset that a pointer is moved back by, a
+branch of `tl.where` whose other branch is a Python integer too, a branch of `x if c else y` under a tensor `c`, and the
 argument of `tl.to_tensor` and `tl.abs`. Triton takes the first of int32,
 uint32, int64 and uint64 that holds the value; a named integer has no value when
 the kernel is written and is int32, the type of every value below 2^31. -/
@@ -483,6 +483,12 @@ def namedIntegersOfOwnType (env : Env) (stx : TSyntax `tritonExpr) : List (TSynt
     if (namedPythonInteger env e || pythonExpression env e) && !pythonBoolean env e then [e] else []
   let python (e : TSyntax `tritonExpr) : Bool := pythonIntegerSyntax env e || pythonExpression env e
   let boolTensor (e : TSyntax `tritonExpr) : Bool := operandInteger? env e == some .bool && !pythonBoolean env e
+  let movedBack : List (TSyntax `tritonExpr) := match stx with
+    | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) =>
+        let offset := named b
+        if !offset.isEmpty && (pointerElementIn? env a).isSome then offset else []
+    | _ => []
+  if !movedBack.isEmpty then movedBack else
   match stx with
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)

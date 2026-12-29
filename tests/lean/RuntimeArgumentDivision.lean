@@ -98,7 +98,53 @@ example (I : RegionName) (A W n m : Nat) : (bounds I A W n m).surfaceBody = [
       [.castNatToInt (Op.tritonDiv .nat .nil (.constNat 8) (nonzeroNat (.constNat A)))]
       [4] [.castNatToInt (.constNat 1)] [.castNatToInt (.constNat 0)]))] := rfl
 
-/- Triton needs the length of a tensor when it compiles the kernel. -/
+/-- A runtime argument in the shape and the strides of a block pointer is a
+tensor, whose arithmetic is checked. -/
+def blockPointer (I : RegionName) (A W n m : Nat) : ComputeKernel :=
+  with_triton_call signature call_args [A := A, W := W] in triton {
+    p = tl.make_block_ptr(I, shape=(A,), strides=(1,), offsets=(0,), block_shape=(4,), order=(0,))
+  }
+
+example (I : RegionName) (A W n m : Nat) : (blockPointer I A W n m).surfaceBody = [
+    .assign .blockPtr [4] "p" (.alg (.makeBlockPtrDynShape I (.castNatToInt (.constNat 0))
+      [.castNatToInt (.constNat A)] [4] [.castNatToInt (.constNat 1)] [.castNatToInt (.constNat 0)]))] := rfl
+
+/-- `~A`, and a seed of the type that the signature states. -/
+def typed (I : RegionName) (A W : Nat) (n m : Nat) : ComputeKernel :=
+  with_triton_call signature call_args [A := A, W := W] in triton {
+    a = ~A
+    b = 7 // ~A
+    c = tl.rand(A, tl.arange(0, 4))
+    d = tl.rand(W, tl.arange(0, 4))
+  }
+
+example (I : RegionName) (A W n m : Nat) : (typed I A W n m).surfaceBody.head? =
+    some (.assign .int [] "a" (.alg (.sub .int .nil
+      (.sub .int .nil (.constInt 0) (.intToSigned 32 (.castNatToInt (.constNat A)))) (.constInt 1)))) := rfl
+
+/- Triton needs a length, a count and an axis when it compiles the kernel. -/
+/-- error: tensor shape: Triton needs this number when it compiles the kernel, and a runtime argument is known only at the launch -/
+#guard_msgs in
+def plainLength (I : RegionName) (A W n m : Nat) : ComputeKernel :=
+  with_triton_call signature call_args [A := A, W := W] in triton {
+    x = tl.zeros([A], tl.int32)
+  }
+
+/-- error: tl.program_id(axis): Triton needs this number when it compiles the kernel, and a runtime argument is known only at the launch -/
+#guard_msgs in
+def programAxis (I : RegionName) (A W n m : Nat) : ComputeKernel :=
+  with_triton_call signature call_args [A := A, W := W] in triton {
+    x = tl.program_id(A)
+  }
+
+/-- error: tl.static_range: Triton needs this number when it compiles the kernel, and a runtime argument is known only at the launch -/
+#guard_msgs in
+def count (I : RegionName) (A W n m : Nat) : ComputeKernel :=
+  with_triton_call signature call_args [A := A, W := W] in triton {
+    for s in tl.static_range(A):
+        x = s
+  }
+
 /-- error: tl.arange(start, end) end: Triton needs this number when it compiles the kernel, and a runtime argument is known only at the launch -/
 #guard_msgs in
 def length (I : RegionName) (A W n m : Nat) : ComputeKernel :=

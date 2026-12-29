@@ -127,45 +127,75 @@ def pointerAddTerm (bc ptr : TSyntax `term) (off : EOut) : MacroM (TSyntax `term
   else
     `(Op.ptrAdd $bc $ptr $off.term)
 
-/-- The negated offset of a pointer subtraction `p - offset`, where its own
-width decides the address. Triton 3.7.1 computes `p - q` as `p + (-q)`: it
-negates `q` in the type of `q` and then widens the result to 64 bits, an
-unsigned one with zeros. For an unsigned `q` of 8, 16 or 32 bits other than
-zero that is `p + (2^width - q)`, and the int8 value -128 is its own negation.
-A Python integer from 2^31 to 2^32 - 1 becomes a uint32 tensor here, and one
-that the kernel writes out follows the same rule. Such a subtraction is
-expanded as the sum it stands for. An int32, int64 or uint64 offset gives the
-plain signed difference, and has no result here. -/
-def narrowNegatedOffset? (env : Env) (offset : TSyntax `tritonExpr) :
-    MacroM (Option (TSyntax `tritonExpr)) := do
-  if (unsignedWidthIn env offset).any (· < 64) || (signedWidthIn env offset).any (· < 32) then
-    return some (← `(tritonExpr| -($offset:tritonExpr)))
-  let written : TSyntax `tritonExpr := ⟨← substitutePythonIntegers env offset⟩
-  let some value := (literalInteger? written).orElse fun _ => writtenIntegerValue? written | return none
-  unless 2 ^ 31 ≤ value && value < 2 ^ 32 do return none
-  let digits := Syntax.mkNumLit (toString value)
-  return some (← `(tritonExpr| -(tl.full([], $digits:num, tl.uint32))))
+/-- A signed integer term whose value is never negative, so that its negation
+cannot leave the type: a natural number, and sums, products and quotients of
+such terms below 64 bits. -/
+private partial def neverNegative : TSyntax `term → Bool
+  | `(Op.castNatToInt $_) | `(Op.boolToInt $_) | `(Op.constInt (Int.ofNat $_)) | `(Op.constInt $_:num) => Bool.true
+  | `(Op.add NumericDType.int $_ $a $b) | `(Op.mul NumericDType.int $_ $a $b)
+  | `(Op.truncDiv $_ $a $b) | `(Op.truncMod $_ $a $b) => neverNegative a && neverNegative b
+  | `(Op.intFit $_ $a) | `(Op.intRequire $_ $a) | `(Op.full $_ $a) | `(Op.broadcast $a $_) => neverNegative a
+  | _ => Bool.false
 
-/-- A pointer moved back by an offset that `narrowNegatedOffset?` leaves. Triton
-adds the negated offset, and the negation is the checked integer negation of the source expression `negated`. -/
-def pointerSubTerm (env : Env) (negated : TSyntax `tritonExpr)
-    (bc ptr : TSyntax `term) (off : EOut) : MacroM (TSyntax `term) := do
-  if off.dtype == .int then
-    match ← nonnegativeIntTermAsNat? off.term with
-    | some natTerm => `(Op.ptrSub $bc $ptr $natTerm)
-    | none =>
-        let (bcNeg, shape) ← broadcastTerm SInfo.scalar off.shape "pointer subtraction"
-        let neg ← signedFit env "integer unary -" negated
-          ⟨← `(Op.sub NumericDType.int $bcNeg (Op.constInt 0) $off.term), .int, shape, none, none⟩
-        `(Op.ptrAddInt $bc $ptr $neg.term)
-  else
-    `(Op.ptrSub $bc $ptr $off.term)
+/-- How the offset `b` of a pointer subtraction `p - b` moves the pointer. -/
+inductive OffsetStep where
+  /-- By adding this value, the negation of `b` in the type of `b`. -/
+  | add (value : EOut)
+  /-- By subtracting this value: its negation leaves no type. -/
+  | sub (value : EOut)
+  deriving Inhabited
 
 /-- The pointer value of a statically resolved `region + offset`. -/
 private def staticPointerTerm (bc region offset : TSyntax `term) : MacroM (TSyntax `term) := do
   match offset with
   | `(Op.castIntToNat $inner) => `(Op.ptrAddInt $bc (Op.ptrBase $region) $inner)
   | _ => `(Op.ptrAdd $bc (Op.ptrBase $region) $offset)
+
+/-- `p + b` for a static pointer `p` and the expanded offset `b0`; `natural` is
+`b` expanded as a natural number. `none` where `b` is a float. -/
+private def addStaticOffset (p : StaticPtrOut) (b0 : EOut) (natural : MacroM EOut) :
+    MacroM (Option StaticPtrOut) := do
+  -- A floating addend is no pointer offset: `$(c) + x` is arithmetic
+  -- on a Lean value, not an address.
+  -- An integer literal offset (`base + 0`) expands as a real constant.
+  let literal := (pythonDoubleMarker? b0.term).isSome ||
+    (match b0.term with | `(Op.const $_) => Bool.true | _ => Bool.false)
+  if !literal && [DInfo.real, .fp32, .fp16, .bf16, .f8e4, .f8e5].contains b0.dtype then
+    return none
+  -- A static region offset is accumulated before the natural-address
+  -- conversion. Converting each signed addend separately would turn
+  -- `cols + base + i` into `base + i.toNat`, which is wrong for i < 0.
+  let signedPrefix := match p.offset with
+    | `(Op.castIntToNat $_) => Bool.true
+    | _ => Bool.false
+  if !p.baseOnly && (b0.dtype == .int || signedPrefix) then
+    let left ← match p.offset with
+      | `(Op.castIntToNat $inner) => pure inner
+      | _ => `(Op.castNatToInt $p.offset)
+    let right ←
+      if b0.dtype == .int then pure b0
+      else
+        let bNat ← if b0.dtype == .nat then pure b0 else natural
+        pure { bNat with term := ← `(Op.castNatToInt $bNat.term), dtype := .int }
+    let (bc, outShape) ← broadcastTerm p.shape right.shape "pointer offset"
+    let total ← `(Op.add NumericDType.int $bc $left $right.term)
+    let offset ← pointerOffsetIntAsNat ⟨total, .int, outShape, none, none⟩
+    return some ⟨p.region, p.regionDType?, offset.term, outShape, Bool.false⟩
+  let b' ←
+    if b0.dtype == .int then
+      pointerOffsetIntAsNat b0
+    else if b0.dtype == .nat then
+      pure b0
+    else
+      natural
+  if p.baseOnly then
+    pure (some ⟨p.region, p.regionDType?, b'.term, b'.shape, Bool.false⟩)
+  else
+    let (bc, outShape) ← broadcastTerm p.shape b'.shape "pointer offset"
+    let off := p.offset
+    let bTerm := b'.term
+    let nextOff ← `(Op.add NumericDType.nat $bc $off $bTerm)
+    pure (some ⟨p.region, p.regionDType?, nextOff, outShape, Bool.false⟩)
 
 def unsignedCastWidth? : TSyntax `tritonDType → Option Nat
   | `(tritonDType| tl.uint8) => some 8
@@ -714,6 +744,62 @@ private partial def valueTypedAntiquote? (stx : TSyntax `tritonExpr) : MacroM Bo
   | `(tritonExpr| $(($_:term : Real))) => pure Bool.true
   | _ => pure Bool.false
 
+/-- The step of `p - b`. Triton 3.7.1 computes it as `p + (-b)`: it negates `b`
+in the type of `b` and then widens the result to 64 bits, an unsigned one with
+zeros. So a value `b` of an unsigned type of 8, 16 or 32 bits gives
+`p + (2^width - b)`, and the least value of a signed type is its own negation.
+
+A Python integer is a tensor of its own type here (`integerTensorType?`): one
+that the kernel writes follows its value. A named one is int32, as wherever it
+becomes a tensor (`namedIntegersOfOwnType`); where the kernel writes a number
+outside int32 in the computation, each value has its own type.
+
+`static` is the offset of a pointer argument, which is computed as one signed
+sum; a 64-bit difference wraps to the same address there. -/
+partial def subtractedOffset (env : Env) (b : TSyntax `tritonExpr) (static : Bool) : MacroM OffsetStep := do
+  let added (negation : TSyntax `tritonExpr) : MacroM OffsetStep := do
+    let value := (← expandExpr env negation).forgetStorageWidth
+    ensureAlgorithmOnly "pointer subtraction" value
+    return .add value
+  if (unsignedWidthIn env b).any (· < 64) || (signedWidthIn env b).any (· < 32) then
+    return ← added (← `(tritonExpr| -($b:tritonExpr)))
+  let digits (n : Nat) : TSyntax `num := Syntax.mkNumLit (toString n)
+  let (large, unsignedEnd) := (digits (2 ^ 31), digits (2 ^ 32))
+  let written : TSyntax `tritonExpr := ⟨← substitutePythonIntegers env b⟩
+  let value? := (literalInteger? written).orElse fun _ => writtenIntegerValue? written
+  if let some value := value? then
+    if 2 ^ 31 ≤ value && value < 2 ^ 32 then
+      let number := digits value.toNat
+      return ← added (← `(tritonExpr| -(tl.full([], $number:num, tl.uint32))))
+    if value == -(2 ^ 31) then return .add (← expandIntExpectedExpr env (← `(tritonExpr| -$large:num)))
+  let python := value?.isNone && (pythonIntegerSyntax env b || pythonExpression env b)
+  let writesLarge := (b.raw.find? fun node => node.isNatLit?.any (2 ^ 31 ≤ ·)).isSome
+  if python && writesLarge && !indexExpression env b then
+    return ← added (← `(tritonExpr| tl.full([], ($unsignedEnd:num - ($b)
+      if $large:num <= ($b) and ($b) < $unsignedEnd:num else (($b) if ($b) == -$large:num else -($b))), tl.int64)))
+  let value ← if static || value?.any (· < 0) then expandIntExpectedExpr env b else do
+    let value := (← expandExpr env b).forgetStorageWidth
+    if value.dtype == .nat then pure value
+    else if value.dtype == .int then
+      pure <| (← nonnegativeIntTermAsNat? value.term).elim value fun natural =>
+        { value with term := natural, dtype := .nat }
+    else expandNatExpectedExpr env b
+  ensureAlgorithmOnly "pointer subtraction" value
+  let natural := value.dtype == .nat || neverNegative value.term
+  let needsFit ← if !python then pure Bool.false
+    else if indexExpression env b || Constants.isChoice b then indexNeedsFit env b (1 - 2 ^ 31) (2 ^ 31 - 1)
+    else pure Bool.true
+  let value ← if !needsFit then pure value
+    else if value.dtype == .nat then
+      pure { value with term := ← `(Op.natFit ⟨IntType.i32, FitKind.undefined⟩ $value.term) }
+    else pure { value with term := ← `(Op.intFit ⟨IntType.i32, FitKind.undefined⟩ $value.term) }
+  if natural || (static && (value?.isSome || (signedWidthIn env b).any (· == 64) || (unsignedWidthIn env b).isSome)) then
+    return .sub value
+  let (bc, shape) ← broadcastTerm SInfo.scalar value.shape "pointer subtraction"
+  let negation : EOut := ⟨← `(Op.sub NumericDType.int $bc (Op.constInt 0) $value.term), .int, shape, none, none⟩
+  if needsFit then return .add (← fitInteger Bool.true 32 "integer unary -" negation)
+  return .add (← signedFit env "integer unary -" (← `(tritonExpr| -($b:tritonExpr))) negation)
+
 partial def expandStaticPtrExpr (env : Env) (stx : TSyntax `tritonExpr) :
     MacroM (Option StaticPtrOut) := do
   if ← valueTypedAntiquote? stx then
@@ -747,62 +833,20 @@ partial def expandStaticPtrExpr (env : Env) (stx : TSyntax `tritonExpr) :
       if pythonBoolean env a && number stx then return none
       match ← expandStaticPtrExpr env a with
       | some p =>
-          let b0 := (← expandExpr env b).forgetStorageWidth
-          -- A floating addend is no pointer offset: `$(c) + x` is arithmetic
-          -- on a Lean value, not an address.
-          -- An integer literal offset (`base + 0`) expands as a real constant.
-          let literal := (pythonDoubleMarker? b0.term).isSome ||
-            (match b0.term with | `(Op.const $_) => Bool.true | _ => Bool.false)
-          if !literal && [DInfo.real, .fp32, .fp16, .bf16, .f8e4, .f8e5].contains b0.dtype then
-            return none
-          -- A static region offset is accumulated before the natural-address
-          -- conversion. Converting each signed addend separately would turn
-          -- `cols + base + i` into `base + i.toNat`, which is wrong for i < 0.
-          let signedPrefix := match p.offset with
-            | `(Op.castIntToNat $_) => Bool.true
-            | _ => Bool.false
-          if !p.baseOnly && (b0.dtype == .int || signedPrefix) then
-            let left ← match p.offset with
-              | `(Op.castIntToNat $inner) => pure inner
-              | _ => `(Op.castNatToInt $p.offset)
-            let right ←
-              if b0.dtype == .int then pure b0
-              else
-                let bNat ← if b0.dtype == .nat then pure b0 else expandNatExpectedExpr env b
-                pure { bNat with term := ← `(Op.castNatToInt $bNat.term), dtype := .int }
-            let (bc, outShape) ← broadcastTerm p.shape right.shape "pointer offset"
-            let total ← `(Op.add NumericDType.int $bc $left $right.term)
-            let offset ← pointerOffsetIntAsNat ⟨total, .int, outShape, none, none⟩
-            return some ⟨p.region, p.regionDType?, offset.term, outShape, Bool.false⟩
-          let b' ←
-            if b0.dtype == .int then
-              pointerOffsetIntAsNat b0
-            else if b0.dtype == .nat then
-              pure b0
-            else
-              expandNatExpectedExpr env b
-          if p.baseOnly then
-            pure (some ⟨p.region, p.regionDType?, b'.term, b'.shape, Bool.false⟩)
-          else
-            let (bc, outShape) ← broadcastTerm p.shape b'.shape "pointer offset"
-            let off := p.offset
-            let bTerm := b'.term
-            let nextOff ← `(Op.add NumericDType.nat $bc $off $bTerm)
-            pure (some ⟨p.region, p.regionDType?, nextOff, outShape, Bool.false⟩)
+          addStaticOffset p (← expandExpr env b).forgetStorageWidth (expandNatExpectedExpr env b)
       | none => pure (none : Option StaticPtrOut)
   | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) => do
       if pythonBoolean env a && number stx then return none
       match ← expandStaticPtrExpr env a with
       | some p =>
-          if let some negated ← narrowNegatedOffset? env b then
-            return ← expandStaticPtrExpr env (← `(tritonExpr| $a:tritonExpr + $negated:tritonExpr))
+          let right ← match ← subtractedOffset env b (static := Bool.true) with
+            | .add negated => return ← addStaticOffset p negated (pure negated)
+            | .sub right => pure right
           -- Accumulate signed offsets before converting the final address:
           -- `base + 2 - 5 + 7` must retain the intermediate negative offset.
           let left ← match p.offset with
             | `(Op.castIntToNat $inner) => pure inner
             | _ => `(Op.castNatToInt $p.offset)
-          let right ← expandIntExpectedExpr env b
-          ensureAlgorithmOnly "pointer subtraction" right
           let (bc, outShape) ← broadcastTerm p.shape right.shape "pointer subtraction"
           let total ← `(Op.sub NumericDType.int $bc $left $right.term)
           let offset ← pointerOffsetIntAsNat ⟨total, .int, outShape, none, none⟩
@@ -2118,14 +2162,16 @@ partial def requireIntegerType (env : Env) (stx : TSyntax `tritonExpr) (out : EO
 
 /-- A bitwise operation, a shift or a complement whose operand is a signed
 value the library holds as a natural number (the program index, `tl.arange`,
-a loop index), or whose left operand is a negative Python integer: the same
+a loop index, an argument of the call), or whose left operand is a negative Python integer: the same
 operation with that operand written as the signed tensor it is in Triton.
 Used when the operation as written has no expansion. -/
 partial def signedOperands? (env : Env) (stx : TSyntax `tritonExpr) :
     MacroM (Option (TSyntax `tritonExpr)) := do
-  let width (e : TSyntax `tritonExpr) : Nat := (signedWidthIn env e).getD 32
-  let heldNatural (e : TSyntax `tritonExpr) : Bool :=
-    naturalCarrierSyntax env e && (signedWidthIn env e).isSome
+  -- The call signature states the type of an argument of the call.
+  let width? (e : TSyntax `tritonExpr) : Option Nat := (signedWidthIn env e).orElse fun _ =>
+    (declaredCallWidths e.raw).max?
+  let width (e : TSyntax `tritonExpr) : Nat := (width? e).getD 32
+  let heldNatural (e : TSyntax `tritonExpr) : Bool := naturalCarrierSyntax env e && (width? e).isSome
   let negativeLiteral (e : TSyntax `tritonExpr) : Bool :=
     integerType? env e == some .python &&
       (match writtenIntegerValue? e with | some value => value < 0 | none => Bool.false)
@@ -4342,23 +4388,20 @@ partial def expandOperator (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       if a'.dtype != .ptr then
         let op ← `(Op.sub)
         arithResult env op stx a'.shape (← expandArith expandExpr env "arithmetic" op x (← operand b))
-      else if let some negated ← narrowNegatedOffset? env b then
-        expandExpr env (← `(tritonExpr| $a:tritonExpr + $negated:tritonExpr))
       else
         match ← expandStaticPtrExpr env stx with
         | some sp =>
             let (bc, _) ← broadcastTerm SInfo.scalar sp.shape "pointer subtraction"
             pure ⟨← staticPointerTerm bc sp.region sp.offset, .ptr, sp.shape, none, none⟩
         | none =>
-            let b0 := (← expandExpr env b).forgetStorageWidth
-            let b' ← match b0.dtype with
-              | .nat | .int => pure b0
-              | _ => expandNatExpectedExpr env b
             ensureAlgorithmOnly "pointer subtraction" a'
-            ensureAlgorithmOnly "pointer subtraction" b'
-            let (bc, outShape) ← broadcastTerm a'.shape b'.shape "pointer subtraction"
-            pure ⟨← pointerSubTerm env (← `(tritonExpr| -($b:tritonExpr))) bc a'.term b',
-              .ptr, outShape, none, none⟩
+            let step ← subtractedOffset env b (static := Bool.false)
+            let offset := match step with | .add value | .sub value => value
+            let (bc, outShape) ← broadcastTerm a'.shape offset.shape "pointer subtraction"
+            let term ← match step with
+              | .add value => pointerAddTerm bc a'.term value
+              | .sub value => `(Op.ptrSub $bc $a'.term $value.term)
+            pure ⟨term, .ptr, outShape, none, none⟩
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => do
       let x ← operand a
       let y ← operand b
@@ -4773,6 +4816,8 @@ where its values are known, and fitted like a named one where they are not
 (`indexNeedsFit`). -/
 
 partial def fitNamedInteger (env : Env) (stx : TSyntax `tritonExpr) (out : EOut) : MacroM EOut := do
+  -- `subtractedOffset` checks the offset that a pointer is moved back by.
+  if out.dtype == .ptr then if let `(tritonExpr| $_:tritonExpr - $_:tritonExpr) := stx then return out
   -- Where Triton makes the integer a tensor of its own type, that type is
   -- int32 (`namedIntegersOfOwnType`).
   let targets := (namedIntegerBesideTensor? env stx).toList ++

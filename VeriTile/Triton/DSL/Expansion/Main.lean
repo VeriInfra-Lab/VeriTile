@@ -289,9 +289,30 @@ elab_rules : term
       let finiteSourceExternalNames ← collectFiniteSourceExternalNames
       -- `t[K]`: a named constant that chooses a component of a tuple is a
       -- number when the kernel is read, as it is when Triton compiles.
+      let numbers ← localNumberKinds
+        (runtimeArguments stmts ++ stmts.toList.flatMap fun st => Constants.assignedNames st.raw)
       let mut constantIndices : List (Syntax × Syntax) := []
       for st in stmts do
         for node in st.raw.topDown do
+          if let `(tritonExpr| $x:tritonExpr[($k:tritonExpr)]) := (⟨node⟩ : TSyntax `tritonExpr) then
+            let value ← match literalInteger? k with
+              | some n => pure (some n)
+              | none => try
+                  let some number ← liftMacroM <| Constants.number? numbers k | pure none
+                  let value ← liftMacroM number.integer
+                  let part (term : TSyntax `term) : TermElabM (Option Nat) := do
+                    let value ← whnf (← elabTermEnsuringType term (mkConst ``Nat))
+                    pure (value.nat? <|> value.rawNatLit?)
+                  let positive ← part (← `(Int.toNat $value))
+                  let negative ← part (← `(Int.toNat (-$value)))
+                  pure do return (← positive : Int) - (← negative : Int)
+                catch _ => pure none
+            let some n := value |
+              throwErrorAt node "the index `{ErrorText.shown k}` has no value known when the kernel is read: \
+                the type of `{ErrorText.shown node}` would depend on it"
+            let size : TSyntax `num := ⟨Syntax.mkNumLit (toString n.natAbs)⟩
+            let read ← if 0 ≤ n then `(tritonExpr| $x:tritonExpr[$size:num]) else `(tritonExpr| $x:tritonExpr[-$size:num])
+            constantIndices := (node, read.raw) :: constantIndices
           if let `(tritonExpr| $x:tritonExpr[$k:ident]) := (⟨node⟩ : TSyntax `tritonExpr) then
             let value ← try
                 let value ← whnf (← elabTermEnsuringType k (mkConst ``Nat))
@@ -304,15 +325,14 @@ elab_rules : term
             | none =>
                 throwErrorAt node "the index `{k.getId}` has no value known when the kernel is read: \
                   the type of `{x.raw.reprint.getD ""}[{k.getId}]` would depend on it"
-      let numbers ← localNumberKinds
-        (runtimeArguments stmts ++ stmts.toList.flatMap fun st => Constants.assignedNames st.raw)
       let stmts : Array (TSyntax `tritonStmt) ← liftMacroM <| stmts.mapM fun st =>
         return ⟨← Constants.evaluate numbers st.raw⟩
       let signedByteReads := (← getOptions).getBool signedByteReadsOption
       let expanded ← liftMacroM do
         let resolved ← (expandDescriptorForms (mkNullNode (stmts.map (·.raw)))).run' #[]
         let resolved ← (expandTupleVariables (← resolved.replaceM fun node =>
-          pure ((constantIndices.find? (·.1 == node)).map (·.2)))).run' []
+          pure ((constantIndices.find? (·.1 == node)).map (·.2)))).run'
+          ((runtimeArguments stmts).map fun name => (name.toString, .value))
         let swizzled := (← expandSwizzleBindings resolved).getArgs
         let sourceStmts ← swizzled.toList.mapM fun st => do
           return (⟨← Inference.normalizeControlFlow (← rewriteFunctionalArith st)⟩ : TSyntax `tritonStmt)

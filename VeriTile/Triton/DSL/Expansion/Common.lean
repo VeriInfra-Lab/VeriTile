@@ -882,6 +882,10 @@ def declaredCallWidth? : TSyntax `tritonExpr → Option Nat
   | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.integer64 $_:term : Int))) => some 64
   | _ => none
 
+/-- The widths of the call arguments that an expression reads. -/
+partial def declaredCallWidths (raw : Syntax) : List Nat :=
+  (declaredCallWidth? ⟨raw⟩).toList ++ raw.getArgs.toList.flatMap declaredCallWidths
+
 /-- The records placed in front of the newest binding of a variable. -/
 def bindingRecords (env : Env) (name : String) : List String :=
   go env []
@@ -2422,7 +2426,7 @@ def numberTensor? (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExp
   return some (← `(tritonExpr| tl.cast($e, $dtype:tritonDType)))
 
 /-- A value of a signed Triton type that the library holds as a natural
-number: the program index, the grid size, `tl.arange`, the index of a `range`
+number: the program index, the grid size, an argument of the call, `tl.arange`, the index of a `range`
 loop, and arithmetic on these that stays nonnegative. -/
 partial def naturalCarrierSyntax (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $i:ident) =>
@@ -2430,6 +2434,8 @@ partial def naturalCarrierSyntax (env : Env) : TSyntax `tritonExpr → Bool
       | some (_, DInfo.nat, _, _) => Bool.true
       | _ => Bool.false
   | `(tritonExpr| ($e:tritonExpr)) => naturalCarrierSyntax env e
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural32 $_:term : Nat)))
+  | `(tritonExpr| $((VeriTile.Triton.DSL.CallValue.natural64 $_:term : Nat)))
   | `(tritonExpr| tl.arange($_:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.program_id($_:tritonExpr)) | `(tritonExpr| tl.program_id(axis=$_:tritonExpr))
   | `(tritonExpr| tl.num_programs($_:tritonExpr)) | `(tritonExpr| tl.num_programs(axis=$_:tritonExpr)) =>

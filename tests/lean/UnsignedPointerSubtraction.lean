@@ -149,8 +149,9 @@ example (I : RegionName) : (number I).toAlgKernel.body.drop 1 =
       .assign .ptr [] "b" (.ptrSub .nil p (.constNat 2147483647)),
       .assign .ptr [] "c" (.ptrSub .nil p (.constNat 4294967296)) ] := rfl
 
-/-- int32, int64 and uint64 offsets, a program index, a range of lanes and a
-constexpr count give the plain difference. -/
+/-- int32, int64 and uint64 offsets, a program index and a constexpr count give
+the plain difference. A named count is int32, so one outside int32 gives no
+standard launch. -/
 def signed (I Q : RegionName) (n : Nat) (A : Int) : ComputeKernel := triton (I : *i32, Q : *u64, A : i32 := A) {
   p = I + 8
   q = tl.load(Q)
@@ -165,7 +166,69 @@ example (I Q : RegionName) (n : Nat) (A : Int) :
     let body := (signed I Q n A).toAlgKernel.body
     body[3]? = some (.assign .ptr [] "a" (.ptrSub .nil p q)) ∧
     body[5]? = some (.assign .ptr [] "b" (.ptrSub .nil p q)) ∧
-    body[6]? = some (.assign .ptr [] "c" (.ptrSub .nil p (.constNat n))) := ⟨rfl, rfl, rfl⟩
+    body[6]? = some (.assign .ptr [] "c" (.ptrSub .nil p
+      (.natFit ⟨.i32, FitKind.undefined⟩ (.constNat n)))) := ⟨rfl, rfl, rfl⟩
+
+example (I Q : RegionName) (A : Int) : ¬ (signed I Q 3000000000 A).toAlgKernel.ConstantsFit := by
+  intro h
+  simp [signed, Kernel.ConstantsFit] at h
+
+
+/-- `-=` of a pointer is the subtraction, also of a negative number. -/
+def augmented (I : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton (I : *i32) {
+  p = I + 8
+  p -= -5
+  p -= (4294967290 if b else 3)
+  p -= n
+}
+
+def augmentedWritten (I : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton (I : *i32) {
+  p = I + 8
+  p = p - -5
+  p = p - (4294967290 if b else 3)
+  p = p - n
+}
+
+example (I : RegionName) (n : Nat) (b : Bool) :
+    (augmented I n b).surfaceBody = (augmentedWritten I n b).surfaceBody := rfl
+
+/-- Each value of a choice of written integers has its own type: 4294967290 is
+uint32 and moves the pointer by 6, and 3 is int32. -/
+def chosen (I : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32) {
+  tl.store(I + 8 - (4294967290 if b else 3), 1)
+}
+
+def chosenBranches (I : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32) {
+  if b:
+    tl.store(I + 8 - 4294967290, 1)
+  else:
+    tl.store(I + 8 - 3, 1)
+}
+
+example (I : RegionName) (b : Bool) : (chosen I b).surfaceBody = (chosenBranches I b).surfaceBody := rfl
+
+/-- The loop is written out, and its index is a written integer in each iteration. -/
+def unrolled (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  for s in tl.static_range(4294967290, 4294967292):
+    tl.store(I + 8 - s, 1)
+}
+
+example (I : RegionName) :
+    (unrolled I).surfaceBody[1]? = some (.store .int [] (.region (Region.cast I)
+      (.add .nat .nil (.constNat 8) (negated .u32 (.full [] (.constNat 4294967290)))))
+      (.alg (.intToSigned 32 (.castNatToInt (.constNat 1)))) .none) := rfl
+
+/-- An int32 offset known at the launch is negated in 32 bits, where -2^31 has
+no negation: such a lane has no value. -/
+def leastOffset (I : RegionName) (A : Int) : ComputeKernel := triton (I : *i32, A : i32 := A) {
+  v = tl.load(I + 8 - A)
+}
+
+def leastOffsetSum (I : RegionName) (A : Int) : ComputeKernel := triton (I : *i32, A : i32 := A) {
+  v = tl.load(I + 8 + (-A))
+}
+
+example (I : RegionName) (A : Int) : (leastOffset I A).surfaceBody = (leastOffsetSum I A).surfaceBody := rfl
 
 /-! Triton rejects these, and so does the DSL. -/
 

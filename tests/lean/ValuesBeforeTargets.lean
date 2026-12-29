@@ -190,7 +190,113 @@ def inPlaceWritten (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i3
 example (L : RegionName) (A : Int) :
     (inPlace L A).surfaceBody = (inPlaceWritten L A).surfaceBody := rfl
 
+/-! ## A name that held a tuple and is assigned again
+
+Any other statement makes it an ordinary variable. -/
+
+def rebound (X L : RegionName) (A : Int) : ComputeKernel := triton (X : *fp32, L : *i32, A : i32 := A) {
+  x = (A, 2)
+  y, x = x[0], x[1]
+  tl.store(L, x)
+  x = (A, 2)
+  y, x = tl.swizzle2d(x[0], x[1], 4, 4, 2)
+  tl.store(L, x)
+  x = (A, 2)
+  v, x = tl.max(tl.load(X + tl.arange(0, 4)), axis=0, return_indices=True)
+  tl.store(L, x)
+  x = (A, 2)
+  for x in range(3):
+      tl.store(L + x, x)
+}
+
+/-- `y, x = x[0], x[1]` assigns `x` itself, and the store reads that. -/
+example (X L : RegionName) (A : Int) : ((rebound X L A).surfaceBody.drop 2).take 2 = [
+    .ifThen (.constBool Bool.true) [
+      .assign .int [] "y" (.alg (.ref .int [] "__tuple_x_0")),
+      .assign .int [] "x" (.alg (.ref .int [] "__tuple_x_1"))],
+    .store .int [] (.region (Region.cast L) (.constNat 0)) (.alg (.ref .int [] "x")) .none] := rfl
+
+/-- A compile-time condition may give the name a tuple on one path. -/
+def onePath (L : RegionName) (b : Bool) (A : Int) : ComputeKernel := triton (L : *i32, A : i32 := A) {
+  x = (A, 7)
+  if b:
+      x = A
+      tl.store(L, x)
+  else:
+      tl.store(L, x[1])
+}
+
+theorem onePath_stores (b : Bool) (A : Int) (s : BlockState) :
+    ∃ t, exec (onePath "L" b A).toAlgKernel s = some t ∧
+      t.readMemValue .int "L" 0 = if b then A else 7 := by
+  cases b <;> kernel_simp [onePath]
+
+/-- An annotated constexpr as the index, a tuple in more parentheses, and the
+results of `tl.broadcast` with a pointer. -/
+def spellings (X L : RegionName) (A : Int) : ComputeKernel := triton (X : *fp32, L : *i32, A : i32 := A) {
+  K: tl.constexpr = 2 - 1
+  x = ((A, 2))
+  a, c = (((x[K], x[0])))
+  tl.store(L, a)
+  t = tl.broadcast(L, tl.arange(0, 4))
+  tl.store(t[0] + t[1], c)
+}
+
+def spellingsPlain (X L : RegionName) (A : Int) : ComputeKernel := triton (X : *fp32, L : *i32, A : i32 := A) {
+  x = (A, 2)
+  a, c = x[1], x[0]
+  tl.store(L, a)
+}
+
+example (X L : RegionName) (A : Int) :
+    (spellings X L A).surfaceBody.take 4 = (spellingsPlain X L A).surfaceBody := rfl
+
 /-! ## Rejected, as by Triton -/
+
+/-- error: the DSL does not support this expression: `x[0]` -/
+#guard_msgs (error) in
+def reboundIndexed (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i32, A : i32 := A) {
+  x = (A, 2)
+  y, x = x[1], x[0]
+  tl.store(L, x[0])
+}
+
+/-- error: the DSL does not support this expression: `x[0]` -/
+#guard_msgs (error) in
+def loopIndexIndexed (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i32, A : i32 := A) {
+  x = (A, 2)
+  for x in range(3):
+      tl.store(L, x[0])
+}
+
+/-- error: `x` holds a tuple on one path of this statement and another kind of value, or a tuple of another length, on another path; Triton rejects this. Use another name -/
+#guard_msgs (error) in
+def tupleOnOnePath (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i32, A : i32 := A) {
+  x = (A, 2)
+  if A > 0:
+      x = A
+  tl.store(L, 3)
+}
+
+/-- error: `x` holds a tuple on one path of this statement and another kind of value, or a tuple of another length, on another path; Triton rejects this. Use another name -/
+#guard_msgs (error) in
+def tupleBefore (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i32, A : i32 := A) {
+  x = (A, 2)
+  if A > 0:
+      x = A
+  else:
+      x = 4
+  tl.store(L, x)
+}
+
+/-- error: `x` holds a tuple on one path of this statement and another kind of value, or a tuple of another length, on another path; Triton rejects this. Use another name -/
+#guard_msgs (error) in
+def tupleLostInLoop (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i32, A : i32 := A) {
+  x = (A, 2)
+  for i in range(3):
+      x = i
+  tl.store(L, 3)
+}
 
 /-- error: index out of range for the tuple `x` of 2 values -/
 #guard_msgs (error) in

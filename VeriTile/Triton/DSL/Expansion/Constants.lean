@@ -24,7 +24,7 @@ structure Number where
   named : Bool := Bool.false
   evaluated : Bool := Bool.false
 
-private def Number.integer (x : Number) : MacroM (TSyntax `term) :=
+def Number.integer (x : Number) : MacroM (TSyntax `term) :=
   let term := x.term
   if x.kind == .nat then `((($term : Nat) : Int)) else pure term
 

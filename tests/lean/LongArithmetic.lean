@@ -66,6 +66,20 @@ def integerProduct (X Y : RegionName) : ComputeKernel := triton (X : *i32, Y : *
     * x * y * x * y * x * y * x * y * x * y * x * y * x * y)
 }
 
+/-- A pointer minus uint8 values: every one is negated in its own type. -/
+def pointerDifference (I E : RegionName) : ComputeKernel := triton (I : *i32, E : *u8) {
+  q = tl.load(E)
+  p = I + 8
+  p = (p - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q
+    - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q
+    - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q
+    - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q)
+  v = tl.load(I + 8 - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q
+    - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q
+    - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q
+    - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q - q)
+}
+
 /-- `x`, `y`, `x`, … with `n` operators between them, grouped from the left as
 Python groups them. -/
 def leftToRight {α : Type} (op : α → α → α) (x y : α) : Nat → α
