@@ -951,9 +951,23 @@ def coerceAtomicOperand (e : TSyntax `term) (src target : SInfo) (ctx : String) 
       "; Triton broadcasts only a tensor of the same rank here and rejects this")
   coerceShape e src target ctx
 
-/-- A length or a count: numbers and constexpr names of the kernel. -/
+/-- Whether a Lean term is a runtime argument of the call, which is a tensor. -/
+partial def mentionsCallValue (raw : Syntax) : Bool :=
+  (raw.isIdent && (raw.getId.eraseMacroScopes.toString.splitOn "CallValue.").length > 1) ||
+    raw.getArgs.any mentionsCallValue
+
+/-- A length or a count: numbers and constexpr names of the kernel. A division
+of a runtime argument is none: Triton computes it on tensors, where a zero
+divisor is undefined and the sum in `tl.cdiv` wraps. -/
 partial def natDimTerm (ctx : String) (d : TSyntax `tritonExpr) :
     MacroM (TSyntax `term) := do
+  let divides : Bool := match d with
+    | `(tritonExpr| $_:tritonExpr // $_:tritonExpr) | `(tritonExpr| $_:tritonExpr % $_:tritonExpr)
+    | `(tritonExpr| tl.cdiv($_:tritonExpr, $_:tritonExpr))
+    | `(tritonExpr| triton.cdiv($_:tritonExpr, $_:tritonExpr)) => Bool.true
+    | _ => Bool.false
+  if divides && mentionsCallValue d then
+    Macro.throwErrorAt d (ctx ++ ": Triton needs this number when it compiles the kernel, and a runtime argument is known only at the launch")
   let unsupported : MacroM (TSyntax `term) :=
     Macro.throwErrorAt d (ctx ++ ": a length is made of numbers and constexpr names of type `Nat` with `+`, `*`, `//`, `%`, `min`, `max` and tl.cdiv")
   let notNatural : MacroM (TSyntax `term) :=

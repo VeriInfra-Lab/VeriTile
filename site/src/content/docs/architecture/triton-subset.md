@@ -1089,9 +1089,12 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   stores `poison`), so the divisor is `Op.natRequire` / `Op.intRequire`: the
   division has no value for a zero divisor, and a theorem has to establish
   that it is nonzero (for example `0 < BLOCK` for `pid // BLOCK`). This covers
-  `//`, `%` and `tl.cdiv`. A nonzero literal divisor carries no
-  condition, and neither does a division of two values Python computes before
-  compilation, where a zero divisor is a Python error and no kernel exists.
+  `//`, `%` and `tl.cdiv`. A runtime argument is a tensor, so a division by it
+  has the condition too, also where `with_triton_call` gives the argument its
+  value (`tests/lean/RuntimeArgumentDivision.lean`). A nonzero literal divisor
+  carries no condition, and neither does a division of two values Python
+  computes before compilation, where a zero divisor is a Python error and no
+  kernel exists.
 - `tl.cdiv(x, y)` on `.nat`, lowered as `(x + y - 1) / y` with the current
   mathematical `Nat` semantics. Triton 3.7.1 computes `(x + (y - 1)) // y`
   and checks `x + (y - 1)`, so the int32 record is on `x + y - 1`, which is
@@ -2770,7 +2773,9 @@ rejected, not ignored.
     checked.
 
   A division or remainder of constexpr names whose divisor is 0 stops Python
-  before Triton compiles; here it has the value Lean gives it.
+  before Triton compiles; here it has the value Lean gives it. The same holds
+  for such a division under a cast to int64 (`tl.cast(7, tl.int64) // n`),
+  which Triton itself rejects for `n = 0`.
 
   `tl.umulhi` takes a named constant only with a stated type.
   *Why:* Triton compiles one kernel for each value of the constant and picks

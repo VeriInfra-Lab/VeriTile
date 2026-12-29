@@ -208,6 +208,8 @@ private partial def staticNatBound (constants assigned : List Name)
       let value ← elabTerm term none
       if ← isDefEq (← inferType value) (mkConst ``Nat) then return some term else return none
   | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) => do
+      -- With a runtime argument it is arithmetic on tensors and no number of Python.
+      if mentionsCallValue e then return none
       let some a ← staticNatBound constants assigned a | return none
       let some b ← staticNatBound constants assigned b | return none
       return some (← `(term| ((($a:term + $b:term - 1) / $b:term) : Nat)))

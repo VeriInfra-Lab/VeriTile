@@ -911,11 +911,6 @@ def integerConstantKey (name : String) : String := "integer constant of the kern
 /-- The same for a name of type `Bool`: a constexpr flag. -/
 def boolConstantKey (name : String) : String := "Bool constant of the kernel: " ++ name
 
-/-- Whether a Lean term is a runtime argument of the call, which is a tensor. -/
-partial def mentionsCallValue (raw : Syntax) : Bool :=
-  (raw.isIdent && (raw.getId.eraseMacroScopes.toString.splitOn "CallValue.").length > 1) ||
-    raw.getArgs.any mentionsCallValue
-
 /-- Whether an expression reads a variable of the kernel. -/
 private def readsVariable (env : Env) (raw : Syntax) : Bool :=
   (raw.find? fun node => node.isIdent && env.any (·.1 == node.getId.toString)).isSome
@@ -1855,18 +1850,19 @@ def signedNaturalArith (env : Env) (ctx : String) (stx : TSyntax `tritonExpr)
   | _ => signedFit env ctx stx e
 
 /-- A term computed by Python before Triton compiles the kernel: constants and
-integer arithmetic on them, with no register, load, program index or range. -/
+integer arithmetic on them, with no register, load, program index, range,
+tensor made by `tl.full` or runtime argument of the call (`CallValue`). -/
 partial def staticIntegerTerm (t : Syntax) : Bool :=
   let allowed : List Name :=
     [`Op.constNat, `Op.constInt, `Op.add, `Op.sub, `Op.mul, `Op.div, `Op.mod, `Op.floorDiv,
      `Op.tritonDiv, `Op.tritonMod, `Op.truncDiv, `Op.truncMod, `Op.castNatToInt, `Op.castIntToNat,
-     `Op.natRequire, `Op.intRequire, `Op.ge, `Op.ne, `Op.full]
+     `Op.natRequire, `Op.intRequire, `Op.ge, `Op.ne]
   let rec go (raw : Syntax) : Bool :=
     if raw.isIdent then
       let name := raw.getId.eraseMacroScopes
       !(name.getPrefix == `Op) || allowed.contains name
     else raw.getArgs.all go
-  go t
+  !mentionsCallValue t && go t
 
 /-- The divisor of an integer `//` or `%`. Triton's division instruction has
 no defined result for a zero divisor, so the divisor exists only when it is
