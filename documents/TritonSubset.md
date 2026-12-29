@@ -2462,7 +2462,7 @@ current semantic contract.
 | Loops | Supported | `for` over `range`, `tl.range` and `tl.static_range`; `while` |
 | Conditionals | Limited | Scalar `if`, `elif`, `else`; no `break` or `continue`, which Triton rejects |
 | Arithmetic | Supported | `+`, `-`, `*`, `/` (and `tl.add`, `tl.sub`, `tl.mul`) on same-channel numeric operands; `//`, `%` on integer channels; `tl.cdiv` on integer channels; `ptr + nat` for pointer offsets |
-| Multi-assign | Supported | `x, y = e1, e2` parallel binding; `value, index = tl.max(..., return_indices=True)` / `tl.min(...)` tuple-op binding |
+| Multi-assign | Supported | `x, y = e1, e2` parallel binding: every value is computed before a name is assigned, also for the two results of a call, `a, b = tl.broadcast(b, a)`; `value, index = tl.max(..., return_indices=True)` / `tl.min(...)` tuple-op binding |
 | Comparisons | Supported | `<`, `<=`, `==`, `>`, `>=`, `!=` on `.real` or `.nat` |
 | Boolean ops | Supported | `a.logical_and(b)`, `a.logical_or(b)`, `not a`, plus `&`, `|`, `~` mask spellings; `tl.logical_*` functions do not exist in Triton 3.7.1 |
 | Tensor methods | Supported | `x.f(args)` as `tl.f(x, args)` for every `tl.f` the DSL supports |
@@ -2604,7 +2604,9 @@ One more needs a longer explanation:
   helper that returns several values, and `t = u` for another tuple `u`.
   `t[0]`, `t[-1]` and `t[K]` read a component, `a, b = t` unpacks them, and
   a tuple may be given to a helper function as one argument; the tuple is
-  one variable for each component (`__tuple_t_0`, …). `t[K]` needs `K` to
+  one variable for each component (`__tuple_t_0`, …). All values on the right
+  are computed before a component is assigned, so `t = t[1], t[0]` swaps the
+  two. `t[K]` needs `K` to
   be a constant with a value; for a `K` that is a parameter of the Lean
   definition it is rejected, and so is an expression, `t[n - 7]`.
   *Why:* the components of a tuple may differ in type and shape. Triton
@@ -2649,6 +2651,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `j += 1` after the loop `for j in range(n)` | The index of a finished loop has no defined value in Triton. | an assignment of `j` before it |
 | `j` after a run-time `if` that uses it as the index of a `tl.static_range` loop on both paths, where `j` was a variable before | Triton gives `j` its earlier value after the `if`, not the one that its last loop leaves. | another name for the index |
 | `t = ()`, `t = (a, (b, c))` | A tuple is one variable for each component, and a component is one value. | variables for the inner values |
+| A tuple inside a larger right side: `t = (a, b) if c else (b, a)`, `t = t + (a,)`, `t += (a, b)`, `x, t = 1, (a, b)` | A tuple is read as the whole right side of an assignment to one name. | an `if` with an assignment on each path; `t = (t[0], t[1], a)`; one assignment for each name |
 | `tl.where(c, X, X + 1)` between pointers | A pointer has one region, known when the kernel is read. | `X + tl.where(c, 0, 1)` |
 | `tl.where(X, a, b)` with a pointer as the condition | It tests whether the address is null. A pointer of a kernel is an address in a buffer. | `a` |
 | `return_indices=True` on an integer tensor | The reduction that returns both results is defined on floating tensors. | `tl.max(i, axis)` and `tl.argmax(i, axis)` |

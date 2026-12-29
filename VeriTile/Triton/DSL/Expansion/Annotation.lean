@@ -553,12 +553,19 @@ partial def expandSwizzleBindings (stx : Syntax) : MacroM Syntax := withRef stx 
 def tupleSlot (t : String) (k : Nat) : Ident :=
   mkIdent (Name.mkSimple ("__tuple_" ++ t ++ "_" ++ toString k))
 
+/-- The kind of a node whose arguments are statements that stand for one
+statement of a block. `expandTupleVariables` puts them into the block. -/
+private def statementGroup : SyntaxNodeKind := `VeriTile.Triton.DSL.statementGroup
+
 /-- A variable that holds a tuple is one variable for each component.
 `t = tl.swizzle2d(…)`, `t = tl.max(x, axis, return_indices=True)`, `t = a, b`
 and `t = u` (another tuple) bind the components; `t[k]` reads one and
 `a, b = t` unpacks them. The statements are read in source order, as Python
-binds names; the state is each tuple variable with its length. -/
-partial def expandTupleVariables (stx : Syntax) : StateT (List (String × Nat)) MacroM Syntax := withRef stx do
+binds names; the state is each tuple variable with its length. `x = x[1], x[0]`
+reads both components before it binds them, so the values are held first, as
+for `a, b = b, a` (`PythonForms.holdValues?`, `PythonForms.holdResults?`). `index` is the place of `stx`
+among the arguments of its parent. -/
+partial def expandTupleVariables (stx : Syntax) (index : Nat := 0) : StateT (List (String × Nat)) MacroM Syntax := withRef stx do
   let sub (e : TSyntax `tritonExpr) : StateT (List (String × Nat)) MacroM (TSyntax `tritonExpr) := do
     return ⟨← expandTupleVariables e.raw⟩
   let bind (t : Ident) (n : Nat) : StateT (List (String × Nat)) MacroM (Array Ident) := do
@@ -569,9 +576,15 @@ partial def expandTupleVariables (stx : Syntax) : StateT (List (String × Nat)) 
     modify fun vars => vars.filter (·.1 != t.getId.toString)
   let lengthOf (t : Ident) : StateT (List (String × Nat)) MacroM (Option Nat) := do
     return (← get).lookup t.getId.toString
+  let group (stmts : Array (TSyntax `tritonStmt)) : Syntax := .node .none statementGroup (stmts.map (·.raw))
+  -- The two results of one call, both computed before a component is bound.
+  let results (st : TSyntax `tritonStmt) : StateT (List (String × Nat)) MacroM Syntax := do
+    if let some held ← PythonForms.holdResults? st index then return group held
+    return st.raw
   -- `targets = values`, component by component, all values read first.
   let parallel (targets : Array Ident) (values : Array (TSyntax `tritonExpr)) :
       StateT (List (String × Nat)) MacroM Syntax := do
+    if let some held ← PythonForms.holdValues? stx index targets values then return group held
     let a := targets[0]!
     if targets.size == 1 then
       let x := values[0]!
@@ -637,13 +650,13 @@ partial def expandTupleVariables (stx : Syntax) : StateT (List (String × Nat)) 
             let x ← sub x
             let slots ← bind t 2
             let (a, b) := (slots[0]!, slots[1]!)
-            return (← `(tritonStmt| $a:ident, $b:ident = tl.max($x $[, $kwargs:tritonReduceKwarg]*))).raw
+            return ← results (← `(tritonStmt| $a:ident, $b:ident = tl.max($x $[, $kwargs:tritonReduceKwarg]*)))
       | `(tritonExpr| tl.min($x:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
           if kwargs.any returnsIndices then
             let x ← sub x
             let slots ← bind t 2
             let (a, b) := (slots[0]!, slots[1]!)
-            return (← `(tritonStmt| $a:ident, $b:ident = tl.min($x $[, $kwargs:tritonReduceKwarg]*))).raw
+            return ← results (← `(tritonStmt| $a:ident, $b:ident = tl.min($x $[, $kwargs:tritonReduceKwarg]*)))
       | _ => pure ()
       let value ← sub value
       unbind t
@@ -673,7 +686,8 @@ partial def expandTupleVariables (stx : Syntax) : StateT (List (String × Nat)) 
   | .node info kind args =>
       let mut out : Array Syntax := #[]
       for arg in args do
-        out := out.push (← expandTupleVariables arg)
+        let expanded ← expandTupleVariables arg out.size
+        out := if expanded.isOfKind statementGroup then out ++ expanded.getArgs else out.push expanded
       return .node info kind out
   | other => return other
 
