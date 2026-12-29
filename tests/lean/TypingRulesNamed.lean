@@ -1,5 +1,6 @@
 import Lean.Elab.Command
 import tests.lean.TypingRules
+import VeriTile.Triton.DSL.Typing.State
 
 /-!
 # The typing rules on named constants
@@ -345,13 +346,19 @@ def test1 : Rule TTy := .ok (.tensor .int1)
 def flag : Rule TTy := .ok boolean
 
 /-- Expressions, with a record of those that a rule visits. -/
-abbrev Visits := VisitT (StateM (List String))
+abbrev Visits := ReaderT (Condition → Bool) (ExceptT Reject (StateM (List String)))
+
+/-- The result for given values of the constants. -/
+instance : MonadLift Rule Visits := ⟨fun rule => do liftExcept (rule.resolve (← read) fun _ => .fp32)⟩
+where liftExcept {α} : Except Reject α → Visits α
+  | .ok a => pure a
+  | .error r => throw r
 
 def visitNamed (e : String × Rule TTy) : Visits TTy := do
   modifyThe (List String) (· ++ [e.1])
   liftM e.2
 
-def visited {α} (action : Visits α) (facts : Facts := []) : List String := ((action.run facts).run.run []).2
+def visited {α} (action : Visits α) (flag : Bool := true) : List String := ((action.run fun _ => flag).run.run []).2
 
 #guard visited (boolOp visitNamed true ("a", test1) [("b", .ok (constexpr false)), ("c", bad)]) == ["a", "b"]
 #guard visited (boolOp visitNamed false ("a", test1) [("b", .ok (constexpr false)), ("c", bad)]) == ["a", "b", "c"]
@@ -360,11 +367,9 @@ def visited {α} (action : Visits α) (facts : Facts := []) : List String := ((a
 #guard visited (statements (·.1 == "return") (fun _ e => visitNamed e) (constexpr true)
   [("a", test1), ("return", test1), ("b", bad)]) == ["a", "return"]
 
-def flagIs (b : Bool) : Facts := [.condition (.truth (.name `flag .bool)) b]
-
 -- A named constant decides: each case visits its own part.
-#guard visited (conditional visitNamed ("c", flag) ("a", test1) ("b", bad)) (flagIs true) == ["c", "a"]
-#guard visited (conditional visitNamed ("c", flag) ("a", test1) ("b", bad)) (flagIs false) == ["c", "b"]
+#guard visited (conditional visitNamed ("c", flag) ("a", test1) ("b", bad)) true == ["c", "a"]
+#guard visited (conditional visitNamed ("c", flag) ("a", test1) ("b", bad)) false == ["c", "b"]
 
 /-- The cases, each with its facts and whether it has a result. -/
 def listed {α} (rule : Rule α) : Except String (List (Facts × Option RejectKind)) :=
@@ -552,7 +557,8 @@ open Lean Meta Elab Command in
 run_cmd liftTermElabM do
   let env ← getEnv
   let mut checked := #[]
-  for module in [`VeriTile.Triton.DSL.NamedConstant, `VeriTile.Triton.DSL.PythonNumber, `VeriTile.Triton.DSL.Types] do
+  for module in [`VeriTile.Triton.DSL.NamedConstant, `VeriTile.Triton.DSL.PythonNumber, `VeriTile.Triton.DSL.Types,
+      `VeriTile.Triton.DSL.Typing.Family, `VeriTile.Triton.DSL.Typing.State] do
     let some index := env.getModuleIdx? module | throwError "{module} is not imported"
     for name in env.header.moduleData[index]!.constNames do
       let some (.inductInfo info) := env.find? name | continue
@@ -563,7 +569,7 @@ run_cmd liftTermElabM do
         for wanted in [``Inhabited, ``Nonempty] do
           if let some found ← synthInstance? (← mkAppM wanted #[type]) then
             throwError "{wanted} {type} has the instance {found}"
-  for name in [``TTy, ``Elem, ``PyNum, ``PyValue, ``PyExpr, ``Cases, ``Use, ``Plan, ``Reject] do
+  for name in [``TTy, ``Elem, ``PyNum, ``PyValue, ``PyExpr, ``Cases, ``Use, ``Plan, ``Reject, ``Family, ``Slot, ``TypeState] do
     unless checked.contains name do throwError "{name} was not checked"
 
 end VeriTile.Tests.TypingRulesNamed

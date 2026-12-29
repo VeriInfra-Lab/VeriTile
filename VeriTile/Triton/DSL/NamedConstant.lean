@@ -64,7 +64,7 @@ compiles the kernel, and the DSL does not. -/
 inductive PyExpr where
   | name (name : Lean.Name) (kind : ConstantKind)
   /-- The index of a `tl.static_range` whose indices are not known. It stands for
-  each of them. -/
+  each of them. A number at the end of the name tells two loops apart. -/
   | index (name : Lean.Name) (start stop step : PyExpr)
   | bool (value : Bool)
   | int (value : Int)
@@ -113,6 +113,19 @@ def nonneg : PyExpr → Bool
       | .sub | .truediv => false
   | .float _ | .string _ | .neg _ | .invert _ | .toFloat _ => false
 
+/-- The smallest value that the integer can have, if it is known. An index lies
+between the ends of its loop. -/
+def least? : PyExpr → Option Int
+  | .int n => some n
+  | .index _ start stop (.int step) => if step > 0 then start.least? else stop.least?.map (· + 1)
+  | e => if e.nonneg then some 0 else none
+
+/-- The largest value that the integer can have, if it is known. -/
+def greatest? : PyExpr → Option Int
+  | .int n => some n
+  | .index _ start stop (.int step) => if step > 0 then stop.greatest?.map (· - 1) else start.greatest?
+  | e => if e.kind == .bool then some 1 else none
+
 /-- It stands for more than one value for given constants. -/
 def hasIndex : PyExpr → Bool
   | .index .. => true
@@ -127,7 +140,7 @@ def showInt (n : Int) : String :=
 
 /-- The expression in Python. -/
 def describe : PyExpr → String
-  | .name n _ | .index n .. => n.toString (escape := false)
+  | .name n _ | .index (.num n _) .. | .index n .. => n.toString (escape := false)
   | .bool b => if b then "True" else "False"
   | .int n => showInt n
   | .float bits => PyFloat.repr (Float.ofBits bits)
@@ -286,12 +299,11 @@ theorem resolve_bind {α β} (holds : Condition → Bool) (dtype : Lean.Name →
 
 /-- Whether the integer lies in the range. -/
 def between (e : PyExpr) (low high : Option Int) (role : Role) : Cases ε Bool :=
-  let low := if e.nonneg then some (max 0 (low.getD 0)) else low
+  let low := match e.least?, low with | some a, some b => some (max a b) | a, b => a.or b
+  let high := match high, e.greatest? with | some a, some b => some (min a b) | a, _ => a
   let empty : Bool := match low, high with | some l, some h => l > h | _, _ => false
-  let fromZero := low == some 0 && e.nonneg
-  let toEnd := match high with | none => true | some h => e.kind == .bool && h ≥ 1
   if empty then .ok false
-  else if toEnd && (low.isNone || fromZero) then .ok true
+  else if low == e.least? && (high.isNone || high == e.greatest?) then .ok true
   else .ask (.between e low high) role .ok
 
 /-- Python's `bool(e)`. A comparison of an integer with a number is a question
@@ -358,7 +370,7 @@ def answer (facts : Facts) (c : Condition) : Option Bool :=
   match same, c with
   | some holds, _ => some holds
   | none, .between e low high =>
-      let possible := facts.foldl (init := [{ low := if e.nonneg then some 0 else none : Interval }]) fun possible fact => match fact with
+      let possible := facts.foldl (init := [{ low := e.least?, high := e.greatest? : Interval }]) fun possible fact => match fact with
         | .condition (.between d low high) holds =>
             if d != e then possible
             else (possible.flatMap fun a => if holds then [a.meet ⟨low, high⟩] else a.without ⟨low, high⟩).filter

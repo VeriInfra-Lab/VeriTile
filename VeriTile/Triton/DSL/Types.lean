@@ -227,73 +227,47 @@ structure Case (α : Type) where
   result : Except Reject α
   deriving Repr
 
-/-- Why a visit stops: an error, or a question that the facts do not answer. -/
-inductive Stop where
-  | reject (error : Reject)
-  | ask (condition : Condition) (role : Role)
-  | askDType (parameter : Lean.Name)
+/-- So many cases of one rule are listed at most. -/
+def largestCases : Nat := 4096
 
-/-- A visit of a part of the kernel in the monad `m` of the caller, in one case.
-It stops at the first open question, and `VisitT.cases` starts it again with each
-answer. `m` may keep what the cases share, such as a counter for fresh names, but
-not the types of the names in the kernel. -/
-abbrev VisitT (m : Type → Type) := ReaderT Facts (ExceptT Stop m)
-
-section
-variable {m : Type → Type} [Monad m]
-
-def _root_.VeriTile.Triton.DSL.Cases.visit {α} : Cases Reject α → VisitT m α
-  | .ok x => pure x
-  | .error r => throw (.reject r)
-  | .ask c role next => do
-      match (← read).answer c with
-      | some b => (next b).visit
-      | none => throw (.ask c role)
-  | .askDType p next => do
-      match (← read).dtype p with
-      | some d => (next d).visit
-      | none => throw (.askDType p)
-
-instance : MonadLift Rule (VisitT m) := ⟨Cases.visit⟩
-
-/-- A visit is started so often at most, and has so many open questions at most. -/
-def largestVisits : Nat := 4096
-def largestDepth : Nat := 256
-
-/-- The cases of a visit that starts from `facts`. Each result comes with the
-facts that it needs. An error means that no case has a result, or that a dtype has
-none: a kernel over a dtype parameter must compile for all six.
+/-- The cases of one rule, from `facts`. Each result comes with the facts that it
+needs. An error means that no case has a result, or that a dtype has none: a rule on
+a dtype parameter must give a result for all six.
 - `Role.both`: the cases of both answers, also where one of them is an error.
 - `Role.expect`: the cases of the usual answer. Only if it has no result, the
 cases of the other answer follow; else Triton may compile the kernel for other
-constants too, and the facts of a case say which ones it covers. -/
-def VisitT.cases {α} (visit : VisitT m α) (facts : Facts := []) : m (Except Reject (List (Case α))) := do
-  return (← (go largestDepth facts).run largestVisits).1
+constants too, and the facts of a case say which ones it covers.
+
+This is for one rule. The types of a kernel are families (`Typing/Family.lean`),
+which do not list the cases. -/
+def _root_.VeriTile.Triton.DSL.Cases.cases {α} (rule : Rule α) (facts : Facts := []) : Except Reject (List (Case α)) :=
+  ((go rule facts).run largestCases).run.1
 where
   tooMany (facts : Facts) : Reject :=
-    { kind := .unsupported, subject := "a kernel in which so many named constants decide",
+    { kind := .unsupported, subject := "an operation in which so many named constants decide",
       reason := "the DSL does not try all cases", when := facts }
   list : Except Reject (List (Case α)) → List (Case α)
     | .ok cases => cases
     | .error r => [⟨r.when, .error r⟩]
-  go : Nat → Facts → StateT Nat m (Except Reject (List (Case α)))
-    | 0, facts => return .error (tooMany facts)
-    | depth + 1, facts => do
-      let left ← get
-      if left == 0 then return .error (tooMany facts)
-      set (left - 1)
-      match ← (visit.run facts).run with
-      | .ok x => return .ok [⟨facts, .ok x⟩]
-      | .error (.reject r) => return .error { r with when := facts }
-      | .error (.askDType p) =>
+  go : Rule α → Facts → StateT Nat Id (Except Reject (List (Case α)))
+    | .ok x, facts => return .ok [⟨facts, .ok x⟩]
+    | .error r, facts => return .error { r with when := facts }
+    | .askDType p next, facts => match facts.dtype p with
+        | some d => go (next d) facts
+        | none => do
           let mut cases := []
           for d in [FloatDType.real, .fp32, .fp16, .bf16, .f8e4, .f8e5] do
-            match ← go depth (facts ++ [.dtype p d]) with
+            match ← go (next d) (facts ++ [.dtype p d]) with
             | .ok found => cases := cases ++ found
             | .error r => return .error r
           return .ok cases
-      | .error (.ask c role) =>
-          let side (holds : Bool) := go depth (facts ++ [.condition c holds])
+    | .ask c role next, facts => match facts.answer c with
+        | some b => go (next b) facts
+        | none => do
+          let left ← get
+          if left == 0 then return .error (tooMany facts)
+          set (left - 1)
+          let side (holds : Bool) := go (next holds) (facts ++ [.condition c holds])
           let usual := match role with | .both => true | .expect b => b
           let first ← side usual
           if role != .both && first matches .ok _ then return first
@@ -305,12 +279,6 @@ where
           match first, second with
           | .error r, .error s => return .error (mixed.toList.foldl Reject.or (r.or s))
           | _, _ => return .ok (list first ++ list second ++ mixed.toList.map fun r => ⟨r.when, .error r⟩)
-
-end
-
-/-- The cases of a rule. See `VisitT.cases`. -/
-def _root_.VeriTile.Triton.DSL.Cases.cases {α} (rule : Rule α) (facts : Facts := []) : Except Reject (List (Case α)) :=
-  Id.run (VisitT.cases rule.visit facts)
 
 /-- The integer lies in the range. A missing end is no bound. -/
 private def lies (n : PyInt) (low high : Option Int) (role : Role := .expect true) : Rule Bool :=
@@ -1321,11 +1289,14 @@ Triton visits a kernel in order and does not look at every part of it: an operan
 after a deciding constant, the other arm of an `if` with a known condition, the
 body of an empty `tl.static_range` or a statement after `return` may hold any
 error. The rules of this section therefore take actions, and run only those that
-Triton visits. `m` is the monad of the caller, `Rule` itself or `VisitT` over
-another monad, and `visit` types one expression.
+Triton visits. `m` is the monad of the caller, and `visit` types one expression.
 
 `σ` is what the names of the kernel hold. A rule passes it to every action, so
-the second arm of an `if` starts where the first one did. -/
+the second arm of an `if` starts where the first one did.
+
+With `Rule` as the monad, all that follows a question exists once for each answer.
+For a kernel, `m` is `Typing` (`Typing/State.lean`), whose results are families.
+There the caller visits each part once and gives the rule the results. -/
 
 /-- A result of a visit that has a type, such as the type alone. -/
 class HasType (α : Type) where
@@ -1337,7 +1308,7 @@ section Visits
 variable {m : Type → Type} [Monad m] [MonadLiftT Rule m]
 
 /-- The truth of a value that decides what Triton visits. -/
-private def decides (value : PyValue Bool) : m Bool :=
+def decides (value : PyValue Bool) : m Bool :=
   liftM (holds value .both)
 
 /-- Python's `bool(x)`, and `none` for a tensor. -/
@@ -1483,30 +1454,57 @@ def StaticRange.count (r : StaticRange) : PyInt :=
   | start, stop, .known 1 => .unknown (.binary .sub stop.expr start.expr)
   | start, stop, step => .unknown (.neg (.binary .floordiv (.binary .sub start.expr stop.expr) step.expr))
 
+/-- A loop whose number of indices is not known is visited so often at most. -/
+def largestStaticVisits : Nat := 64
+
 /-- `for i in tl.static_range(...)` (G 1165-1173): Triton visits the body once for
 each index, which is a Python integer there, and not at all in an empty range.
 `body` takes the index and the state that the visit before left.
 
-If the indices are not known, the body is visited for one index that stands for
-all, and the number of indices decides what is left. Two and more must leave the
-same types: `same` says whether a second visit leaves those of the first. -/
+If the number of indices is not known, it decides how many visits there are. The
+state after the loop is the same for all numbers from `n` on if one more visit,
+with an index that stands for all later ones, leaves the state of the `n` visits;
+`same` compares two states. The first visits have their own index if the start is
+known, so that `if i == 0:` is decided. The later visits of a very long loop are
+left out in the same way.
+
+`forget before after` is what the visit that stands for several indices left,
+without its index (`TypeState.forget`). A caller for which a result holds for
+every index does not need it. -/
 def staticFor {σ} (index : Lean.Name) (indices : StaticRange) (body : PyInt → σ → m σ) (same : σ → σ → Bool)
-    (before : σ) : m σ := do
-  match indices.count, indices.start, indices.step with
-  | .known count, .known start, .known step =>
+    (before : σ) (forget : σ → σ → σ := fun _ after => after) : m σ := do
+  let ⟨start, stop, step⟩ := indices
+  let count := indices.count
+  -- The index of the visit `n`, counted from 0, and one that stands for this and all later ones.
+  let own (n : Nat) : Option PyInt := match start, step with
+    | .known start, .known step => some (.known (start + n * step))
+    | _, _ => none
+  let later (n : Nat) (state : σ) : m σ :=
+    return forget state (← body (.unknown (.index index ((own n).getD start).expr stop.expr step.expr)) state)
+  match count, start, step with
+  | .known count, .known _, .known _ =>
       let mut state := before
-      for i in [0:count.toNat] do state ← body (.known (start + i * step)) state
+      for n in [0:count.toNat] do
+        if n ≥ largestStaticVisits && n % largestStaticVisits == 0 then
+          if same state (← later n state) then return state
+        if let some i := own n then state ← body i state
       return state
-  | count, start, step =>
-      let atLeast (n : Int) : m Bool := liftM (lies count (some n) none .both)
+  | _, _, _ =>
+      let atLeast (n : Nat) : m Bool := liftM (lies count (some n) none .both)
+      let rec visits (left n : Nat) (state : σ) : m σ := do
+        unless ← atLeast (n + 1) do return state
+        match left with
+        | 0 =>
+            liftM (m := Rule) <| within "this loop over tl.static_range" <|
+              unsupported s!"the types after it depend on the number of indices, `{count.expr}`"
+        | left + 1 =>
+            let next ← later n state
+            if same state next then return state
+            match own n with
+            | some i => visits left (n + 1) (← if n < 4 then body i state else pure next)
+            | none => visits left (n + 1) next
       unless ← atLeast 1 do return before
-      let i : PyInt := .unknown (.index index start.expr indices.stop.expr step.expr)
-      let once ← body i before
-      unless ← atLeast 2 do return once
-      let twice ← body i once
-      if same once twice then return twice
-      liftM (m := Rule) <| within "this loop over tl.static_range" <|
-        unsupported s!"the types after it depend on the number of indices, `{count.expr}`"
+      visits largestStaticVisits 1 (← match own 0 with | some i => body i before | none => later 0 before)
 
 /-- The statements of a list (G 497-507). Triton stops after a `return` of the
 list itself. After an `if` with a known condition it goes on, even if the chosen

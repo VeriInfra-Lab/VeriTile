@@ -342,15 +342,31 @@ The value of a named constant and the dtype of a dtype parameter are not known.
 A rule never assumes one: it asks (`DSL/NamedConstant.lean`), and its result
 (`Cases`) has an answer for each case. For example, `tl.cast(K, tl.int64,
 bitcast=True)` is an error if `K` fits 32 bits and compiles if it needs 64.
-`Cases.cases` lists the cases, each with the facts that it needs, and says that
-Triton rejects a kernel only if every case is rejected. A caller cannot take the
-result without its conditions.
+`Cases.cases` lists the cases of one rule, each with the facts that it needs, and
+says that Triton rejects an operation only if every case is rejected. A caller
+cannot take the result without its conditions.
 
 Triton does not look at every part of a kernel, for example at an operand after
 a deciding constant. `boolOp`, `branch`, `conditional`, `staticFor` and
 `statements` therefore take a function that types an operand and call it only
 where Triton looks. They pass the types of the names to every arm and every loop
 body, so an arm never starts from what another arm left.
+
+The types of a whole kernel are not listed case by case. `DSL/Typing/Family.lean`
+has the table of a value over the named constants, in which equal results are one
+result. `DSL/Typing/State.lean` holds such a table for each name. After an `if` on
+a named constant it joins the two arms name by name, so the rest of the kernel is
+visited once, and twenty independent conditions do not make 2^20 visits. An error
+is a part of the state, and a kernel is rejected if every case has one.
+
+`DSL/Typing/View.lean` says what an expression or a statement means, with one
+constructor for each meaning and not for each spelling. It covers every form of
+the grammar, also the forms that only the passes in front of the expansion write.
+The expansion uses neither the states nor the views yet.
+`tests/lean/TypingFamily.lean` tests the tables and states.
+`tests/lean/TypingView.lean` builds an example of every parser of `tritonExpr` and
+`tritonStmt` and fails if one has no view. A new parser in the form of a call needs
+at most a line in the table `View.functions`.
 
 An error has one of three kinds: Triton rejects the kernel; Triton compiles it
 only where its optimizer removes the operation; or it is a limit of the DSL,
