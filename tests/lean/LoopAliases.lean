@@ -134,6 +134,53 @@ def absoluteUnsigned (U L : RegionName) : ComputeKernel := triton (U : *u32, L :
   tl.store(L, z.to(tl.int64))
 }
 
+/-- `-(n > 3)` is an integer in Python, so `y` is an int32 tensor, `.to` returns
+it unchanged, and `z` is dropped. -/
+def negatedBool (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
+  y = -(n > 3)
+  z = y
+  for i in range(3):
+    z = y.to(tl.int32)
+    y = -(m > 2)
+  tl.store(L, z)
+}
+
+def negatedBoolRead (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
+  y = -(n > 3)
+  z = y
+  __before_loop_0_z = z
+  for i in range(3):
+    z = y.to(tl.int32)
+    y = -(m > 2)
+    z = __before_loop_0_z
+  tl.store(L, z)
+}
+
+example (n m : Nat) : (negatedBool "L" n m).surfaceBody = (negatedBoolRead "L" n m).surfaceBody := rfl
+
+/-- `tl.abs` of a Bool tensor is the tensor itself, so `z` is dropped. -/
+def absoluteBool (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i32) {
+  y = tl.load(I) > 1
+  z = y
+  for i in range(3):
+    z = tl.abs(y)
+    y = ~y
+  tl.store(L, z.to(tl.int32))
+}
+
+def absoluteBoolRead (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i32) {
+  y = tl.load(I) > 1
+  z = y
+  __before_loop_0_z = z
+  for i in range(3):
+    z = tl.abs(y)
+    y = ~y
+    z = __before_loop_0_z
+  tl.store(L, z.to(tl.int32))
+}
+
+example : (absoluteBool "I" "L").surfaceBody = (absoluteBoolRead "I" "L").surfaceBody := rfl
+
 def absoluteSigned (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   y = tl.load(I)
   z = y

@@ -995,10 +995,6 @@ accesses that target a declared region. -/
 def collectRegionDTypes (stmts : List (TSyntax `tritonStmt)) : RegionDTypes :=
   regionDTypesFromStmts stmts
 
-/-- 16 when the region was declared `tl.int16`. -/
-def regionInt16Width? (decls : RegionDTypes) (name : String) : Option Nat :=
-  if decls.any (fun entry => entry.1 == int16Key name) then some 16 else none
-
 /-- The width of the unsigned type the region was declared with. -/
 def regionUnsignedWidth? (decls : RegionDTypes) (name : String) : Option Nat :=
   [8, 16, 32, 64].find? fun width => decls.any (fun entry => entry.1 == unsignedKey width name)

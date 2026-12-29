@@ -20,7 +20,7 @@ a variable with a new value gets the statements that restore it:
         z = z0             # the end of the body
 
 A cast to the type that a value has already returns the same object, as does
-`tl.abs` of an unsigned value, and a compile-time condition selects the path
+`tl.abs` of an unsigned or Bool value, and a compile-time condition selects the path
 that is visited. Where the text does not decide these, both cases are followed;
 a loop on which they differ is an error. -/
 namespace VeriTile.Triton.DSL.LoopCarries
@@ -48,7 +48,7 @@ private inductive Value where
   | part (value : Value) (index : Nat)
   /-- `value` itself or a new object; the text says which cast it is. -/
   | either (value : Value) (text : String)
-  /-- `tl.abs`: `value` itself when its type is unsigned. -/
+  /-- `tl.abs`: `value` itself when its type is unsigned or Bool. -/
   | absolute (value : Value) (text : String)
   | choice (condition : Syntax) (yes no : Value)
   deriving Inhabited
@@ -61,6 +61,8 @@ private inductive TypeOf where
   /-- A number, with the type of the tensor that Triton makes of it. -/
   | number (type : String)
   | variable (name : Name)
+  /-- `-a`, `~a` or `+a` of a constant `a`: Python makes an int32 number of a Bool. -/
+  | signed (operand : TypeOf)
   /-- What a load from this address gives. -/
   | element (address : TypeOf)
   /-- `tl.sum`, `tl.max` or `tl.min` of a tensor. -/
@@ -217,8 +219,8 @@ private def assignedValue (runtime : List Name) (raw : Syntax) (targets : Nat) (
     | [] => .fresh
     | parts => .tuple (parts.map (valueOf runtime))
 
-private partial def typeOf (raw : Syntax) : TypeOf :=
-  if raw.getKind == choiceKind then typeOf raw[0]
+private partial def typeOf (runtime : List Name) (raw : Syntax) : TypeOf :=
+  if raw.getKind == choiceKind then typeOf runtime raw[0]
   else if raw.isIdent then
     let name := raw.getId.eraseMacroScopes
     if name.isAtomic then .variable name else .unknown
@@ -238,46 +240,47 @@ private partial def typeOf (raw : Syntax) : TypeOf :=
         raw[0].getId.eraseMacroScopes.isStr && raw[0].getId.eraseMacroScopes.componentsRev.head? == some method) ||
       (args.toList.zip (args.toList.drop 1)).any fun (dot, method) =>
         atomText dot == "." && ["to", "bitcast"].contains (atomText method)
-    if args.size == 1 then typeOf raw[0]
+    if args.size == 1 then typeOf runtime raw[0]
     else if cast || ["tl.cast(", "tl.bitcast("].contains head then ((castTarget? words).map .named).getD .unknown
-    else if head == "(" && args.size == 3 then typeOf raw[1]
-    else if ["+", "-", "~"].contains head && args.size == 2 then typeOf raw[1]
-    else if ["tl.abs(", "tl.exp(", "tl.log(", "tl.sqrt(", "tl.rsqrt("].contains head && args.size == 3 then typeOf raw[1]
+    else if head == "(" && args.size == 3 then typeOf runtime raw[1]
+    else if ["+", "-", "~"].contains head && args.size == 2 then
+      if isStatic runtime raw[1] then .signed (typeOf runtime raw[1]) else typeOf runtime raw[1]
+    else if ["tl.abs(", "tl.exp(", "tl.log(", "tl.sqrt(", "tl.rsqrt("].contains head && args.size == 3 then typeOf runtime raw[1]
     else if call && (head == "tl.program_id(" || head == "tl.num_programs(") then
       .named "tl.int32"
     else if call && (head == "tl.load(" || head.startsWith "tl.atomic_") then
-      .element (typeOf raw[1])
+      .element (typeOf runtime raw[1])
     else if call && ["tl.sum(", "tl.max(", "tl.min("].contains head &&
         !["dtype", "return_indices"].any words.contains then
-      .reduction (head == "tl.sum(") (typeOf raw[1])
-    else if ["tl.maximum(", "tl.minimum("].contains head && args.size == 5 then .binary "maximum" (typeOf raw[1]) (typeOf raw[3])
-    else if head == "tl.where(" && args.size == 7 then .binary "where" (typeOf raw[3]) (typeOf raw[5])
+      .reduction (head == "tl.sum(") (typeOf runtime raw[1])
+    else if ["tl.maximum(", "tl.minimum("].contains head && args.size == 5 then .binary "maximum" (typeOf runtime raw[1]) (typeOf runtime raw[3])
+    else if head == "tl.where(" && args.size == 7 then .binary "where" (typeOf runtime raw[3]) (typeOf runtime raw[5])
     else if let `(tritonExpr| ($a:tritonExpr if $_:tritonExpr else $b:tritonExpr)) := (⟨raw⟩ : TSyntax `tritonExpr) then
-      .oneOf (typeOf a.raw) (typeOf b.raw)
+      .oneOf (typeOf runtime a.raw) (typeOf runtime b.raw)
     else if args.size != 3 then .unknown
-    else if ["+", "-", "*", "//", "%", "&", "|", "^", "<<", ">>", "/"].contains middle then .binary middle (typeOf raw[0]) (typeOf raw[2])
+    else if ["+", "-", "*", "//", "%", "&", "|", "^", "<<", ">>", "/"].contains middle then .binary middle (typeOf runtime raw[0]) (typeOf runtime raw[2])
     else if ["<", "<=", ">", ">=", "==", "!="].contains middle then .named "tl.bool"
     else .unknown
 
 /-- The types of the values that an assignment gives to its targets. -/
-private def assignedTypes (raw : Syntax) (targets : List Name) (equal : Nat) (operator : String) : List TypeOf :=
+private def assignedTypes (runtime : List Name) (raw : Syntax) (targets : List Name) (equal : Nat) (operator : String) : List TypeOf :=
   let right := raw.getArgs.toList.drop (equal + 1)
   match targets, right with
   | [target], [value] =>
-      [if operator == "" then typeOf value else .binary operator (.variable target) (typeOf value)]
+      [if operator == "" then typeOf runtime value else .binary operator (.variable target) (typeOf runtime value)]
   | _, _ =>
       let parts := right.flatMap values
       if operator == "" && parts.length == targets.length && !right.any (fun arg => (atomText arg).startsWith "tl.") then
-        parts.map typeOf
+        parts.map (typeOf runtime)
       else targets.map fun _ => .unknown
 
 /-- The type of the index of a `range` loop. A start or step that is not written
 is an int32 number, and the keywords of `tl.range` are no bounds. -/
-private def indexType (raw : Syntax) : TypeOf :=
+private def indexType (runtime : List Name) (raw : Syntax) : TypeOf :=
   if !["range(", "tl.range("].contains (atomText (raw.getArg 3)) then .unknown else
     let bounds := (raw.getArgs.toList.drop 4 |>.takeWhile (atomText · != ")") |>.flatMap values).filter fun bound =>
       (bound.getKind.toString.splitOn "RangeKwarg").length == 1
-    .index (bounds.map typeOf ++ (if bounds.length < 3 then [.number "tl.int32"] else []))
+    .index (bounds.map (typeOf runtime) ++ (if bounds.length < 3 then [.number "tl.int32"] else []))
 
 private structure Reading where
   next : Nat := 0
@@ -303,7 +306,7 @@ private partial def steps (statements : List Syntax) : StateT Reading MacroM (Li
       let bound := targets.any state.boundary.contains
       let value := if operator != "" || bound then .fresh else assignedValue state.runtime st targets.length equal
       set {state with runtime := targets ++ state.runtime, boundary := state.boundary.filter (!targets.contains ·)}
-      out := .assign targets value (assignedTypes st targets equal operator) :: out
+      out := .assign targets value (assignedTypes state.runtime st targets equal operator) :: out
     else if isStaticRange st then
       let some index := loopIndex? st | continue
       let known? ← match RangeForms.staticLoop? st with
@@ -324,9 +327,10 @@ private partial def steps (statements : List Syntax) : StateT Reading MacroM (Li
       let id := (← get).next
       modify fun state => {state with next := id + 1}
       let index := loopIndex? st
+      let runtime := (← get).runtime
       modify fun state => {state with runtime := index.toList ++ state.runtime}
       let body ← steps inner.flatten
-      out := .loop id index (indexType st) body :: out
+      out := .loop id index (indexType runtime st) body :: out
   return out.reverse
 
 /-! ### The types of the variables -/
@@ -343,6 +347,8 @@ private inductive Known where
 /-- `*tl.int32` is a pointer. -/
 private def isPointerType (type : String) : Bool := type.startsWith "*"
 
+private def isBoolType (type : String) : Bool := type == "tl.bool" || type == "tl.int1"
+
 /-- The type of `a op b` for operands of these types (`computation_type_impl`).
 `number` says that `b` is a number of Python. -/
 private def promoted (operator : String) (a b : String) (number : Bool) : Known :=
@@ -352,7 +358,7 @@ private def promoted (operator : String) (a b : String) (number : Bool) : Known 
   let width (type : String) := ((type.toList.filter (·.isDigit)).asString.toNat?).getD 0
   let divides := ["/", "//", "%"].contains operator
   if ["where", "maximum"].contains operator && a == b && !number then .exactly a
-  else if a == "tl.bool" || b == "tl.bool" then .unclear
+  else if isBoolType a || isBoolType b then .unclear
   else if ["&", "|", "^", "<<", ">>"].contains operator && (floating a || floating b) then .unclear
   else if operator == "/" && !floating a && !floating b then .exactly "tl.float32"
   else if number && (floating a || !floating b) then .exactly (if divides && half a then "tl.float32" else a)
@@ -370,6 +376,9 @@ private partial def Known.of (types : List (Name × Known)) : TypeOf → Known
   | .named type => .exactly type
   | .number type => .number type
   | .variable name => (types.lookup name).getD .unclear
+  | .signed operand => match Known.of types operand with
+      | .exactly type => if isBoolType type then .number "tl.int32" else .exactly type
+      | known => known
   | .element address => match Known.of types address with
       | .exactly type => if isPointerType type then .exactly (type.drop 1).toString else .unclear
       | .number _ => .unclear
@@ -596,7 +605,7 @@ private partial def objectOf (place : Place) (scope : Scope) : Value → VisitM 
   | .absolute value text => do
       let object ← objectOf place scope value
       let unsigned ← match ← typeName? object with
-        | some type => pure (type.startsWith "tl.uint")
+        | some type => pure (type.startsWith "tl.uint" || isBoolType type)
         | none => ask s!"{text} at {place.map (·.2)}"
       if unsigned then return object else newLike object
   | .choice condition yes no => do

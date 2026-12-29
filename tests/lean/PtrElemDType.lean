@@ -4,22 +4,9 @@ tests/lean/PtrElemDType
 Regression: a pointer register rebound across two regions of *different* element
 dtypes must give each load the dtype in effect at that load's own program point.
 
-`DSL/Inference.collectPtrElems` is a whole-body pre-pass that records
-`pointer name → element dtype` with prepend, and `lookupPtrElem` takes the first
-match — so on its own it resolves a name to whichever binding comes **last in the
-body**, everywhere in the body, including *before* that binding. The expansion
-driver therefore threads the map per statement (`ptrElemsAfterStmt`) exactly as it
-already threads `Env`, and this file pins the result.
-
-Two things were wrong before the threading, and both are covered here:
-
-* a load could be given the **wrong** element dtype, not merely be rejected —
-  `ptrRebind_load_dtypes` fails without the fix, because `x`'s load came back
-  `.nat` while `ptr` still pointed into the `.real` region;
-* consequently a kernel that *should* elaborate could be rejected, since the
-  wrong dtype propagates into the following arithmetic. `matmul_dequantize_int4`
-  and its two siblings in TritonBench-G are blocked exactly this way when the map
-  is not threaded (see `documents/bench/tritonbench_coverage.md`).
+A pointer name may be bound again to a region of another element type. Each load
+has the element type of the binding that is in force where the load stands, and a
+later binding changes nothing before it.
 -/
 
 import VeriTile.Triton
@@ -47,10 +34,8 @@ private def assignDType? : Stmt → Option TileDType
   | .assign d _ _ _ => some d
   | _ => none
 
-/-- **★ The regression.** The first load is `.real` (its pointer still points into
-`S`); the second is `.nat`. Without the per-statement threading of `PtrElems`
-both came back `.nat`, because the later `ptr = zp + 1` won the lookup at *both*
-load sites. -/
+/-- The first load is `.real`, since its pointer still points into `S`; the second
+is `.nat`. -/
 theorem ptrRebind_load_dtypes (Z : Region .nat) (S : RegionName) (BN : Nat) :
     ((ptrRebindKernel Z S BN).toAlgKernel.body[3]?.bind assignDType?
         = some .real)

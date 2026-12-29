@@ -755,8 +755,8 @@ These Python forms are read as Triton 3.7.1 reads them
 the form written out):
 
 - Statements: `pass`, a docstring, `a; b`, `return` inside an `if`,
-  `(a, b) = (x, h)`, `r: tl.constexpr = 4`, and `assert c`. An expression may
-  stand alone on its line.
+  `(a, b) = (x, h)`, `r: tl.constexpr = 4`, and `assert c`. An expression that
+  starts with a name may stand alone on its line.
 - `a if c else b`, `and`, `or`, `not`, the builtins `max(a, b)` and
   `min(a, b)`, and `x is None`. `max` and `min` of constants are Python's;
   when one value is a tensor they are `tl.maximum` and `tl.minimum`, so of a
@@ -2047,7 +2047,7 @@ rank). The base, strides and offsets of a block pointer are signed, as in
 Triton: `tl.advance` is exact, a checked axis compares both ends, and an
 accessed lane before the tensor has no value. An offset, also one of
 `tl.advance`, is a scalar integer of 32 bits, signed or unsigned, read as
-int32; a stride is a scalar integer or Bool of any width, read as int64
+int32; a stride is a scalar integer of any width or a Bool tensor, read as int64
 (`tests/lean/BlockPointerEntryTypes.lean`). Theorem statements should use
 `BlockPtr.WellFormed` and `BlockPtr.CheckedAxesValid` when they rely on
 Triton-style well-formed block pointers.
@@ -2585,7 +2585,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `-c`, `~c`, `c + 1` and other arithmetic of integers on a constexpr Bool `c` that is a comparison of floats | In Python it is the integer 0 or 1. The DSL computes it for Bool constexprs, `True`, `False`, comparisons of integers and strings, and `not`, `and`, `or`, `&`, `\|`, `^` of these. | `(1 if c else 0)` for `c` |
 | `-` and `~` of `c or t` and of `c and t`, for a constexpr Bool `c` and a Bool tensor `t` | Where `c` decides, the value is a Python Bool, whose negation is an integer; elsewhere it is a Bool tensor, whose negation is a Bool. One Lean definition covers both. | `v = c or t`, then `-v`; `-(True and t)` is accepted |
 | `<<`, `>>` of a Bool by a Bool | The shifts are defined on the integer types, and a Bool count of `True` is the full width, for which the result is undefined. | the value `.to(tl.int32)` |
-| `//` and `%` of two Bools, `tl.min` of a Bool tensor | Arithmetic with a Bool as a number. | `.to(tl.int32)` first |
+| `//` and `%` of two Bools | Arithmetic with a Bool as a number. | `.to(tl.int32)` first |
 | A Bool as a bound of `range` | A range counts with an integer. | `.to(tl.int32)` first |
 | A function of three operands with only Python numbers (`tl.fma(1, 1.5, 1.5)`) | No operand states a type. | `tl.full([], v, dtype)` for one operand |
 | `x if c else 3` for a constexpr `c` and a tensor `x` of an integer type other than int32 | Triton visits the chosen branch only, so the type of the result is the tensor's or that of a Python integer, depending on `c`; one Lean definition covers both values. | `tl.full([], 3, tl.int64)`, in the type of `x`, for the integer |
@@ -2618,7 +2618,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `s: tl.constexpr = v` after a constexpr `if` that defines `s` on one path, under a value of the condition that takes the other path | Triton compiles the chosen path only; one Lean definition covers both. | another name |
 | A variable that holds a tuple as an argument of `tl.make_block_ptr` or `tl.advance` (`s = (A, 64)`, then `shape=s`) | The DSL reads such a variable by component. | the tuple in place |
 | `tl.unsqueeze(x, dim)` with an axis beyond the rank | Triton appends one axis however large the number is. | the axis `-1` |
-| A line that is an expression and no call, `(x + 1)`, `5`, `...`, `X`, and an annotation without a value, `x: int` | It has no effect. | delete it |
+| A line that is an expression and starts with a bracket, an operator or a number, `(x + 1)`, `-x`, `5`, `...`, and an annotation without a value, `x: int` | It has no effect. | delete it |
 | `r = x,` | A tuple of one element. | `r = (x,)` |
 | `a, c = 1.0, 2.0, 3.0`, and `a, b = x.shape` of a tensor of rank 3 | Triton drops the values that have no name. | the same number of names and values |
 | `x is 1`, `b is False` | `is` is read before `None` only. | `==` |
