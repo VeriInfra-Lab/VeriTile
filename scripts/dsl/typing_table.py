@@ -313,8 +313,11 @@ def tables():
                      lambda c, a, _: [f"tl.store({c.pointer('fp32')}, 1.0, mask={c.use(a)})"], show="all"))
     out.append(Table("store_block", OPERANDS, TYPES,
                      lambda c, a, t: [f"tl.store({c.use('&' + t)}, {c.use(a, None)})"], show="all"))
-    out.append(Table("store_atomic_mask", OPERANDS, ["value"],
-                     lambda c, a, _: [f"record(tl.atomic_add({c.pointer('fp32')}, 1.0, mask={c.use(a)}))"], show="all"))
+    # The mask of every atomic, at one pointer (`scalar`) and at four or one in a tensor.
+    pointers = {"scalar": "{p}", "tensor4": "{p} + tl.arange(0, 4)", "tensor1": "{p} + tl.arange(0, 1)"}
+    masks = [(Name("atomic_" + op), t, Name(n)) for op in ATOMICS for t in TYPES for n in pointers]
+    out.append(Table("atomic_mask", OPERANDS + OBJECTS, masks, lambda c, a, m: [
+        f"record(tl.{m[0]}({pointers[m[2]].format(p=c.pointer(m[1]))}, 1, mask={c.use(a)}))"], show="type"))
     for op in ATOMICS:
         out.append(Table("atomic_" + op, OPERANDS, TYPES,
                          lambda c, a, t, op=op: [f"record(tl.atomic_{op}({c.pointer(t)}, {c.use(a)}))"], show="value"))

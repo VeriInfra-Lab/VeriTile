@@ -334,8 +334,9 @@ functions: promotion, conversions, pointer offsets, memory operations,
 reductions, ranges, conditions, and the types of names after a branch or loop.
 Each rule names its place in the Triton source, and each error names the types
 of the operands. `DSL/PythonNumber.lean` and `DSL/PythonFloat.lean` compute with
-the numbers that Triton knows while it compiles. The expansion does not use these
-modules yet.
+the numbers that Triton knows while it compiles. The expansion uses the rule for the
+mask of an atomic (`Types.atomicMask`, called by `checkAtomicMask` in
+`DSL/Expansion/Statement/Sequence.lean`) and no other rule yet.
 
 The value of a named constant and the dtype of a dtype parameter are not known.
 A rule never assumes one: it asks (`DSL/NamedConstant.lean`), and its result

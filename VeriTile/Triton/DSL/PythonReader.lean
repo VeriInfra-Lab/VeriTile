@@ -668,11 +668,6 @@ private partial def integer? (tokens : Array Token) (node : Node) : Option Int :
       | _ => none
   | _ => none
 
-/-- The functions that update memory in place: the mask of one is used as it
-stands (`atom_red_typechecking_impl`). -/
-private def atomics : List String :=
-  ["add", "max", "min", "and", "or", "xor", "xchg"].map ("atomic_" ++ ·)
-
 /-- What a call gives, beside its text. -/
 private structure Written where
   text : Text
@@ -1106,12 +1101,6 @@ private partial def renderCall (node : Node) : R Written := do
   let name := match function.kind with
     | .member name => name
     | _ => ""
-  if atomics.contains name && !context.names.descriptors.contains (path.headD "") then
-    let position := if modules.contains (path.headD "") then 2 else 1
-    let mask? := (nodes.find? (·.kind == .keyword "mask")).map (·.parts[0]!) <|>
-      nodes[position]?.filter fun node => !(node.kind matches .keyword _)
-    if let some mask := mask? then
-      unless (← sourceText mask) == "None" do requireTensor s!"tl.{name}: the mask" mask
   if modules.contains (path.headD "") || path.length == 1 then
     if path.getLast? == some "device_assert" && path.length > 1 then return ← printed node "device_assert"
     match Signatures.meaning path with

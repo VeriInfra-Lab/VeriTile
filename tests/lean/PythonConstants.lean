@@ -58,7 +58,7 @@ def constexprMask (I : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32
 
 /--
 @ +4:27...38
-error: tl.atomic_add: the mask is a constant for some values of the constexprs, and Triton rejects those kernels; the DSL reads one kernel for every value. Write `|` for `or` and `&` for `and`, or an `if` on the constexprs
+error: Triton rejects tl.atomic_add at a pointer to int32 with mask=the Python bool `n > 3`: the mask must be an int1 tensor. This is so if `n > 3` is false. The DSL reads one kernel for every value of the constexprs. Write `&` for `and` and `|` for `or`, or an `if` on the constexprs
 -/
 #guard_msgs (positions := true) in
 example (I : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32) {

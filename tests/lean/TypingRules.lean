@@ -270,7 +270,7 @@ def answer (table row column : String) : Except String (Rule String) := do
     return (Types.compare op a b).map (showPlan table (table == "lt") a b)
   if let some op := atomicOps.lookup table then
     let (value, elem) := (← readType row, ← readElem column)
-    return (atomic op (.ptr elem) value).map fun (e, use) => cell e.name (showUse value use)
+    return (atomic op true (.ptr elem) value).map fun (e, use) => cell e.name (showUse value use)
   match table with
   | "minimum" | "maximum" =>
       let (a, b) := (← readType row, ← readType column)
@@ -431,9 +431,11 @@ def answer (table row column : String) : Except String (Rule String) := do
   | "store_mask" =>
       let one : TTy := .py (.float (.known 1.0))
       return (store (.ptr .fp32) one (← readType row)).map (showStore (.ptr .fp32) one)
-  | "store_atomic_mask" =>
-      return (atomic .add (.ptr .fp32) (.py (.float (.known 1.0))) (← readType row)).map fun (e, _) =>
-        cell e.name [s!"atomic_rmw.fadd *{irType e}"]
+  | "atomic_mask" =>
+      let [op, elem, pointer] := parts column | throw s!"unknown column {column}"
+      let some op := atomicOps.lookup op | throw s!"unknown operation {op}"
+      let e ← readElem elem
+      return (atomic op (pointer == "scalar") (.ptr e) (fixed 1) (← readType row)).map fun (e, _) => e.name
   | "atomic_cas" =>
       let [a, b] := parts column | throw s!"unknown column {column}"
       let e ← readElem row
@@ -541,7 +543,7 @@ partial def namesOperands (table row column : String) (r : Reject) : Bool :=
   if ((binaryOps.lookup table).isSome || (compareOps.lookup table).isSome ||
       table ∈ ["where", "minimum", "maximum", "min", "max", "cdiv", "fdiv", "ifexp", "static_range"]) then named row && named column
   -- The tables about names show them only if they had a value before.
-  else named row || table ∈ ["branch", "loop_for", "loop_while"] || (table, row) == ("load_mask", "none")
+  else named row || table ∈ ["branch", "loop_for", "loop_while"] || (row == "none" && table ∈ ["load_mask", "atomic_mask"])
 
 /-- What Triton does with a cell. -/
 inductive Answer where

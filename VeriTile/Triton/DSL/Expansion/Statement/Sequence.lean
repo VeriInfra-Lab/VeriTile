@@ -9,6 +9,7 @@ import VeriTile.Triton.DSL.Expansion.Statement.Assignment
 import VeriTile.Triton.DSL.Expansion.Statement.Memory
 import VeriTile.Triton.DSL.Expansion.Statement.Check
 import VeriTile.Triton.DSL.Expansion.Statement.ControlFlow
+import VeriTile.Triton.DSL.Types
 
 open Lean
 open Lean.Elab
@@ -29,21 +30,6 @@ def loopSuite? (loop : Syntax) : Option (Bool × List (TSyntax `tritonStmt)) := 
   let place ← args.findIdx? (word · == "{")
   let suite ← args[place + 1]?
   return (first == "while", suite.getArgs.toList.map (⟨·⟩))
-
-/-- Reject an atomic whose `mask` is a Python value: Triton makes no tensor of it. -/
-def rejectKnownAtomicMask (env : Env) (call : Syntax) : MacroM Unit := do
-  let name := if call[0].isAtom then call[0].getAtomVal.trimAscii.toString else ""
-  unless name.startsWith "tl.atomic_" do return
-  let rec masks (fuel : Nat) (raw : Syntax) : List Syntax := match fuel with
-    | 0 => []
-    | fuel + 1 =>
-        if raw.isOfKind nullKind || raw.isOfKind groupKind then raw.getArgs.toList.flatMap (masks fuel)
-        else if raw.getNumArgs == 3 && raw[0].isIdent && raw[0].getId.eraseMacroScopes == `mask then [raw[2]]
-        else []
-  for mask in call.getArgs.toList.flatMap (masks 4) do
-    if !isNoneMask ⟨mask⟩ && compileTimeConstant env ⟨mask⟩ then
-      Macro.throwErrorAt mask ((name.dropEnd 1).toString ++ ": the mask is known when the kernel is compiled; an \
-        atomic takes a tensor, and Triton rejects this")
 
 /-- Reject a loop that carries a block pointer which Triton cannot replace by its
 offsets. `all` is for a `while` loop, where every carried one is such a pointer;
@@ -202,6 +188,106 @@ partial def keywordValue? (name : Name) (call : Syntax) : Option (Syntax × (Syn
     else if arg.getNumArgs == 3 && arg[0].isIdent && arg[0].getId == name && arg[1].isAtom then
       some (arg[2], fun new => call.setArg index (arg.setArg 2 new))
     else none
+
+/-! ### The mask of an atomic
+
+`Types.atomicMask` says which masks Triton takes. A mask with a constexpr name may
+be a tensor for some values of it and a Python value for others. -/
+
+/-- The element type of a pointer, for the typing rules. An integer type without a
+declared width counts as one of 64 bits. -/
+def ruleElement? (type : ElementType) : Option (Types.Rule Types.Elem) :=
+  let integer (signed : Bool) (width : Types.Width) : Option (Types.Rule Types.Elem) := some (.ok (.int signed width))
+  match type.integer? with
+  | some (signed, width) =>
+      ([.w8, .w16, .w32, .w64].find? fun (w : Types.Width) => w.bits == width).bind (integer signed)
+  | none => match type.carrier with
+    | .real => some (.ok .fp64) | .fp32 => some (.ok .fp32) | .fp16 => some (.ok .fp16) | .bf16 => some (.ok .bf16)
+    | .f8e4 => some (.ok .fp8e4nv) | .f8e5 => some (.ok .fp8e5) | .bool => some (.ok .int1)
+    | .int8 => integer Bool.true .w8 | .int32 => integer Bool.true .w32
+    | .int => integer Bool.true .w64 | .nat => integer Bool.false .w64
+    | .floatVar name => some (Types.dtypeParameter name.toName)
+    | .ptr | .blockPtr => none
+
+/-- The Triton type of a mask with at most `depth` levels. Every tensor counts as
+int1 here; the expansion of the mask rejects a tensor of another type. -/
+def maskType (env : Env) (facts : StaticBoolFacts) (depth : Nat) (mask : TSyntax `tritonExpr) :
+    Types.Rule Types.TTy := do
+  let depth + 1 := depth
+    | .error { kind := .unsupported, subject := "a mask", reason := "it has too many levels of operators" }
+  let visit := maskType env facts depth
+  let name (kind : ConstantKind) : PyExpr := .name (.mkSimple (ErrorText.shown mask)) kind
+  if isNoneMask mask then return .none
+  let compared : Bool := match mask with
+    | `(tritonExpr| $_:tritonExpr < $_:tritonExpr) | `(tritonExpr| $_:tritonExpr <= $_:tritonExpr)
+    | `(tritonExpr| $_:tritonExpr > $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >= $_:tritonExpr)
+    | `(tritonExpr| $_:tritonExpr == $_:tritonExpr) | `(tritonExpr| $_:tritonExpr != $_:tritonExpr) =>
+        compileTimeConstant env mask
+    | _ => Bool.false
+  if pythonBoolean env mask || compared then
+    return .py (.bool (match literalTruth? mask <|> knownStaticBool? env facts mask with
+      | some value => .known value
+      | none => .unknown (name .bool)))
+  if certainPythonInteger env mask then
+    return .py (.int (match pythonConstant? mask with
+      | some (_, value, _) => .known value
+      | none => .unknown (name .integer)))
+  match mask with
+  | `(tritonExpr| ($e:tritonExpr)) => visit e
+  | `(tritonExpr| not $e:tritonExpr) => match ← Types.not_ (← visit e) with
+      | .constant value => return .py value
+      | _ => return .tensor .int1
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) => joined visit Bool.true a b
+  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) => joined visit Bool.false a b
+  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+      match ← Types.conditional (m := Types.Rule) visit c a b with
+      | .one _ chosen => return chosen
+      | .both .. => return .tensor .int1
+  | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) => extremum visit Bool.false a b
+  | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) => extremum visit Bool.true a b
+  | _ =>
+      unless compileTimeConstant env mask do return .tensor .int1
+      return .py (.float (match pythonConstant? mask with
+        | some (_, value, part) => .known (PyFloat.ofRatio value part)
+        | none => .unknown (name .float)))
+where
+  joined (visit : TSyntax `tritonExpr → Types.Rule Types.TTy) (isAnd : Bool) (a b : TSyntax `tritonExpr) :
+      Types.Rule Types.TTy := do
+    match ← Types.boolOp (m := Types.Rule) visit isAnd a [b] with
+    | .operand value => return value
+    | .combine _ => return .tensor .int1
+  extremum (visit : TSyntax `tritonExpr → Types.Rule Types.TTy) (largest : Bool) (a b : TSyntax `tritonExpr) :
+      Types.Rule Types.TTy := do
+    match ← Types.pythonExtremum largest (← visit a) (← visit b) with
+    | .constant value => return .py value
+    | _ => return .tensor .int1
+
+/-- Reject an atomic with a mask that Triton does not take, for all values of the
+constexprs or for some. -/
+def checkAtomicMask (env : Env) (fpSource : FPSourceContext) (facts : StaticBoolFacts) (call : Syntax) : MacroM Unit := do
+  let head := if call[0].isAtom then call[0].getAtomVal.trimAscii.toString else ""
+  let some op := [Types.AtomicOp.add, .max, .min, .and, .or, .xor, .xchg].find? fun op =>
+    head == s!"tl.atomic_{op.name}(" | return
+  let some (written, _) := keywordValue? `mask call | return
+  let mask : TSyntax `tritonExpr := ⟨written⟩
+  let type := maskType env facts 256 mask
+  if type matches .ok (.tensor _) | .ok .none then return
+  let pointer : TSyntax `tritonExpr := ⟨call[1]⟩
+  -- A pointer without an element type is an error of its own.
+  let some element := (Inference.pointerElementType? (Inference.pointersInForce env) pointer).bind ruleElement? | return
+  let pointer ← annotateExpression env fpSource pointer
+  let shape ← match ← expandStaticPtrExpr env pointer with
+    | some place => pure place.shape
+    | none => pure (← expandExpr env pointer).shape
+  let .dims dims := shape
+  let rule : Types.Rule Unit := do Types.atomicMask op (← element) dims.isEmpty (← type)
+  match rule.cases with
+  | .error error => Macro.throwErrorAt mask error.message
+  | .ok cases =>
+      let error? := cases.findSome? fun c => match c.result with | .error e => some e | .ok _ => none
+      if let some error := error? then
+        Macro.throwErrorAt mask (error.message ++ ". The DSL reads one kernel for every value of the constexprs. \
+          Write `&` for `and` and `|` for `or`, or an `if` on the constexprs")
 
 /-! ### Operations that only an assignment computes
 
@@ -885,7 +971,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
             | `(tritonStmt| $_:ident = $value:tritonExpr) => some value.raw
             | _ => some st.raw
           if let some call := atomicCall? then
-            rejectKnownAtomicMask env call
+            checkAtomicMask env fpSource facts call
             -- A tensor-descriptor atomic is the pointer atomic on its lanes;
             -- its operand is the fifth argument of the internal statement.
             let descriptorWrite := call.getNumArgs ≥ 10 && call[0].isAtom &&

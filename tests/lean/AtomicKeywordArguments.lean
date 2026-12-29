@@ -129,23 +129,84 @@ def casMasked (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) 
   tl.atomic_cas(O + o, x, x, mask=o < 4)
 }
 
-/-- error: tl.atomic_add: the mask is known when the kernel is compiled; Triton rejects this -/
+/-! ### A mask that Triton knows when it compiles
+
+Triton makes no tensor of a Python bool in the mask of an atomic. Only the float
+versions of `tl.atomic_max` and `tl.atomic_min` at one address do. -/
+
+/-- error: Triton rejects tl.atomic_add at a pointer to int32 with mask=True: the mask must be an int1 tensor -/
 #guard_msgs in
 def addMaskedByConstant (O : RegionName) : ComputeKernel := triton (O : *i32) {
   tl.atomic_add(O, 1, mask=True)
 }
 
-/-- error: tl.atomic_xchg: the mask is known when the kernel is compiled; Triton rejects this -/
+/-- error: Triton rejects tl.atomic_xchg at a pointer to int32 with mask=the Python bool `n < 2`: the mask must be an int1 tensor -/
 #guard_msgs in
 def exchangedMaskedByConstant (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i32) {
   tl.atomic_xchg(O, 1, mask=n < 2)
 }
 
 -- `or` stops at the operand that is known to be true and gives that operand.
-/-- error: tl.atomic_add: the mask is known when the kernel is compiled; Triton rejects this -/
+/-- error: Triton rejects tl.atomic_add at a pointer to int32 with mask=True: the mask must be an int1 tensor -/
 #guard_msgs in
 def addMaskedByKnownOr (O : RegionName) (a : Int) : ComputeKernel := triton (O : *i32, A : i32 := a) {
   tl.atomic_add(O, 1, mask=A > 0 or True)
+}
+
+def maxMaskedByConstexpr (O : RegionName) (b : Bool) : ComputeKernel := triton (O : *fp32) {
+  tl.atomic_max(O, 1.0, mask=b)
+}
+
+example (O : RegionName) (b : Bool) : (maxMaskedByConstexpr O b).surfaceBody = [
+    .assign .bool [] "__atomic_mask_0" (.alg (.constBool b)),
+    .atomicRMW .max .real [] (.region (Region.cast O) (.constNat 0)) (.alg (.const 1.0)) none
+      (.mask (.ref .bool [] "__atomic_mask_0")) none] := rfl
+
+-- After an assignment the mask is a tensor, which every atomic takes.
+def addMaskedByVariable (O : RegionName) (b : Bool) : ComputeKernel := triton (O : *i32) {
+  m = b
+  tl.atomic_add(O, 1, mask=m)
+}
+
+def minMaskedByCondition (O : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton (O : *fp64) {
+  old = tl.atomic_min(O + n, 2.5, mask=n > 3 and not b)
+  tl.store(O, old)
+}
+
+-- For every `n` Triton takes the mask: it is `False` or the tensor `A > 0`.
+def maxMaskedByKnownAnd (O : RegionName) (n : Nat) (a : Int) : ComputeKernel := triton (O : *fp32, A : i32 := a) {
+  tl.atomic_max(O, 1.0, mask=n > 3 and A > 0)
+}
+
+-- Triton rejects this kernel for `n > 3`, where the mask is `True`. There it has no
+-- value: the required condition of the first branch is false.
+def addMaskedByChoice (O : RegionName) (n : Nat) (a : Int) : ComputeKernel := triton (O : *i32, A : i32 := a) {
+  c = A > 1
+  tl.atomic_add(O, 1, mask=(True if n > 3 else c))
+}
+
+example (O : RegionName) (n : Nat) (a : Int) :
+    ((addMaskedByChoice O n a).surfaceBody[2]?.map fun s =>
+      match s with | .ifThenElse c rejected _ => some (c, rejected) | _ => none) =
+    some (some (.gt .nat .nil (.constNat n) (.constNat 3),
+      [.alg (.ifThen (.lt .nat .nil (.natRequire (.constBool Bool.false) (.constNat 1)) (.constNat 0)) [])])) := rfl
+
+/-- error: Triton rejects tl.atomic_max at a pointer to fp32 with mask=the Python bool `b`: at a tensor of pointers the mask must be an int1 tensor -/
+#guard_msgs in
+def maxOfTensorMaskedByConstexpr (O : RegionName) (b : Bool) : ComputeKernel := triton (O : *fp32) {
+  tl.atomic_max(O + tl.arange(0, 4), 1.0, mask=b)
+}
+
+/-- error: Triton rejects tl.atomic_max at a pointer to int32 with mask=the Python bool `b`: the mask must be an int1 tensor -/
+#guard_msgs in
+def integerMaxMaskedByConstexpr (O : RegionName) (b : Bool) : ComputeKernel := triton (O : *i32) {
+  tl.atomic_max(O, 1, mask=b)
+}
+
+/-- error: Triton rejects tl.atomic_max at a pointer to fp32 with mask=the Python integer 1: the mask must be an int1 tensor -/
+#guard_msgs in
+def maxMaskedByInteger (O : RegionName) : ComputeKernel := triton (O : *fp32) {
+  tl.atomic_max(O, 1.0, mask=1)
 }
 
 /-- error: tl.atomic_xchg: got an unexpected keyword argument 'other' -/

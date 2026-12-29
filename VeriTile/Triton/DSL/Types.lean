@@ -18,7 +18,8 @@ The value of a named constant and the dtype of a dtype parameter are not known.
 Where one of them decides, a rule asks, and its result has a case for each answer
 (`Cases`). `Cases.cases` lists the cases with what they need.
 
-Shapes are not part of these rules.
+Shapes are not part of these rules, except that the mask of an atomic asks whether
+the pointer is a scalar.
 -/
 
 namespace VeriTile.Triton.DSL.Types
@@ -1045,16 +1046,34 @@ inductive AtomicOp where
 def AtomicOp.name : AtomicOp → String
   | .add => "add" | .max => "max" | .min => "min" | .and => "and" | .or => "or" | .xor => "xor" | .xchg => "xchg"
 
+/-- The mask of an atomic at a pointer to `elem`. It must be an int1 tensor, because
+the frontend makes no tensor of a Python value (C 2436-2441, S 1338-1351). Only
+`atomic_max` and `atomic_min` of floats take a Python bool: they join the mask with
+the sign of the value by `&` (S 1391-1394, 1429-1432), which makes a tensor of it.
+That needs a `scalar` pointer, since a mask at a tensor of pointers is broadcast
+before (S 1338-1340). -/
+def atomicMask (op : AtomicOp) (elem : Elem) (scalar : Bool) (mask : TTy) : Rule Unit :=
+  within s!"tl.atomic_{op.name} at a pointer to {elem} with mask={mask}" do
+    let joined := (op matches .max | .min) && elem.isFloat
+    match mask with
+    | .none | .tensor .int1 => return
+    | .py (.bool _) =>
+        if joined && !scalar then reject "at a tensor of pointers the mask must be an int1 tensor"
+        unless joined do reject "the mask must be an int1 tensor"
+    | _ => reject "the mask must be an int1 tensor"
+
 /-- `tl.atomic_add` and the like (S 1325-1488). The value is cast to the element
-type, which is also the type of the result. -/
-def atomic (op : AtomicOp) (pointer value : TTy) (mask : TTy := .none) : Rule (Elem × Use) :=
-  within s!"tl.atomic_{op.name} of {value} at {pointer}" do
+type, which is also the type of the result. `scalar` says that the pointer is no
+tensor of pointers; only the mask depends on it. -/
+def atomic (op : AtomicOp) (scalar : Bool) (pointer value : TTy) (mask : TTy := .none) : Rule (Elem × Use) :=
+  let option := if mask matches .none then "" else s!" with mask={mask}"
+  within s!"tl.atomic_{op.name} of {value} at {pointer}{option}" do
     let .ptr e := pointer | reject "it needs a pointer"
     if e.bits < 16 || (e.isInt && e.bits == 16) then reject s!"it has no version for {e}"
     if e.isFp16OrBf16 && op != .add then reject s!"it has no version for {e}"
-    -- C 2429: the mask must be a tensor.
-    unless mask matches .none | .tensor .int1 do reject s!"the mask is {mask}, and it must be an int1 tensor"
-    return (e, ← castUse value e)
+    let use ← castUse value e
+    atomicMask op e scalar mask
+    return (e, use)
 
 /-- `tl.atomic_cas(pointer, cmp, value)` (S 1317-1323) converts nothing. The
 result has the type of `value`. -/

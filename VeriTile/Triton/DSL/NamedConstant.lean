@@ -127,7 +127,7 @@ def showInt (n : Int) : String :=
 
 /-- The expression in Python. -/
 def describe : PyExpr → String
-  | .name n _ | .index n .. => toString n
+  | .name n _ | .index n .. => n.toString (escape := false)
   | .bool b => if b then "True" else "False"
   | .int n => showInt n
   | .float bits => PyFloat.repr (Float.ofBits bits)

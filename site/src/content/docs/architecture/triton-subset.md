@@ -1804,8 +1804,13 @@ Supported stores:
   (`__atomic_operand_0`, `__atomic_pointer_0`, `__atomic_mask_0`, …), when
   they are computed from a variable; the atomic takes those variables. They
   are so evaluated at the integer width and float precision of the model.
-- **The `mask` of an atomic is a tensor.** Triton rejects `True`, a constexpr
-  name and a condition made of these, and `a or True` for any `a`
+- **The `mask` of an atomic is an int1 tensor.** Triton rejects `True`, a constexpr
+  name and a condition made of these, and `a or True` for any `a`. Only
+  `tl.atomic_max` and `tl.atomic_min` on a scalar fp32 or fp64 pointer take a
+  Python bool, such as `mask=b` or `mask=n > 3` for constexprs `b` and `n`; an
+  integer is rejected there too. After `m = b` the variable `m` is a tensor, and
+  every atomic takes it. `mask=(m if n > 3 else b)` is accepted at every atomic, and
+  the kernel has no value for the `n` where Triton rejects it
   (`tests/lean/AtomicKeywordArguments.lean`).
 - **`mask` on `tl.atomic_xchg` is accepted, with or without a returned
   value.** `tl.atomic_xchg(P, v, mask=m)` exchanges the lanes where `m`
@@ -2718,7 +2723,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `//` and `%` of two Bools | Arithmetic with a Bool as a number. | `.to(tl.int32)` first |
 | A Bool as a bound of `range` | A range counts with an integer. | `.to(tl.int32)` first |
 | A choice on constexprs whose values Triton gives types that differ, `tl.maximum(i, 2 if c else 0.5)`, inside the bounds of a loop | A statement is expanded once for each value, and a loop is not. | an assignment before the loop |
-| A mask of an atomic operation, a `while` condition or a value before `.to` that is a constant for some values of the constexprs: `mask=n > 3 and c`, `while x > 0 or n > 3` | Triton rejects the kernels where `and` or `or` gives the constant `False` or `True`, and compiles the others; one Lean definition covers every value. | `(n > 3) & c`, `(x > 0) \| (n > 3)`, or an `if` on the constexprs |
+| A mask of an atomic operation, a `while` condition or a value before `.to` that is a constant for some values of the constexprs: `mask=n > 3 and c`, `while x > 0 or n > 3`. The mask of `tl.atomic_max` and `tl.atomic_min` on a scalar fp32 or fp64 pointer is accepted if it is a Bool for every value | Triton rejects the kernels where `and` or `or` gives the constant `False` or `True`, and compiles the others; one Lean definition covers every value. | `(n > 3) & c`, `(x > 0) \| (n > 3)`, or an `if` on the constexprs |
 | A call of a helper function inside an expression, `tl.store(J, f(x) + 1)`, or as a statement without a result, and a `tl.store` in a helper function | A call is replaced by the statements of the function, which stand before a statement `v = f(x)`. | `v = f(x)` as a statement of its own; the store in the kernel |
 | A name of the DSL's own beside the variable that it is made for: `__tuple_t_0` beside a tuple `t` | The reader gives such names to values it holds, such as the components of a tuple. | another name |
 | `X and c`, `X or c`, `not X`, `if X:` on a pointer; `tl.to_tensor(X)`; `X.to(tl.int64)`; a pointer stored to int64 memory, `tl.store(L, X)` | A pointer is a region and an offset, not a number. | `X + i` in place |
