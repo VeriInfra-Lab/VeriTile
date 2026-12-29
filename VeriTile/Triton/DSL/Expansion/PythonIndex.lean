@@ -489,7 +489,11 @@ def namedIntegersOfOwnType (env : Env) (stx : TSyntax `tritonExpr) : List (TSynt
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
-      if boolTensor b then named a else if boolTensor a then named b else []
+      -- Most operands name no such integer, and then no type is needed.
+      let first := named a
+      let second := named b
+      if first.isEmpty && second.isEmpty then []
+      else if boolTensor b then first else if boolTensor a then second else []
   | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
       if staticConditionSyntax env c then [] else named a ++ named b
   | `(tritonExpr| tl.to_tensor($a:tritonExpr)) | `(tritonExpr| tl.abs($a:tritonExpr)) => named a

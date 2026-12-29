@@ -925,15 +925,17 @@ mutual
 the index of `tl.static_range`, and arithmetic on these. A name of unknown
 type and a Lean term are not one: they may be floats. -/
 partial def certainPythonInteger (env : Env) (e : TSyntax `tritonExpr) : Bool :=
-  if (pythonConstant? e).any (!·.1) then Bool.true else
+  let literal (e : TSyntax `tritonExpr) : Bool := (pythonConstant? e).any (!·.1)
   match e with
   | `(tritonExpr| $i:ident) =>
       let name := i.getId.toString
       if env.any (·.1 == name) then nameIsPythonInteger env name
       else env.any (·.1 == integerConstantKey name)
   | `(tritonExpr| ($e:tritonExpr)) => certainPythonInteger env e
-  | `(tritonExpr| -$e:tritonExpr) | `(tritonExpr| ~$e:tritonExpr) =>
-      certainPythonInteger env e || pythonBoolean env e
+  | `(tritonExpr| -$inner:tritonExpr) | `(tritonExpr| ~$inner:tritonExpr) =>
+      literal e || certainPythonInteger env inner || pythonBoolean env inner
+  -- An integer computed from literals has integer operands, so the operands
+  -- decide. Reading the whole expression too would repeat that at every level.
   | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) =>
       certainPythonInteger env a && certainPythonInteger env b
   -- Python computes on its Bools as integers; `&`, `|`, `^` of two are a Bool.
@@ -953,7 +955,7 @@ partial def certainPythonInteger (env : Env) (e : TSyntax `tritonExpr) : Bool :=
       | some first => certainPythonInteger env (if first then a else b)
       | none => staticConditionSyntax env c && certainPythonInteger env a && certainPythonInteger env b
   | `(tritonExpr| $(($t:term : Int))) | `(tritonExpr| $(($t:term : Nat))) => !mentionsCallValue t
-  | _ => Bool.false
+  | _ => literal e
 
 /-- A Python Bool that Triton knows when it compiles: a constexpr of type
 `Bool`, `True` and `False`, a comparison of constants, and `not`, `and`, `or`,
@@ -2884,6 +2886,23 @@ structure StaticPtrOut where
   baseOnly : Bool
 
 abbrev ExprExpander := Env → TSyntax `tritonExpr → MacroM EOut
+
+/-- An operand that has been expanded: its syntax, which the rules on types and
+constants read, and its expansion. An operation expands each operand once and
+hands it on in this form. Expanding it again would double the time at every
+level of a long sum. -/
+structure Operand where
+  stx : TSyntax `tritonExpr
+  out : EOut
+
+def expandOperand (expandExpr : ExprExpander) (env : Env) (stx : TSyntax `tritonExpr) :
+    MacroM Operand := return { stx, out := ← expandExpr env stx }
+
+/-- The operand after a rule has written it as `stx`: expanded there if the rule
+changed it, and otherwise as it is. -/
+def Operand.rewrite (operand : Operand) (expandExpr : ExprExpander) (env : Env)
+    (stx : TSyntax `tritonExpr) : MacroM Operand :=
+  if stx.raw == operand.stx.raw then return operand else expandOperand expandExpr env stx
 
 /-- The offset of an access to a region. A signed offset is checked where the
 access is made: below zero it is before the first element of the tensor and

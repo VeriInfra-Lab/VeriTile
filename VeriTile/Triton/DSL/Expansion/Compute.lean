@@ -337,13 +337,32 @@ def narrowBesideIntegerTensor (env : Env) (a b : TSyntax `tritonExpr) (a' b' : E
     return some (← toFP16 a, b)
   return none
 
+/-- The result `out` of `+`, `-` or `*` (`op`), written `stx`, as a value of its
+Triton type: checked or wrapped at the width of an integer. `minuend` is the
+shape of the first operand. -/
+def arithResult (env : Env) (op : TSyntax `term) (stx : TSyntax `tritonExpr) (minuend : SInfo)
+    (out : EOut) : MacroM EOut := do
+  let difference := match op with | `(Op.sub) => Bool.true | _ => Bool.false
+  if let some width := arithUnsignedWidth? env stx then
+    let ctx := "uint" ++ toString width ++ " arithmetic"
+    return ← if difference then wrapUnsignedSub width ctx minuend out else wrapUnsigned width ctx out
+  if difference then
+    -- A difference on the natural carrier lies in the type when it
+    -- exists; a signed one is checked.
+    if storageCarrier out.dtype == .int then return ← signedFit env "integer -" stx out
+    return ← signedNaturalDifference env "integer -" stx out
+  signedNaturalArith env (match op with | `(Op.mul) => "integer *" | _ => "integer +") stx out
+
+/-- `+`, `-`, `*` or `/` of two expanded operands. -/
 partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
-    (a b : TSyntax `tritonExpr) : MacroM EOut := do
-  let a' ← expandExpr env a
-  let b' ← expandExpr env b
+    (x y : Operand) : MacroM EOut := do
+  let (a, a') := (x.stx, x.out)
+  let (b, b') := (y.stx, y.out)
+  let again (a2 b2 : TSyntax `tritonExpr) : MacroM EOut := do
+    expandArith expandExpr env ctx op (← x.rewrite expandExpr env a2) (← y.rewrite expandExpr env b2)
   let trueDivision := match op with | `(Op.div) => Bool.true | _ => Bool.false
   if let some (a2, b2) ← narrowBesideIntegerTensor env a b a' b' trueDivision then
-    return ← expandArith expandExpr env ctx op a2 b2
+    return ← again a2 b2
   -- Triton 3.7.1 arithmetic on Bool (i1) tensors. Two Bool operands are
   -- added and subtracted in one bit, which is exclusive or. A Bool beside
   -- another type is converted to it: 1 for true, 0 for false.
@@ -360,19 +379,21 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     if a'.dtype == .bool then
       if let some width := unsignedWidth? env b then
         let target ← unsignedType width
-        return ← expandExpr env (← match op with
+        let whole ← match op with
           | `(Op.add) => `(tritonExpr| ($a).to($target:tritonDType) + $b)
           | `(Op.sub) => `(tritonExpr| ($a).to($target:tritonDType) - $b)
           | `(Op.mul) => `(tritonExpr| ($a).to($target:tritonDType) * $b)
-          | _ => Macro.throwError (ctx ++ ": a Bool value beside an unsigned value in a division is not modeled; convert the Bool explicitly"))
+          | _ => Macro.throwError (ctx ++ ": a Bool value beside an unsigned value in a division is not modeled; convert the Bool explicitly")
+        return ← arithResult env op whole a'.shape (← again (← `(tritonExpr| ($a).to($target:tritonDType))) b)
     if b'.dtype == .bool then
       if let some width := unsignedWidth? env a then
         let target ← unsignedType width
-        return ← expandExpr env (← match op with
+        let whole ← match op with
           | `(Op.add) => `(tritonExpr| $a + ($b).to($target:tritonDType))
           | `(Op.sub) => `(tritonExpr| $a - ($b).to($target:tritonDType))
           | `(Op.mul) => `(tritonExpr| $a * ($b).to($target:tritonDType))
-          | _ => Macro.throwError (ctx ++ ": a Bool value beside an unsigned value in a division is not modeled; convert the Bool explicitly"))
+          | _ => Macro.throwError (ctx ++ ": a Bool value beside an unsigned value in a division is not modeled; convert the Bool explicitly")
+        return ← arithResult env op whole a'.shape (← again a (← `(tritonExpr| ($b).to($target:tritonDType))))
     -- Beside a Python float the Bool becomes fp32 and the arithmetic is fp32.
     let rec pythonFloat : TSyntax `tritonExpr → Bool
       | `(tritonExpr| ($inner:tritonExpr)) => pythonFloat inner
@@ -385,7 +406,7 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
       else `(tritonExpr| ($value).to(tl.int32))
     let a2 ← if a'.dtype == .bool then convert a b else pure a
     let b2 ← if b'.dtype == .bool then convert b a else pure b
-    return ← expandArith expandExpr env ctx op a2 b2
+    return ← again a2 b2
   let a' ← antiquoteBesideNarrow b' a a'
   let b' ← antiquoteBesideNarrow a' b b'
   let a' ← pythonDoubleBeside64 b' a'
@@ -434,16 +455,16 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     | `(tritonExpr| $i:ident) => envIsTensorIndex env i.getId.toString
     | _ => Bool.false
   if tensorIndex a && (dyadicLiteral b).isSome then
-    return ← expandArith expandExpr env ctx op (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
+    return ← again (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
   if tensorIndex b && (dyadicLiteral a).isSome then
-    return ← expandArith expandExpr env ctx op a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
+    return ← again a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
   if (naturalRegister a' && dyadicLiteral b == some Bool.false) ||
       (naturalRegister b' && dyadicLiteral a == some Bool.false) then
     Macro.throwError (ctx ++ ": an unsigned scalar beside a non-dyadic Python float is double arithmetic in Triton when the scalar is a Python integer and fp32 arithmetic when it is a tensor; convert it explicitly with .to(tl.float32) or .to(tl.float64)")
   if integerTensor a' && floatLiteral b then
-    return ← expandArith expandExpr env ctx op (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
+    return ← again (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
   if integerTensor b' && floatLiteral a then
-    return ← expandArith expandExpr env ctx op a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
+    return ← again a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
   let a' ← foldTypedFloatingLiteral b' a a'
   let b' ← foldTypedFloatingLiteral a' b b'
   let a' ←
@@ -471,7 +492,7 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     pure (aa, bb)
   if isDivision then rejectSignedUnsignedDivision env ctx a b a' b'
   else if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' (minWidth := 8) then
-    return ← expandArith expandExpr env ctx op a2 b2
+    return ← again a2 b2
   let (a', b') ← coerceNatIntOperands ctx a' b'
   let (a', b') ←
     -- Select division's common type from the original operands. Generic
@@ -709,61 +730,6 @@ partial def expandLibdevicePow (expandExpr : ExprExpander) (env : Env)
         Macro.throwError (ctx ++ ": native floating-power overload requires matching fp32 or fp64 operands; cast the source operands explicitly")
       expandPow expandExpr env ctx a b
 
-partial def expandBoolMaskMul? (expandExpr : ExprExpander) (env : Env)
-    (a b : TSyntax `tritonExpr) : MacroM (Option EOut) := do
-  let a' ← expandExpr env a
-  let b' ← expandExpr env b
-  let rec floatLiteral : TSyntax `tritonExpr → Bool
-    | `(tritonExpr| ($inner:tritonExpr)) => floatLiteral inner
-    | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
-    | _ => Bool.false
-  let mk (cond val : EOut) (valSyntax : TSyntax `tritonExpr) : MacroM EOut := do
-    -- A Python float beside a Bool tensor is an fp32 constant in Triton, and
-    -- the product is fp32.
-    let val : EOut := if val.computeDType?.isNone && val.dtype == .real && floatLiteral valSyntax
-      then { val with computeDType? := some .fp32 } else val
-    ensureDType .bool cond.dtype "bool mask multiplication condition"
-    ensureComputeArithComposable "bool mask multiplication" val
-    ensureDType .real val.dtype "bool mask multiplication value"
-    let (_, outShape) ← broadcastTerm cond.shape val.shape "bool mask multiplication"
-    let condTerm ← coerceShape cond.term cond.shape outShape "bool mask multiplication condition"
-    let valTerm ← coerceShape val.term val.shape outShape "bool mask multiplication value"
-    let zeroTerm ← coerceShape (← `(Op.const 0)) SInfo.scalar outShape
-      "bool mask multiplication zero"
-    let algTerm ← `(Op.where $condTerm $valTerm $zeroTerm)
-    let computeTerm? ←
-      match val.computeDType? with
-      | some .fp32 => pure (some (← fp32ComputeExpr algTerm))
-      | some .real => pure (some (← fp64ComputeExpr algTerm))
-      | some _ =>
-          Macro.throwError "bool mask multiplication: only fp32 compute annotations are supported"
-      | none => pure none
-    pure ⟨algTerm, .real, outShape, computeTerm?, val.computeDType?⟩
-  -- A Bool tensor times a Python integer is an int32 tensor in Triton.
-  let rec intLiteral : TSyntax `tritonExpr → MacroM (Option (TSyntax `term))
-    | `(tritonExpr| ($inner:tritonExpr)) => intLiteral inner
-    | `(tritonExpr| $n:num) => do return some (← `(Op.constInt $n))
-    | `(tritonExpr| -$n:num) => do return some (← `(Op.constInt (-($n : Int))))
-    | _ => pure none
-  let mkInt (cond : EOut) (value : TSyntax `term) : MacroM EOut := do
-    let valTerm ← coerceShape value SInfo.scalar cond.shape "bool mask multiplication value"
-    let zeroTerm ← coerceShape (← `(Op.constInt 0)) SInfo.scalar cond.shape
-      "bool mask multiplication zero"
-    pure ⟨← `(Op.where $cond.term $valTerm $zeroTerm), .int, cond.shape, none, none⟩
-  if a'.dtype == .bool && b'.computeDType?.isNone then
-    if let some value ← intLiteral b then return some (← mkInt a' value)
-  if b'.dtype == .bool && a'.computeDType?.isNone then
-    if let some value ← intLiteral a then return some (← mkInt b' value)
-  -- Triton 3.7.1 converts the Bool tensor to the other operand's type and
-  -- multiplies: a false mask times an infinity or a NaN is NaN, and times a
-  -- negative number is -0. Two Bool tensors multiply in one bit, which is
-  -- conjunction.
-  match a'.dtype, b'.dtype with
-  | .bool, .bool => pure (some (← expandExpr env (← `(tritonExpr| ($a) & ($b)))))
-  | .bool, _ | _, .bool =>
-      pure (some (← expandArith expandExpr env "arithmetic" (← `(Op.mul)) a b))
-  | _, _ => pure none
-
 /-- Triton 3.7.1 lowers signed `//` and `%` to LLVM `sdiv` and `srem`, which
 are undefined for the least value divided by -1 at every width and are not
 sanitized. Inside the type that is the one quotient outside it, so the
@@ -786,10 +752,10 @@ def definedSignedDivision (env : Env) (ctx : String) (a b : TSyntax `tritonExpr)
   `(Op.intRequire (Op.ge ComparableDType.int $same
       (Op.intFit ⟨$ty, FitKind.undefined⟩ $quotient) $quotient) $result)
 
-partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
-    (a b : TSyntax `tritonExpr) : MacroM EOut := do
-  let a' ← expandExpr env a
-  let b' ← expandExpr env b
+def expandIntegralArith (env : Env) (ctx : String) (op : TSyntax `term)
+    (x y : Operand) : MacroM EOut := do
+  let (a, a') := (x.stx, x.out)
+  let (b, b') := (y.stx, y.out)
   -- A floating `%` is Triton's `frem`; Main lowers the forms it models before
   -- reaching here, so only `//` is rejected as a floating operator.
   unless ctx == "runtime integer remainder" do
@@ -805,13 +771,13 @@ partial def expandIntegralArith (expandExpr : ExprExpander) (env : Env) (ctx : S
   ensureSameDType a'.dtype b'.dtype ctx
   let ip ← a'.dtype.integralProof
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
-  let x := a'.term
-  let y := b'.term
+  let dividend := a'.term
+  let divisor := b'.term
   let b' ← requireNonzeroDivisor ctx a' b'
   let result ← `($op $ip $bc $a'.term $b'.term)
   if storageCarrier a'.dtype == .int then
     let isQuotient := match op with | `(Op.tritonDiv) => Bool.true | _ => Bool.false
-    let quotient ← `(Op.tritonDiv $ip $bc $x $y)
+    let quotient ← `(Op.tritonDiv $ip $bc $dividend $divisor)
     return ⟨← definedSignedDivision env ctx a b divisorNatural outShape quotient result isQuotient,
       a'.dtype,
       outShape, none, none⟩
@@ -1052,10 +1018,10 @@ def shiftByCount? (ctx : String) (signed : Bool) (width : Nat) (left : Bool)
   return some ⟨shifted, value.dtype, shape, none, none⟩
 
 partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
-    (a b : TSyntax `tritonExpr) (unsignedWidth : Option Nat := none) :
+    (x y : Operand) (unsignedWidth : Option Nat := none) :
     MacroM EOut := do
-  let a' ← expandExpr env a
-  let b' ← expandExpr env b
+  let (a, a') := (x.stx, x.out)
+  let (b, b') := (y.stx, y.out)
   rejectFloatingOperand ctx a'
   rejectFloatingOperand ctx b'
   if a'.dtype == .bool && b'.dtype == .bool then
@@ -1082,7 +1048,8 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
               pure ⟨← `(Op.intShiftRight $bc $a'.term $b'.term), .int, shape, none, none⟩
         let bits := Syntax.mkNumLit (toString width)
         return ⟨← `(Op.intToUnsigned $bits $shifted.term), .nat, shifted.shape, none, none⟩
-      return ← expandNatBitwise expandExpr env ctx op a2 b2 unsignedWidth
+      return ← expandNatBitwise expandExpr env ctx op (← x.rewrite expandExpr env a2)
+        (← y.rewrite expandExpr env b2) unsignedWidth
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
   match op with
@@ -1145,13 +1112,14 @@ partial def expandNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : Stri
   pure ⟨← `($op $bc $a'.term $b'.term), .nat, outShape, none, none⟩
 
 partial def expandBoolOrNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx : String)
-    (boolOp natOp : TSyntax `term) (a b : TSyntax `tritonExpr) : MacroM EOut := do
-  let a' ← expandExpr env a
-  let b' ← expandExpr env b
+    (boolOp natOp : TSyntax `term) (x y : Operand) : MacroM EOut := do
+  let (a, a') := (x.stx, x.out)
+  let (b, b') := (y.stx, y.out)
   rejectFloatingOperand ctx a'
   rejectFloatingOperand ctx b'
   if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' (minWidth := 8) then
-    return ← expandBoolOrNatBitwise expandExpr env ctx boolOp natOp a2 b2
+    return ← expandBoolOrNatBitwise expandExpr env ctx boolOp natOp (← x.rewrite expandExpr env a2)
+      (← y.rewrite expandExpr env b2)
   ensureAlgorithmOnly ctx a'
   ensureAlgorithmOnly ctx b'
   if let some out ← signedWideBitwise? env ctx natOp a b a' b' then return out
@@ -1177,9 +1145,63 @@ partial def expandBoolOrNatBitwise (expandExpr : ExprExpander) (env : Env) (ctx 
       Macro.throwError
         (ctx ++ ": only Bool logical ops and Nat bitwise ops are modeled; signed integer bitwise ops require fixed-width integer semantics")
 
-partial def expandBoolNot (expandExpr : ExprExpander) (env : Env) (ctx : String)
-    (a : TSyntax `tritonExpr) : MacroM EOut := do
-  let a' ← expandExpr env a
+partial def expandBoolMaskMul? (expandExpr : ExprExpander) (env : Env)
+    (x y : Operand) : MacroM (Option EOut) := do
+  let (a, a') := (x.stx, x.out)
+  let (b, b') := (y.stx, y.out)
+  let rec floatLiteral : TSyntax `tritonExpr → Bool
+    | `(tritonExpr| ($inner:tritonExpr)) => floatLiteral inner
+    | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
+    | _ => Bool.false
+  let mk (cond val : EOut) (valSyntax : TSyntax `tritonExpr) : MacroM EOut := do
+    -- A Python float beside a Bool tensor is an fp32 constant in Triton, and
+    -- the product is fp32.
+    let val : EOut := if val.computeDType?.isNone && val.dtype == .real && floatLiteral valSyntax
+      then { val with computeDType? := some .fp32 } else val
+    ensureDType .bool cond.dtype "bool mask multiplication condition"
+    ensureComputeArithComposable "bool mask multiplication" val
+    ensureDType .real val.dtype "bool mask multiplication value"
+    let (_, outShape) ← broadcastTerm cond.shape val.shape "bool mask multiplication"
+    let condTerm ← coerceShape cond.term cond.shape outShape "bool mask multiplication condition"
+    let valTerm ← coerceShape val.term val.shape outShape "bool mask multiplication value"
+    let zeroTerm ← coerceShape (← `(Op.const 0)) SInfo.scalar outShape
+      "bool mask multiplication zero"
+    let algTerm ← `(Op.where $condTerm $valTerm $zeroTerm)
+    let computeTerm? ←
+      match val.computeDType? with
+      | some .fp32 => pure (some (← fp32ComputeExpr algTerm))
+      | some .real => pure (some (← fp64ComputeExpr algTerm))
+      | some _ =>
+          Macro.throwError "bool mask multiplication: only fp32 compute annotations are supported"
+      | none => pure none
+    pure ⟨algTerm, .real, outShape, computeTerm?, val.computeDType?⟩
+  -- A Bool tensor times a Python integer is an int32 tensor in Triton.
+  let rec intLiteral : TSyntax `tritonExpr → MacroM (Option (TSyntax `term))
+    | `(tritonExpr| ($inner:tritonExpr)) => intLiteral inner
+    | `(tritonExpr| $n:num) => do return some (← `(Op.constInt $n))
+    | `(tritonExpr| -$n:num) => do return some (← `(Op.constInt (-($n : Int))))
+    | _ => pure none
+  let mkInt (cond : EOut) (value : TSyntax `term) : MacroM EOut := do
+    let valTerm ← coerceShape value SInfo.scalar cond.shape "bool mask multiplication value"
+    let zeroTerm ← coerceShape (← `(Op.constInt 0)) SInfo.scalar cond.shape
+      "bool mask multiplication zero"
+    pure ⟨← `(Op.where $cond.term $valTerm $zeroTerm), .int, cond.shape, none, none⟩
+  if a'.dtype == .bool && b'.computeDType?.isNone then
+    if let some value ← intLiteral b then return some (← mkInt a' value)
+  if b'.dtype == .bool && a'.computeDType?.isNone then
+    if let some value ← intLiteral a then return some (← mkInt b' value)
+  -- Triton 3.7.1 converts the Bool tensor to the other operand's type and
+  -- multiplies: a false mask times an infinity or a NaN is NaN, and times a
+  -- negative number is -0. Two Bool tensors multiply in one bit, which is
+  -- conjunction.
+  match a'.dtype, b'.dtype with
+  | .bool, .bool =>
+      pure (some (← expandBoolOrNatBitwise expandExpr env "`&`" (← `(Op.boolAnd)) (← `(Op.bitAnd)) x y))
+  | .bool, _ | _, .bool =>
+      pure (some (← expandArith expandExpr env "arithmetic" (← `(Op.mul)) x y))
+  | _, _ => pure none
+
+def expandBoolNot (ctx : String) (a' : EOut) : MacroM EOut := do
   rejectFloatingOperand ctx a'
   ensureAlgorithmOnly ctx a'
   ensureDType .bool a'.dtype ctx
@@ -1204,18 +1226,26 @@ private partial def comparisonIntegerLiteral (dtype : DInfo)
       return ⟨← `(Op.constInt (-($n : Int))),dtype,SInfo.scalar,none,none⟩
   | _ => return fallback
 
-partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
-    (a b : TSyntax `tritonExpr) : MacroM EOut := do
-  if let some (a, b) ← pythonComparison? env a b then return ← expandCmp expandExpr env ctx op a b
-  let a' ← expandExpr env a
-  let b' ← expandExpr env b
+/-- A Bool operand converted to int32, which is `(a).to(tl.int32)`. -/
+def Operand.boolToInt32 (operand : Operand) : MacroM Operand := do
+  let a := operand.stx
+  let e := operand.out
+  return { stx := ← `(tritonExpr| ($a).to(tl.int32))
+           out := ⟨← `(Op.boolToInt $e.term), .int32, e.shape, none, none⟩ }
+
+/-- A comparison of two expanded operands. -/
+partial def compareOperands (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
+    (x y : Operand) : MacroM EOut := do
+  let (a, a') := (x.stx, x.out)
+  let (b, b') := (y.stx, y.out)
+  let again (a2 b2 : TSyntax `tritonExpr) : MacroM EOut := do
+    compareOperands expandExpr env ctx op (← x.rewrite expandExpr env a2) (← y.rewrite expandExpr env b2)
   if let some (a2, b2) ← narrowBesideIntegerTensor env a b a' b' Bool.false then
-    return ← expandCmp expandExpr env ctx op a2 b2
+    return ← again a2 b2
   -- A comparison with a Bool operand compares the values 0 and 1.
   if a'.dtype == .bool || b'.dtype == .bool then
-    let a ← if a'.dtype == .bool then `(tritonExpr| ($a).to(tl.int32)) else pure a
-    let b ← if b'.dtype == .bool then `(tritonExpr| ($b).to(tl.int32)) else pure b
-    return ← expandCmp expandExpr env ctx op a b
+    return ← compareOperands expandExpr env ctx op (← if a'.dtype == .bool then x.boolToInt32 else pure x)
+      (← if b'.dtype == .bool then y.boolToInt32 else pure y)
   let a' ← antiquoteBesideNarrow b' a a'
   let b' ← antiquoteBesideNarrow a' b b'
   -- A bf16 or fp16 tensor beside a Python number or an fp32 tensor is compared
@@ -1232,13 +1262,13 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
       (e.computeDType?.isNone && ((pythonDoubleMarker? e.term).isSome ||
         (match e.term with | `(Op.const $_) => Bool.true | _ => Bool.false))))
   if ← integerBesideFP32 a a' b b' then
-    return ← expandCmp expandExpr env ctx op (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
+    return ← again (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
   if ← integerBesideFP32 b b' a a' then
-    return ← expandCmp expandExpr env ctx op a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
+    return ← again a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
   if narrow a' && fp32Side b b' then
-    return ← expandCmp expandExpr env ctx op (← `(tritonExpr| tl.cast($a, tl.float32))) b
+    return ← again (← `(tritonExpr| tl.cast($a, tl.float32))) b
   if narrow b' && fp32Side a a' then
-    return ← expandCmp expandExpr env ctx op a (← `(tritonExpr| tl.cast($b, tl.float32)))
+    return ← again a (← `(tritonExpr| tl.cast($b, tl.float32)))
   let b' ← negativeLiteralBesideUnsigned env a a' b b'
   let a' ← negativeLiteralBesideUnsigned env b b' a a'
   let b' ← negativeLiteralBesideNatural a' b b'
@@ -1285,7 +1315,7 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
   let a' ← asComputed b' a'
   let b' ← asComputed a' b'
   if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' (minWidth := 8) then
-    return ← expandCmp expandExpr env ctx op a2 b2
+    return ← again a2 b2
   let (a', b') ← coerceNatIntOperands ctx a' b'
   ensureComputeCmpComposable ctx a'
   ensureComputeCmpComposable ctx b'
@@ -1299,31 +1329,36 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
   let bTerm ← b'.ownPrecisionTerm
   pure ⟨← `($op $cp $bc $aTerm $bTerm), .bool, outShape, none, none⟩
 
-partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) (cmp : TSyntax `term)
+/-- `a op b` for a comparison `op`. -/
+partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
-  -- Python's `min` and `max` give one of the two, a Bool or a number.
-  let mixed := (ctx == "min" || ctx == "max") && pythonBoolean env a != pythonBoolean env b
-  if (boolLiteralSyntax env a && writtenConstant env b) || (writtenConstant env a && boolLiteralSyntax env b) ||
-      (mixed && (pythonBoolean env a || writtenConstant env a) && (pythonBoolean env b || writtenConstant env b)) then
-    Macro.throwError s!"{ctx}: Python computes this value of a Bool and a number before the kernel exists; write the value"
-  let a' ← expandExpr env a
-  let b' ← expandExpr env b
+  if let some (a, b) ← pythonComparison? env a b then return ← expandCmp expandExpr env ctx op a b
+  compareOperands expandExpr env ctx op (← expandOperand expandExpr env a) (← expandOperand expandExpr env b)
+
+/-- The greater or the smaller of two expanded operands. -/
+partial def extremum (expandExpr : ExprExpander) (env : Env) (ctx : String) (cmp : TSyntax `term)
+    (x y : Operand) : MacroM EOut := do
+  let (a, a') := (x.stx, x.out)
+  let (b, b') := (y.stx, y.out)
+  let again (a2 b2 : TSyntax `tritonExpr) : MacroM EOut := do
+    extremum expandExpr env ctx cmp (← x.rewrite expandExpr env a2) (← y.rewrite expandExpr env b2)
   if let some (a2, b2) ← narrowBesideIntegerTensor env a b a' b' Bool.false then
-    return ← expandMinMax expandExpr env ctx cmp a2 b2
+    return ← again a2 b2
   -- On two Bool values the maximum is disjunction and the minimum is
   -- conjunction: Triton compares them as one-bit unsigned integers.
   if a'.dtype == .bool && b'.dtype == .bool then
     let maximum := match cmp with | `(Op.gt) => Bool.true | _ => Bool.false
-    return ← expandExpr env (← if maximum then `(tritonExpr| ($a) | ($b)) else `(tritonExpr| ($a) & ($b)))
+    if maximum then return ← expandBoolOrNatBitwise expandExpr env "`|`" (← `(Op.boolOr)) (← `(Op.bitOr)) x y
+    return ← expandBoolOrNatBitwise expandExpr env "`&`" (← `(Op.boolAnd)) (← `(Op.bitAnd)) x y
   -- A Python integer beside a signed integer tensor is an integer of that
   -- type, and the extremum is an integer one (`minsi`, `maxsi`).
   let signed (d : DInfo) : Bool := d == .int || d == .int8 || d == .int32
   let b' ← if signed a'.dtype then literalInIntegerContext a'.dtype b b' else pure b'
   let a' ← if signed b'.dtype then literalInIntegerContext b'.dtype a a' else pure a'
   if pythonFloatLiteral b && (← integerBesideFP32 a a' b b') then
-    return ← expandMinMax expandExpr env ctx cmp (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
+    return ← again (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
   if pythonFloatLiteral a && (← integerBesideFP32 b b' a a') then
-    return ← expandMinMax expandExpr env ctx cmp a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
+    return ← again a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
   let a' ← antiquoteBesideNarrow b' a a'
   let b' ← antiquoteBesideNarrow a' b b'
   let a' ← fp32ComparisonConstant b' a' (fp64Only := Bool.true)
@@ -1365,7 +1400,7 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
   -- bf16, fp16 or fp8 operand the result is fp32 (`x + 1.0` keeps the
   -- tensor's type). And bf16 operands are promoted to fp32, so the result of
   -- bf16 beside any narrow operand, or beside an integer literal, is fp32.
-  let extremum := ctx == "tl.maximum" || ctx == "tl.minimum"
+  let tensors := ctx == "tl.maximum" || ctx == "tl.minimum"
   let narrow (d : DInfo) : Bool := d == .fp16 || d == .bf16 || d == .f8e4 || d == .f8e5
   let rec integerLiteral : TSyntax `tritonExpr → Bool
     | `(tritonExpr| ($inner:tritonExpr)) => integerLiteral inner
@@ -1376,7 +1411,7 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
       (match e.term with | `(Op.const $_) | `(Op.negInf) | `(Op.posInf) | `(Op.nan) => Bool.true | _ => Bool.false))
   let widened (other : EOut) (literalSyntax : TSyntax `tritonExpr) (literal : EOut) :
       MacroM (Option (EOut × EOut)) := do
-    unless extremum && narrow other.dtype && number literal do return none
+    unless tensors && narrow other.dtype && number literal do return none
     if integerLiteral literalSyntax then
       if other.dtype == .f8e4 || other.dtype == .f8e5 then
         Macro.throwError (ctx ++ ": Triton rejects an fp8 operand beside an integer literal")
@@ -1390,11 +1425,11 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
       | some (y, x) => pure (x, y)
       | none => pure (← scalarLiteralAt b'.dtype a', ← scalarLiteralAt a'.dtype b')
   if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b aa bb (minWidth := 8) then
-    return ← expandMinMax expandExpr env ctx cmp a2 b2
+    return ← again a2 b2
   let (a', b') ← coerceNatIntOperands ctx aa bb
   -- A bf16 operand is promoted to fp32 before the operands are unified, so
   -- bf16 beside bf16, fp16 or fp8 gives fp32.
-  let (a', b') ← if extremum && (a'.dtype == .bf16 || b'.dtype == .bf16) &&
+  let (a', b') ← if tensors && (a'.dtype == .bf16 || b'.dtype == .bf16) &&
         narrow a'.dtype && narrow b'.dtype then
       pure (← coerceFloatOperand .fp32 a', ← coerceFloatOperand .fp32 b')
     else pure (a', b')
@@ -1423,6 +1458,16 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
     else `(Op.where ($cmp $cp $bc $a'.term $b'.term) $aTerm $bTerm)
   let (computeTerm?, computeDType?) ← floatingComputeArith? ctx algTerm a' b'
   pure ⟨algTerm, a'.dtype, outShape, computeTerm?, computeDType?⟩
+
+/-- `tl.maximum`, `tl.minimum`, `max` or `min` of `a` and `b`. -/
+partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) (cmp : TSyntax `term)
+    (a b : TSyntax `tritonExpr) : MacroM EOut := do
+  -- Python's `min` and `max` give one of the two, a Bool or a number.
+  let mixed := (ctx == "min" || ctx == "max") && pythonBoolean env a != pythonBoolean env b
+  if (boolLiteralSyntax env a && writtenConstant env b) || (writtenConstant env a && boolLiteralSyntax env b) ||
+      (mixed && (pythonBoolean env a || writtenConstant env a) && (pythonBoolean env b || writtenConstant env b)) then
+    Macro.throwError s!"{ctx}: Python computes this value of a Bool and a number before the kernel exists; write the value"
+  extremum expandExpr env ctx cmp (← expandOperand expandExpr env a) (← expandOperand expandExpr env b)
 
 partial def expandScanOp : TSyntax `tritonScanOp → MacroM (TSyntax `term)
   | `(tritonScanOp| $name:ident) =>
