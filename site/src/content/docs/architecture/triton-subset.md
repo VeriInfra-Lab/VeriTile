@@ -2690,7 +2690,13 @@ One more needs a longer explanation:
   something else, the kernel is rejected, as in Triton. A condition on constexprs
   chooses the path that Triton compiles: after `if n > 9: t = (a, b, c)` the
   components that `t` has for every `n` can be read, and a statement that Triton
-  rejects for some `n` has no value for those `n`.
+  rejects for some `n` has no value for those `n`. The same holds after a
+  `tl.static_range` loop, which may have no iteration.
+  Where constexprs decide only some of the paths (`if n > 9 and A > 0`, or
+  `if n > 9` inside `if A > 0`), the DSL does not know whether Triton rejects the
+  kernel. It accepts the kernel, with a value also for the constants for which
+  Triton rejects it, and rejects a read of `t` that is not the same component on
+  all paths.
   *Why:* the components of a tuple may differ in type and shape. Triton
   compiles one kernel for each value of a constant; one Lean definition
   covers every value, and the type of `t[K]` would depend on `K`.
@@ -2729,7 +2735,8 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | A call of a helper function inside a `while` or a `tl.static_range` loop; in a helper function a `return` before its end or without a value, a `while` or `tl.static_range` loop, an `assert`, `//=`, the bitwise assignments (`&=`, `<<=`) and a call of another helper | A call is replaced by the statements of the function, written once in the kernel. | the statements in the kernel |
 | `j += 1` after the loop `for j in range(n)` | The index of a finished loop has no defined value in Triton. | an assignment of `j` before it |
 | `j` after a run-time `if` that uses it as the index of a `tl.static_range` loop on both paths, where `j` was a variable before | Triton gives `j` its earlier value after the `if`, not the one that its last loop leaves. | another name for the index |
-| `t[0]` in a `tl.static_range` loop of one iteration that then assigns `t` something other than a tuple of that length | The body is read once for every count, and with more iterations Triton rejects it. | another name |
+| A read of `t` that depends on the iterations of a `tl.static_range(n)` loop with a constexpr `n`: `t[0]` in the loop when an iteration makes `t` something other than a tuple, `t[-1]` after the loop when it gives `t` another length | The body is read once for every count. | a written count; another name; `t[1]` for `t[-1]` when the tuples share it |
+| `t[-1]` after more than about four `if`s on constexprs that each give `t` another length | The statements after such an `if` are repeated in both of its suites, and the DSL limits the copies. | another name on each path |
 | `t = ()`, `t = (a, (b, c))` | A tuple is one variable for each component, and a component is one value. | variables for the inner values |
 | A tuple inside a larger right side: `t = (a, b) if c else (b, a)`, `t = t + (a,)`, `t += (a, b)`, `x, t = 1, (a, b)` | A tuple is read as the whole right side of an assignment to one name. | an `if` with an assignment on each path; `t = (t[0], t[1], a)`; one assignment for each name |
 | `tl.where(c, X, X + 1)` between pointers | A pointer has one region, known when the kernel is read. | `X + tl.where(c, 0, 1)` |

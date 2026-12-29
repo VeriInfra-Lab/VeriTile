@@ -185,13 +185,13 @@ private def knownNat? (term : TSyntax `term) : TermElabM (Option Nat) := do
   return value.nat? <|> value.rawNatLit?
 
 /-- The variables of the kernel: its run-time arguments and what it assigns. The
-index of a `tl.static_range` loop is a number. -/
+index of a `tl.static_range` loop is a number, also where the loop is written out. -/
 private def kernelVariables (stmts : Array (TSyntax `tritonStmt)) : HeldNames :=
   let rec assigned (fuel : Nat) (raw : Syntax) : List Name := match fuel with
     | 0 => []
     | fuel + 1 =>
         let inner := raw.getArgs.toList.flatMap (assigned fuel)
-        if (RangeForms.staticLoop? raw).isSome then inner
+        if (RangeForms.staticLoop? raw).isSome || raw.getNumArgs == 3 && isPythonIndexLiteral raw[2] then inner
         else if raw.getArgs.any fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString == "{" then
           (Constants.assignedNames raw).filter (!(Constants.suiteNames raw).contains ·) ++ inner
         else Constants.assignedNames raw ++ inner

@@ -196,7 +196,8 @@ example (L : RegionName) (n : Nat) : (third L n).surfaceBody = [
         storeName L "__tuple_x_2"]
       [noValue]] := rfl
 
-/-- A conflict of the run-time paths for `n > 3` only. -/
+/-- A conflict of the run-time paths for `n > 3` only. The kernel does not read
+`x` after it. -/
 def conflictInside (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   p = tl.program_id(0)
   x = (4, 2)
@@ -206,13 +207,137 @@ def conflictInside (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i6
   tl.store(L, 3)
 }
 
+abbrev storeThree (L : RegionName) : ComputeStmt :=
+  .store .int [] (.region (Region.cast L) (.constNat 0)) (.alg (.castNatToInt (.constNat 3))) .none
+
 example (L : RegionName) (n : Nat) : (conflictInside L n).surfaceBody = [
     .assign .nat [] "p" (.alg (.programId 0)),
     components [("__tuple_x_0", 4), ("__tuple_x_1", 2)],
-    .ifThenElse (.gt .nat .nil (.constNat n) (.constNat 3))
-      [noValue]
-      [.ifThen (.gt .nat .nil (.ref .nat [] "p") (.constNat 0)) []],
-    .store .int [] (.region (Region.cast L) (.constNat 0)) (.alg (.castNatToInt (.constNat 3))) .none] := rfl
+    .ifThen (.gt .nat .nil (.ref .nat [] "p") (.constNat 0))
+      [.ifThen (.gt .nat .nil (.constNat n) (.constNat 3)) [.assign .int [] "x" (.alg (.constInt 3))]],
+    storeThree L] := rfl
+
+/-- error: a condition that Triton decides when it compiles the kernel chooses what `x` holds here, and the DSL does not support this statement for more than one of the choices -/
+#guard_msgs (error) in
+def readAfterConflict (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
+  p = tl.program_id(0)
+  x = (4, 2)
+  if p > 0:
+    if n > 3:
+      x = 3
+  tl.store(L, x[1])
+}
+
+/-- Triton leaves the `if` out for `n ≤ 9`. -/
+def partlyKnown (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
+  p = tl.program_id(0)
+  x = (4, 2)
+  if n > 9 and p > 0:
+    x = 3
+  tl.store(L, 3)
+}
+
+/-- error: `x` holds a tuple on one path of this statement and another kind of value, or a tuple of another length, on another path; Triton rejects this. Use another name -/
+#guard_msgs (error) in
+def bothUnknown (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  p = tl.program_id(0)
+  x = (4, 2)
+  if p > 1 and p < 9:
+    x = 3
+  tl.store(L, 3)
+}
+
+/-- The inner loop leaves `s = 0`, so the second `if s > 0` is another condition
+than the first one. -/
+def indexAgain (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  for s in tl.static_range(2):
+    x = (4, 2)
+    if s > 0:
+      x = (4, 2, 3)
+    for s in tl.static_range(1):
+      pass
+    if s > 0:
+      tl.store(L + 1, 7)
+    tl.store(L, x[-1])
+}
+
+example (L : RegionName) : (indexAgain L).surfaceBody = [
+    .forLoop "s" 2 [
+      components [("__tuple_x_0", 4), ("__tuple_x_1", 2)],
+      .ifThenElse (.gt .nat .nil (.ref .nat [] "s") (.constNat 0))
+        [components [("__tuple_x_0", 4), ("__tuple_x_1", 2), ("__tuple_x_2", 3)],
+          .assign .int [] "s" (.alg (.constInt 0)), storeName L "__tuple_x_2"]
+        [.assign .int [] "s" (.alg (.constInt 0)), storeName L "__tuple_x_1"]]] := rfl
+
+/-- A loop with one iteration has no second one. -/
+def once (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  x = (4, 2)
+  for s in tl.static_range(1):
+    x = x[1]
+  tl.store(L, x)
+}
+
+example (L : RegionName) : (once L).surfaceBody = [
+    components [("__tuple_x_0", 4), ("__tuple_x_1", 2)],
+    .assign .int [] "s" (.alg (.constInt 0)),
+    .assign .int [] "x" (.alg (.ref .int [] "__tuple_x_1")),
+    storeName L "x"] := rfl
+
+/-- The index decides what `x` holds in each iteration. -/
+def byIndex (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  x = (4, 2, 9)
+  for s in tl.static_range(2):
+    if s == 0:
+      x = x[1]
+    else:
+      x = (x, 5)
+  tl.store(L, x[-1])
+}
+
+example (L : RegionName) : (byIndex L).surfaceBody = [
+    components [("__tuple_x_0", 4), ("__tuple_x_1", 2), ("__tuple_x_2", 9)],
+    .assign .int [] "s" (.alg (.constInt 0)),
+    .assign .int [] "x" (.alg (.ref .int [] "__tuple_x_1")),
+    .assign .int [] "s" (.alg (.constInt 1)),
+    .ifThen (.constBool Bool.true) [
+      .assign .int [] "__tuple_x_0" (.alg (.ref .int [] "x")),
+      .assign .int [] "__tuple_x_1" (.alg (.constInt 5))],
+    storeName L "__tuple_x_1"] := rfl
+
+/-- The count of the inner loop reads the index, so the outer one is written out. -/
+def indexInCount (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  x = (4, 2)
+  for s in tl.static_range(1, 3):
+    if s > 3:
+      x = 3
+    tl.store(L + tl.arange(0, 2 * s), 1)
+}
+
+/-- Conditions that no read depends on do not multiply the statements. -/
+def manyConditions (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
+  p = tl.program_id(0)
+  x = (4, 2)
+  if p > 0:
+    if n > 0:
+      x = (4, 3, 0)
+    if n > 1:
+      x = (4, 0)
+    if n > 2:
+      x = (4, 3, 0)
+    if n > 3:
+      x = (4, 0)
+    if n > 4:
+      x = (4, 3, 0)
+    if n > 5:
+      x = (4, 0)
+    if n > 6:
+      x = (4, 3, 0)
+    if n > 7:
+      x = (4, 0)
+  tl.store(L, 3)
+}
+
+example (L : RegionName) (n : Nat) : (manyConditions L n).surfaceBody.length = 4 := rfl
 
 /- A function of Triton returns a tensor also for numbers, so this condition is
 not known when Triton compiles the kernel. -/

@@ -215,4 +215,12 @@ def blockOfVariable (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   d = tl.make_tensor_descriptor(X, shape=[8], strides=[1], block_shape=[B])
 }
 
+/-- The index of a `tl.static_range` loop is known then, also where the loop is
+written out. -/
+def blockOfIndex (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  for s in tl.static_range(1, 2):
+    d = tl.make_tensor_descriptor(X, shape=[8, 4], strides=[4, 1], block_shape=[2 * s, 4])
+    d.store([0, 0], d.load([4, 0]))
+}
+
 end VeriTile.Tests.TensorDescriptor
