@@ -194,13 +194,36 @@ example (G : RegionName) (b : Bool) : [(around G b).surfaceBody[2]?, (around G b
         (.ite (.constBool b) (.castFloat .real .real (.mul .real .nil (.const 0.1) (.ref .real [] "x")))
           (.full [] (.const 0.3000000000000000444089209850062616169452667236328125)))))))] := rfl
 
-/-- error: a helper function takes a number here for some values of the constexprs; assign this value to a variable before the call -/
-#guard_msgs in
-example (G : RegionName) (b : Bool) : ComputeKernel :=
+/-- A tensor that reads memory is read before the call: the function may write there. -/
+def loaded (G : RegionName) (b : Bool) : ComputeKernel :=
   with_triton_call floats call_args [] jit_functions [f := product] in triton {
     x = tl.load(G)
     z = f(x, tl.load(G + 1) if b else 0.7)
     tl.store(G, z)
   }
+
+example (G : RegionName) (b : Bool) : (loaded G b).surfaceBody[3]? = some (.ifThenElse (.constBool b)
+    [.assign .real [] "__veritile_statement_jit_2" (.compute (.alg .fp64 (.mul .real .nil
+      (.ref .real [] "__veritile_statement_jit_0") (.ref .real [] "__veritile_statement_jit_1_held"))))]
+    [.assign .real [] "__veritile_statement_jit_2" (.compute (.alg .fp64 (.mul .real .nil
+      (.ref .real [] "__veritile_statement_jit_0") (.const 0.7))))]) := rfl
+
+/-- Beside an int8 tensor the number leaves the product an int8 one. -/
+def bytes : CallSignature where
+  pointers := [("C", .i8), ("I", .i32)]
+  constexpr := ["b"]
+  readPorts := ["C", "I"]
+  writePorts := ["I"]
+
+example (C I : RegionName) (b : Bool) :
+    (with_triton_call bytes call_args [] jit_functions [f := product] in triton {
+      c = tl.load(C)
+      z = f(c, -(tl.load(I) if b else 2))
+      tl.store(I, z)
+    }).surfaceBody[3]? = some (.ifThenElse (.constBool b)
+      [.assign .int [] "__veritile_statement_jit_2" (.alg (.intFit { ty := .i32 } (.mul .int .nil
+        (.ref .int [] "__veritile_statement_jit_0") (.ref .int [] "__veritile_statement_jit_1_held"))))]
+      [.assign .int [] "__veritile_statement_jit_2" (.alg (.intFit { ty := .i8 } (.mul .int .nil
+        (.ref .int [] "__veritile_statement_jit_0") (.constInt (-2)))))]) := rfl
 
 end VeriTile.Tests.HelperNumberArguments

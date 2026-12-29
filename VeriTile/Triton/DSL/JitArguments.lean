@@ -38,32 +38,36 @@ private partial def condition? (constants : List Name) (raw : Syntax) : Option (
   | some (_, c, _) => if isConstant constants c.raw then some (Constants.testOf c).1 else none
   | none => raw.getArgs.findSome? (condition? constants)
 
+/-- The variable for the value of the parameter `name` on the paths where it is a tensor. -/
+def heldName (name : Name) : Name := name.appendAfter "_held"
+
 /-- The value of a parameter that a call gives a number, for all values of the constexprs
 or for some: `x if c else 0.1` is the number itself where `c` does not hold, and Python
 computes `(x if c else 0.1) * 3` there. The result is a choice of the values on the paths.
-The tensor of such a choice is written where the body reads the parameter, so it must read
-no memory: the body may write there first. -/
-partial def number? (constants : List Name) (value : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
-  if isConstant constants value.raw then return some value
-  let choice (c a b : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
-    let first? ← number? constants a
-    let second? ← number? constants b
-    match first?, second? with
-    | none, none => return none
-    | some a, some b => some <$> `(tritonExpr| ($a if $c else $b))
-    | some a, none => rejectMemory b; some <$> `(tritonExpr| ($a if $c else $b))
-    | none, some b => rejectMemory a; some <$> `(tritonExpr| ($a if $c else $b))
+It is written where the body reads the parameter. The body may write memory first, so a
+tensor that reads memory is read from the variable `held` there. The first part of the
+result says whether the call needs the assignment `held = value` before its statements. -/
+partial def number? (constants : List Name) (held : Ident) (value : TSyntax `tritonExpr) :
+    MacroM (Option (Bool × TSyntax `tritonExpr)) := do
+  if isConstant constants value.raw then return some (Bool.false, value)
+  let choice (c a b : TSyntax `tritonExpr) : MacroM (Option (Bool × TSyntax `tritonExpr)) := do
+    let first? ← number? constants held a
+    let second? ← number? constants held b
+    if first?.isNone && second?.isNone then return none
+    let (readsA, a) ← first?.getDM (tensor a)
+    let (readsB, b) ← second?.getDM (tensor b)
+    return some (readsA || readsB, ← `(tritonExpr| ($a if $c else $b)))
   if let some (a, c, b) := Constants.choiceParts? value then
     if isConstant constants c.raw then return ← choice c a b
   if readsTensor constants value.raw then return none
   let some condition := condition? constants value.raw | return none
   choice condition ⟨← Constants.chooseUnder condition Bool.true value.raw⟩ ⟨← Constants.chooseUnder condition Bool.false value.raw⟩
 where
-  rejectMemory (tensor : TSyntax `tritonExpr) : MacroM Unit := do
-    if (tensor.raw.find? fun node => ["load", "atomic", "rand"].any fun part =>
+  tensor (e : TSyntax `tritonExpr) : MacroM (Bool × TSyntax `tritonExpr) := do
+    if (e.raw.find? fun node => ["load", "atomic", "rand"].any fun part =>
         ((word node).splitOn part).length > 1).isSome then
-      Macro.throwErrorAt tensor "a helper function takes a number here for some values of the constexprs; assign \
-        this value to a variable before the call"
+      return (Bool.true, ← `(tritonExpr| $held:ident))
+    return (Bool.false, e)
 
 /-- The condition under which such a value is a tensor: `none` for a number, and
 `some none` for a tensor on every path. -/
@@ -192,7 +196,12 @@ def place (constants : List Name) (numbers : List (Name × TSyntax `tritonExpr))
       let some (some tensor) ← tensorWhere? known value | throw failure
       let id := mkIdent name
       let only ← `(tritonStmt| tl.static_assert($tensor:tritonExpr))
-      return only.raw :: (← `(tritonStmt| $id:ident = $value:tritonExpr)).raw :: statements
+      -- After the assignment of the variable that `number?` reads in `value`.
+      let held := heldName name
+      let (before, after) := match statements.findIdx? fun st => (PythonForms.writtenNames st).contains held with
+        | some i => statements.splitAt (i + 1)
+        | none => ([], statements)
+      return before ++ only.raw :: (← `(tritonStmt| $id:ident = $value:tritonExpr)).raw :: after
   return (placed.map (⟨·⟩)).toArray
 
 end VeriTile.Triton.DSL.JitArguments

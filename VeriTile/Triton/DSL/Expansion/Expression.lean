@@ -1268,17 +1268,6 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env)
           -- fp32 and fp64 values share the `.real` register: their recorded
           -- precisions are the difference between their Triton types.
           else mismatch
-          -- A variable bound before the `if` has that type on both paths.
-          -- A literal before the `if` is compared above, and the integer widths
-          -- are joined below.
-          -- Of a compile-time condition only the types after it count.
-          if !constant && !isInternal name && !envIsPythonInteger base name then
-            if let some before := base.find? (fun entry => entry.1 == name) then
-              if entryIsFloating before || entryIsFloating thenEntry || entryIsFloating elseEntry then
-                for (path, label) in [(thenEntry, "then"), (elseEntry, "else")] do
-                  unless bindingTypesAgree before path do
-                    Macro.throwError (ctx ++ ": " ++ shown name ++ " has one type or shape before this `if` and its " ++ label ++ " path gives it another; " ++
-                      "Triton rejects that even when both paths agree. Give it one type, for example with an explicit conversion")
         -- An internal name that only the branches bind is undefined after
         -- the `if`. One bound before the `if` would be read from its old
         -- register there, so it is compared like any other variable.
@@ -1299,6 +1288,17 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env)
           integerJoined := name :: integerJoined
         else
           Macro.throwError (ctx ++ ": " ++ shown name ++ " has a different type or shape on the two paths through this `if`; " ++ verdict ++ ". Give it one type, for example with an explicit conversion")
+        -- A variable bound before the `if` has that type on both paths.
+        -- A literal before the `if` is compared above, and the integer widths
+        -- are joined below.
+        -- Of a compile-time condition only the types after it count.
+        if !constant && !isInternal name && !envIsPythonInteger base name then
+          if let some before := base.find? (fun entry => entry.1 == name) then
+            if entryIsFloating before || entryIsFloating thenEntry || entryIsFloating elseEntry then
+              for (path, label) in [(thenEntry, "then"), (elseEntry, "else")] do
+                unless bindingTypesAgree before path do
+                  Macro.throwError (ctx ++ ": " ++ shown name ++ " has one type or shape before this `if` and its " ++ label ++ " path gives it another; " ++
+                    "Triton rejects that even when both paths agree. Give it one type, for example with an explicit conversion")
     | _, _ => dropped := name :: dropped
   let kept (entry : String × DInfo × SInfo × Option DInfo) : Bool :=
     !(dropped.any fun name => entry.1 == name || entry.1.endsWith (": " ++ name)) &&
@@ -2112,7 +2112,7 @@ partial def typedNumberChoice? (env : Env) (use : NumberUse) (others : List (TSy
         | if allIntegers || (integers.isEmpty && tensors.isEmpty && !floats.any isFloat64Number) then return none
           else return ← perPath
       if tensors.isEmpty then
-        unless rank == 3 || (!(use matches .quotient) && rank < 2 && !numbers.all heldByNarrowFloats) do return none
+        unless rank == 3 || floats.any isFloat64Number || (!(use matches .quotient) && rank < 2 && !numbers.all heldByNarrowFloats) do return none
       else if rank == 2 && allFP32 then return none
       -- The type of the result for a value of the type at `own`.
       let result (own : Nat) : Nat := if use matches .quotient then max (max rank own) 2 else max rank own
@@ -2838,12 +2838,24 @@ partial def rejectNumberOrTensor {α : Type} (e : TSyntax `tritonExpr) (dtype : 
 `x` has type int32 on one path and is a Python integer on the other. Beside an
 operand of another integer type the two give different results. -/
 partial def checkStaticChoiceOperand (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
-  let rec mixed : TSyntax `tritonExpr → Bool
+  -- Whether the value is a Python integer on a path, and a tensor on a path.
+  let rec kinds : TSyntax `tritonExpr → Bool × Bool
+    | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| -$e:tritonExpr) | `(tritonExpr| ~$e:tritonExpr) => kinds e
+    | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+    | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
+    | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
+    | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
+    | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
+        let (x, y) := (kinds a, kinds b)
+        (x.1 && y.1, x.2 || y.2)
     | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
-        staticConditionSyntax env c &&
-          (operandInteger? env a == some .python) != (operandInteger? env b == some .python)
-    | `(tritonExpr| ($e:tritonExpr)) => mixed e
-    | _ => Bool.false
+        if staticConditionSyntax env c then
+          let (x, y) := (kinds a, kinds b)
+          (x.1 || y.1, x.2 || y.2)
+        else (Bool.false, Bool.true)
+    | e => let python := operandInteger? env e == some .python; (python, !python)
+  let mixed (e : TSyntax `tritonExpr) : Bool :=
+    (e.raw.find? fun node => Constants.isChoice ⟨node⟩).isSome && kinds e == (Bool.true, Bool.true)
   let operands := stx.raw.getArgs.toList.filterMap fun arg =>
     if arg.isAtom || arg.isIdent || arg.isOfKind nullKind then none else some (⟨arg⟩ : TSyntax `tritonExpr)
   let keepsPaths := match stx with

@@ -294,8 +294,10 @@ private def expand (f : Function) (constants used : List Name)
       bindings:=bindings++[(name,value.raw)]
     else
       let localName ← fresh used
-      if let some value ← liftMacroM (JitArguments.number? constants value) then
-        numbers:=numbers++[(localName.getId,value)]
+      let held := mkIdent (JitArguments.heldName localName.getId)
+      if let some (reads, number) ← liftMacroM (JitArguments.number? constants held value) then
+        if reads then result:=result.push (← `(tritonStmt| $held:ident = $value:tritonExpr))
+        numbers:=numbers++[(localName.getId,number)]
       else
         result:=result.push (← `(tritonStmt| $localName:ident = $value:tritonExpr))
         boundary:=boundary++[localName.getId]

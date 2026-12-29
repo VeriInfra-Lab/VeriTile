@@ -202,7 +202,62 @@ example (I : RegionName) (n : Nat) (k : Int) : (triton (I : *i32) {
   }).surfaceBody.map (fun s => match s with | .ifThen c _ => some c | _ => none) = [
     some (.gt .real .nil (.withPrecision .real .fp64 (.mul .real .nil (.const (n : ℝ)) (.const 0.1)))
       (.withPrecision .real .fp64 (.const 0.3))),
-    some (.gt .int .nil (.constInt k) (.constInt 9007199254740992))] := rfl
+    some (.constBool (decide (k > 9007199254740992)))] := rfl
+
+/-- Python integers have no limit: neither side is a constant of the kernel. -/
+example (I : RegionName) (n : Nat) : (triton (I : *i32) {
+    if n < 1e20:
+        tl.store(I, 1)
+  }).surfaceBody.map (fun s => match s with | .ifThen c _ => some c | _ => none) =
+    [some (.constBool (decide ((n : Int) < 100000000000000000000)))] := rfl
+
+/-- A comparison of floats is the integer 0 or 1 in arithmetic. -/
+example (I : RegionName) (n : Nat) : (triton (I : *i32) {
+    i = tl.load(I)
+    tl.store(I, (n > 2.5) & (i > 1))
+    tl.store(I, (n > 2.5) + 1)
+    tl.store(I, -(True > 0.5) + i)
+  }).surfaceBody.length = 4 := rfl
+
+/-! ### `tl.fma` of Python numbers is an fp32 operation -/
+
+example (X : RegionName) (b : Bool) : (triton (X : *fp32) {
+    x = tl.load(X)
+    tl.store(X, tl.fma(x if b else 2.0, x if b else 3, 0.1))
+  }).surfaceBody = (triton (X : *fp32) {
+    x = tl.load(X)
+    if b:
+        tl.store(X, tl.fma(x, x, 0.1))
+    else:
+        tl.store(X, tl.fma(tl.cast(2.0, tl.float32), tl.cast(3, tl.float32), tl.cast(0.1, tl.float32)))
+  }).surfaceBody := rfl
+
+/-! ### Beside a tensor each number has the type of the tensor, also outside the fp32 range -/
+
+example (X G : RegionName) (b : Bool) : (triton (X : *fp32, G : *fp64) {
+    x = tl.load(X)
+    tl.store(G, x * (1e300 if b else 0.1))
+  }).surfaceBody = (triton (X : *fp32, G : *fp64) {
+    x = tl.load(X)
+    tl.store(G, x * (tl.full([], 1e300, tl.float32) if b else tl.full([], 0.1, tl.float32)))
+  }).surfaceBody := rfl
+
+/-- The product is int8 for the number 2 and int32 for a tensor, under two conditions too. -/
+example (C I : RegionName) (b : Bool) (n : Nat) : (triton (C : *i8, I : *i32) {
+    c = tl.load(C)
+    i = tl.load(I)
+    tl.store(I, c * (i if b else (i if n > 3 else 2)))
+  }).surfaceBody = (triton (C : *i8, I : *i32) {
+    c = tl.load(C)
+    i = tl.load(I)
+    if b:
+        tl.store(I, c * i)
+    else:
+        if n > 3:
+            tl.store(I, c * i)
+        else:
+            tl.store(I, c * 2)
+  }).surfaceBody := rfl
 
 /-! ### Python has no quotient by zero, and that path has no value -/
 

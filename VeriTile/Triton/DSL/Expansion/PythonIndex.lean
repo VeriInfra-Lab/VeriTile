@@ -127,6 +127,96 @@ private def IndexNumber.signed (x : IndexNumber) : MacroM (TSyntax `term) := do
   | `(Op.constNat $n:num) => `(Op.constInt $n)
   | _ => `(Op.castNatToInt $term)
 
+/-- Python's arithmetic on constexprs, as `Constants.number?` writes it, with one double
+for each operand and each result. -/
+partial def pythonDoubleTerm (t : TSyntax `term) : MacroM (TSyntax `term) := do
+  let isInteger (t : TSyntax `term) : Bool := match t with
+    | `((($_:term : Nat) : ℝ)) | `((($_:term : Int) : ℝ)) => Bool.true
+    | `(($n:num : ℝ)) => Bool.true
+    | _ => Bool.false
+  let both (op a b : TSyntax `term) : MacroM (TSyntax `term) := do
+    let a ← pythonDoubleTerm a
+    let b ← pythonDoubleTerm b
+    `($op NumericDType.real Broadcast.nil $a $b)
+  match t with
+  | `(($a:term + $b:term : ℝ)) => both (← `(Op.add)) a b
+  | `(($a:term - $b:term : ℝ)) => both (← `(Op.sub)) a b
+  | `(($a:term * $b:term : ℝ)) => both (← `(Op.mul)) a b
+  | `(($a:term / $b:term : ℝ)) =>
+      -- The quotient of two integers is rounded once.
+      if isInteger a && isInteger b then `(Op.const $t)
+      else both (← `(Op.div)) a b
+  | `((-$a:term : ℝ)) => let a ← pythonDoubleTerm a; `(Op.negFloat FloatDType.real $a)
+  | `(((if $c:term then $a:term else $b:term) : ℝ)) =>
+      let a ← pythonDoubleTerm a
+      let b ← pythonDoubleTerm b
+      `(Op.ite (Op.constBool $c) $a $b)
+  | _ => `(Op.const $t)
+
+/-- The number that a constexpr float or integer, or a written number, is for Python in
+arithmetic on doubles. -/
+def pythonDouble? (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `term)) := do
+  let number ← if let some value := pythonIntegerLiteralValue? e then
+      let magnitude := Syntax.mkNumLit (toString value.natAbs)
+      pure (some (← if value < 0 then `((-$magnitude : ℝ)) else `(($magnitude : ℝ))))
+    else if let some x := namedPythonFloat? e then pure (some x)
+    else if let some x ← namedRealNumber? env e then pure (namedPythonFloat? x)
+    else match withoutParentheses e with
+      | `(tritonExpr| $x:scientific) => pure (some ⟨x.raw⟩)
+      | `(tritonExpr| -$x:scientific) => pure (some (← `(-$x)))
+      | _ => pure none
+  number.mapM fun x => do
+    let value ← pythonDoubleTerm x
+    `(Op.withPrecision FloatDType.real IndexComputePrecision.fp64 $value)
+
+/-- An integer beside a written float in a comparison. Python compares the two exactly.
+As doubles they compare in the same way up to 2^53, and a float from there on is an
+integer. -/
+def comparedIntegers? (env : Env) (op : TSyntax `term) (a b : TSyntax `tritonExpr) : MacroM (Option EOut) := do
+  let integer? (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `term)) := do
+    match pythonConstant? e with
+    | some (_, n, d) =>
+        unless n.natAbs % d == 0 do return none
+        let magnitude := Syntax.mkNumLit (toString (n.natAbs / d))
+        return some (← if n < 0 then `((-$magnitude : Int)) else `(($magnitude : Int)))
+    | none =>
+        let some x ← Constants.number? (constantKinds env) e | return none
+        if x.kind == .real then return none else return some (← x.integer)
+  let large (e : TSyntax `tritonExpr) : Bool := (pythonConstant? e).any fun (isFloat, n, d) => isFloat && d * 2 ^ 53 ≤ n.natAbs
+  unless large a || large b do return none
+  let some x ← integer? a | return none
+  let some y ← integer? b | return none
+  -- Python integers have no limit, so this is no comparison of integer constants of the kernel.
+  let holds ← match op.raw.getId.eraseMacroScopes.getString! with
+    | "lt" => `($x < $y) | "le" => `($x ≤ $y) | "gt" => `($x > $y) | "ge" => `($x ≥ $y)
+    | "eq" => `($x = $y) | _ => `($x ≠ $y)
+  return some ⟨← `(Op.constBool (decide ($holds))), .bool, SInfo.scalar, none, none⟩
+
+/-- The Python integer that `namedPythonNumber?` gave a floating type. -/
+def withoutRealCast (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+  let `(tritonExpr| $($cast:term)) := withoutParentheses e | return e
+  if cast.raw.isIdent then return ⟨cast.raw⟩
+  let `($f:ident ($t:term : $_:term)) := cast | return e
+  match f.getId.eraseMacroScopes with
+  | ``Nat.cast => `(tritonExpr| $(($t : Nat)))
+  | ``Int.cast => `(tritonExpr| $(($t : Int)))
+  | _ => return e
+
+/-- A comparison of two Python numbers, one of them a float: Python compares floats as
+doubles, and no tensor is made of either. -/
+def pythonComparison? (env : Env) (op : TSyntax `term) (a b : TSyntax `tritonExpr) : MacroM (Option EOut) := do
+  let isFloat (e : TSyntax `tritonExpr) : Bool := floatConstantSyntax e || (namedPythonFloat? e).isSome
+  unless isFloat a || isFloat b do return none
+  let (a, b) := (← withoutRealCast a, ← withoutRealCast b)
+  let isNumber (e : TSyntax `tritonExpr) : MacroM Bool := do
+    if isPythonNumber env e then return Bool.true
+    return (← Constants.number? (constantKinds env) e).isSome
+  unless (← isNumber a) && (← isNumber b) do return none
+  if let some out ← comparedIntegers? env op a b then return out
+  let some x ← pythonDouble? env a | return none
+  let some y ← pythonDouble? env b | return none
+  return some ⟨← `($op ComparableDType.real Broadcast.nil $x $y), .bool, SInfo.scalar, none, none⟩
+
 mutual
 /-- A division by zero and a shift by a negative count have no value here.
 `rejectZeroDivision` rejects the ones that Triton evaluates whatever the
@@ -286,6 +376,18 @@ private partial def indexCondition? (env : Env) (c : TSyntax `tritonExpr) :
     let some test ← indexCondition? env e | return none
     return some ⟨← `(Op.ite $test (Op.constNat 1) (Op.constNat 0)), Bool.true, none⟩
   let compared (a b : TSyntax `tritonExpr) (op : TSyntax `term) : MacroM (Option (TSyntax `term)) := do
+    if let some out ← pythonComparison? env op a b then return some out.term
+    let isFloat (e : TSyntax `tritonExpr) : Bool := floatConstantSyntax e || (namedPythonFloat? e).isSome
+    if isFloat a != isFloat b then
+      -- A Bool or the index of a loop beside a float: Python compares the exact integer.
+      let real (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `term)) := do
+        if isFloat e then return ← pythonDouble? env e
+        let some x ← operand e | return none
+        let x ← x.signed
+        return some (← `(Op.intToReal $x))
+      let some x ← real a | return none
+      let some y ← real b | return none
+      return some (← `($op ComparableDType.real Broadcast.nil $x $y))
     let some x ← operand a | return none
     let some y ← operand b | return none
     if x.natural && y.natural then

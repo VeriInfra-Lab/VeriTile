@@ -1582,14 +1582,23 @@ Supported stores:
   `(-7 if b else i) // 2`. A later statement is expanded for each type of a
   variable only if it reads the variable, and a statement that meets more than
   two such conditions is split, with its inner operations in variables of their
-  own. A path that Triton rejects, or that the DSL cannot expand, has no value,
-  and a kernel is rejected when no path can be expanded
+  own. Many different conditions on constexprs in one statement, or in nested
+  `if`s, can still make its expansion slow, since it may be written once for each
+  combination of their values; an assignment for each choice before the statement
+  avoids most of this. An integer that is a Python number on some paths and a
+  tensor on others, beside an integer tensor that is not int32, is rejected when
+  the statement has more than six such conditions; assign it to a variable
+  first. A path that Triton rejects, or that the DSL cannot expand, has no value,
+  and a kernel is rejected when no path can be expanded. Inside an `if` or a loop
+  that runs on tensor values, such a path has no value only in the runs that
+  reach it
   (`tests/lean/NumbersInChoices.lean`).
 - **A comparison of two Python numbers is Python's**: floats are compared in
   double precision, so `if r > 0.3:` for a constexpr float `r` compares with the
   double, and `0.7 if 0.1 * 3 > 0.3 else 0.5` is `0.7`. Arithmetic in it is
   rounded to a double at each operation (`if n * 0.1 > 0.3:`). An integer beside
-  a written float of 2^53 or more is compared exactly, as in Python; beside a
+  a written float of 2^53 or more is compared exactly, as in Python, also where
+  the integer or the float is outside 64 bits (`if n < 1e20:`); beside a
   constexpr float `r` it is rounded to a double first.
 - **Arithmetic of a constexpr name and a Python float has no rounding of its
   own outside a comparison.** Python rounds `n * 0.1` to a double before Triton
@@ -2694,14 +2703,11 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `tl.cast(x, dtype, bitcast=True)` between two 16-bit or two 64-bit types, and between two 8-bit types | The bit patterns are written down for the 32-bit types, and for int8 to `float8e5`. | |
 | `%` on fp64 | The remainder is defined at fp32. | |
 | Arithmetic whose operands are all Python constants, written with a function or `**`: `tl.add(1, 1)`, `2 ** 3`, `max(True, 1)`, which is `True`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, `//` and `%` of numbers (a float quotient below 2^51), `tl.cdiv` of integers, and `&`, `\|`, `^`, `~`, `<<` and `>>` of integers; `True` is 1 in them. | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
-| `-c`, `~c`, `c + 1` and other arithmetic of integers on a constexpr Bool `c` that is a comparison of floats | In Python it is the integer 0 or 1. The DSL computes it for Bool constexprs, `True`, `False`, comparisons of integers and strings, and `not`, `and`, `or`, `&`, `\|`, `^` of these. | `(1 if c else 0)` for `c` |
 | `-` and `~` of `c or t` and of `c and t`, for a constexpr Bool `c` and a Bool tensor `t` | Where `c` decides, the value is a Python Bool, whose negation is an integer; elsewhere it is a Bool tensor, whose negation is a Bool. One Lean definition covers both. | `v = c or t`, then `-v`; `-(True and t)` is accepted |
 | `<<`, `>>` of a Bool by a Bool | The shifts are defined on the integer types, and a Bool count of `True` is the full width, for which the result is undefined. | the value `.to(tl.int32)` |
 | `//` and `%` of two Bools | Arithmetic with a Bool as a number. | `.to(tl.int32)` first |
 | A Bool as a bound of `range` | A range counts with an integer. | `.to(tl.int32)` first |
-| A function of three operands with only Python numbers (`tl.fma(1, 1.5, 1.5)`) | No operand states a type. | `tl.full([], v, dtype)` for one operand |
 | A choice on constexprs whose values Triton gives types that differ, `tl.maximum(i, 2 if c else 0.5)`, inside the bounds of a loop | A statement is expanded once for each value, and a loop is not. | an assignment before the loop |
-| A helper function called with `tl.load(P) if c else 0.1` | The function gets a number for some values of the constexprs, which is written where it reads the parameter; a load cannot be moved there. | assign the load to a variable first |
 | A mask of an atomic operation, a `while` condition or a value before `.to` that is a constant for some values of the constexprs: `mask=n > 3 and c`, `while x > 0 or n > 3` | Triton rejects the kernels where `and` or `or` gives the constant `False` or `True`, and compiles the others; one Lean definition covers every value. | `(n > 3) & c`, `(x > 0) \| (n > 3)`, or an `if` on the constexprs |
 | A call of a helper function inside an expression, `tl.store(J, f(x) + 1)`, or as a statement without a result, and a `tl.store` in a helper function | A call is replaced by the statements of the function, which stand before a statement `v = f(x)`. | `v = f(x)` as a statement of its own; the store in the kernel |
 | A name of the DSL's own beside the variable that it is made for: `__tuple_t_0` beside a tuple `t` | The reader gives such names to values it holds, such as the components of a tuple. | another name |
