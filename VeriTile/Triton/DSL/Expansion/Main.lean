@@ -2703,6 +2703,13 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       | _ => (Bool.false, width)
     let dtype ← integerDTypeSyntax target.1 target.2
     return some (← `(tritonExpr| (($other)).to($dtype:tritonDType)))
+  -- Two written integers become tensors too: `tl.minimum(2, 3)` is an int32
+  -- tensor, and no Python number.
+  let numberTensor (e other : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
+    let some (signed, width) := literalTensorType? e | return none
+    if (literalTensorType? other).isNone then return none
+    let dtype ← integerDTypeSyntax signed width
+    return some (← `(tritonExpr| tl.cast($e, $dtype:tritonDType)))
   let promoted? : Option (TSyntax `tritonExpr) ← (do
     match stx with
     | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) =>
@@ -2730,10 +2737,12 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
         if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| $a != $b2))
         return none
     | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr)) =>
+        if let some a2 ← numberTensor a b then return some (← `(tritonExpr| tl.maximum($a2, $b)))
         if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| tl.maximum($a2, $b)))
         if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| tl.maximum($a, $b2)))
         return none
     | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr)) =>
+        if let some a2 ← numberTensor a b then return some (← `(tritonExpr| tl.minimum($a2, $b)))
         if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| tl.minimum($a2, $b)))
         if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| tl.minimum($a, $b2)))
         return none
@@ -7107,6 +7116,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       let own? ← try pure (some (← expandExpr env e)) catch _ => pure none
       if let some own := own? then
         if [DInfo.int, .ptr, .blockPtr].contains own.forgetStorageWidth.dtype then return own
+        -- A floating value that an address converts stays one: `P + e.to(tl.int32)`.
+        if [DInfo.fp32, .fp16, .bf16].contains own.dtype || own.dtype == .real && own.computeTerm.isSome then
+          return own
       if certainPythonInteger env e then
         try return ← expandNatExpectedExpr env e
         catch _ => return ← expandIntExpectedExpr env e

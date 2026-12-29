@@ -265,7 +265,9 @@ def pythonIndexArith (env : Env) (op : TSyntax `term) (a : TSyntax `tritonExpr) 
 
 /-- Whether `stx` is a runtime integer value in Triton rather than a Python
 number: a variable the kernel binds (an assigned integer literal is an int32
-tensor), an integer argument of a call, a load, a program id, a conversion, or arithmetic with such a value.
+tensor), an integer argument of a call, a load, a program id, a conversion,
+arithmetic with such a value, or any expression whose type is an integer type
+of Triton, such as `tl.minimum(i, 3)` and `tl.where(c, 2, 3)`.
 A literal, a name the kernel does not bind (a constexpr), the index of a
 `tl.static_range` loop, and arithmetic on these are Python numbers.
 Parentheses do not change the classification. Any other form is not taken to
@@ -285,7 +287,7 @@ partial def integerTensorSyntax (env : Env) : TSyntax `tritonExpr → Bool
   | stx =>
       -- Every spelling of a load, a program id and a conversion.
       let raw := stx.raw
-      (declaredCallWidth? stx).isSome || (raw.getNumArgs ≥ 1 && raw[0].isAtom &&
+      (integerType? env stx matches some (.tensor _ _)) || (declaredCallWidth? stx).isSome || (raw.getNumArgs ≥ 1 && raw[0].isAtom &&
         ["tl.load(", "tl.program_id(", "tl.program_id(axis=", "tl.num_programs(",
           "tl.num_programs(axis=", "tl.cast("].contains raw[0].getAtomVal.trimAscii.toString) ||
       raw.getArgs.any (fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString == "to")

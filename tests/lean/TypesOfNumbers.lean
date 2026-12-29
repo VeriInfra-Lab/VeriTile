@@ -396,6 +396,23 @@ example (T L : RegionName) : (triton (T : *i1, L : *i64) {
     tl.store(L, tl.min(tl.load(T + tl.arange(0, 4)).to(tl.int32), axis=0))
   } := rfl
 
+/-! ## An integer tensor that is an expression, beside a bf16 or fp16 value -/
+
+example (I H : RegionName) : (triton (I : *i32, H : *fp16) {
+    tl.store(H, tl.minimum(tl.load(I), 3) * tl.load(H))
+    tl.store(H + 1, tl.minimum(2, 3) * tl.load(H))
+  }) = triton (I : *i32, H : *fp16) {
+    tl.store(H, tl.cast(tl.minimum(tl.load(I), 3), tl.float16) * tl.load(H))
+    tl.store(H + 1, tl.cast(tl.minimum(tl.cast(2, tl.int32), 3), tl.float16) * tl.load(H))
+  } := rfl
+
+/-- Two written integers make an int32 tensor. -/
+example (L : RegionName) : (triton (L : *i64) {
+    tl.store(L + 8, tl.minimum(2, 3) + tl.load(L))
+  }) = triton (L : *i64) {
+    tl.store(L + 8, tl.minimum(tl.cast(2, tl.int32), 3) + tl.load(L))
+  } := rfl
+
 /-! ## The fp32 result of an extremum compared with a number -/
 
 example (B L : RegionName) : ComputeKernel := triton (B : *bf16, L : *i64) {
@@ -404,6 +421,28 @@ example (B L : RegionName) : ComputeKernel := triton (B : *bf16, L : *i64) {
       tl.store(L, 1)
   if tl.minimum(u, 0.3) > u:
       tl.store(L, 2)
+}
+
+/-! ### A float that an address converts, and members of a Python number -/
+
+/-- `e` stays an fp32 value where an address reads its conversion: the
+product is the one that a kernel without that address computes. -/
+example (X I : RegionName) : (triton (X : *fp32, I : *i32) {
+    e = tl.load(X)
+    tl.store(I + (e.to(tl.int32) & 7), 1)
+    e = e * 0.5
+    tl.store(X + 8, e)
+  }).body[2]? = (triton (X : *fp32) {
+    e = tl.load(X)
+    e = e * 0.5
+    tl.store(X + 8, e)
+  }).body[1]? := rfl
+
+/-- error: `j & 3` is a Python number in Triton, which has no members; write tl.cast(j & 3, dtype) -/
+#guard_msgs in
+example (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  for j in tl.static_range(3):
+    tl.store(I + (j & 3).to(tl.int64), 1)
 }
 
 end VeriTile.Tests.TypesOfNumbers
