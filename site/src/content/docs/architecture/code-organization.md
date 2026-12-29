@@ -297,6 +297,27 @@ Its private adapters stay next to the contracts they assemble. The families
 depend on `Base`; tile families additionally share `TileIndex`. Adding one
 family must not require importing the compatibility module back into it.
 
+### DSL expansion
+
+The modules under `VeriTile/Triton/DSL/Expansion` turn the statements of a
+kernel body into the core language:
+
+| Modules | Responsibility |
+| --- | --- |
+| `Expression` | One expression. The match over the expression forms is a chain of functions, `expandExprCore`, `expandFloatFunction`, …, `expandTensorConstructor`; each hands a form that it does not know to the next |
+| `Annotation` | Rewrites before a statement is expanded: storage types of loads, tuples, tensor descriptors |
+| `Statement/Site` | `StatementSite`: a statement with what is known at its place, and the helpers that every kind of statement uses |
+| `Statement/Assignment`, `Statement/Memory`, `Statement/Check`, `Statement/ControlFlow` | One kind of statement each. The functions form a chain in the order of `expandStmt` |
+| `Statement/Sequence` | `expandStmt`, and `expandStmts` for a list of statements |
+| `Main` | The elaborator of `lowered_triton` |
+
+Lean compiles one long match much more slowly than several short ones: when
+`expandExprCore` and `expandStmt` were one function each, they took 15 and 11
+minutes to compile; now each takes about half a minute.
+Add a form to the function of its kind, and start a new function when one
+grows past a few hundred lines. A form must stand before every form whose
+pattern also matches it, in the same function or an earlier one of the chain.
+
 ### DSL dtype resolution
 
 `DSL/Expansion/DType.lean` resolves constructor dtype names and cast targets
