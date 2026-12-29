@@ -314,21 +314,23 @@ partial def chooseUnder (condition : TSyntax `tritonExpr) (holds : Bool) (raw : 
       return (← `(tritonExpr| ($branch))).raw
   return raw.setArgs (← raw.getArgs.mapM (chooseUnder condition holds))
 
-/-- The most conditions that one Python number may depend on: each of them doubles the
-values to be computed. -/
+/-- The most conditions under which the values of one Python number are written out: each
+of them doubles these values. A number under more of them is computed on the choices as
+they stand, exactly, and rounded once where it is used. -/
 def maxConditions : Nat := 8
 
 /-- A computation or a comparison on choices of Python numbers, under conditions known
 when the kernel is compiled, as a choice of the results: `(0.1 if c else 0.2) * 3` is
 `0.1 * 3 if c else 0.2 * 3`. Python computes on the numbers of the path in double
 precision before Triton gives the result a type. A condition decides all the choices
-under it together. `none` where no path computes on a written float: the operations
-on the choices then give the same numbers. -/
+under it together. `none` where no path computes on a written float or divides by a
+written zero: the operations on the choices then give the same numbers. -/
 partial def decideChoices? (kinds : List (String × Kind)) (e : TSyntax `tritonExpr) :
     MacroM (Option (TSyntax `tritonExpr)) := do
   unless (operands? e).isSome && (← isNumber e) do return none
   let some (condition, _) ← undecided? e.raw | return none
-  let (results, computesFloat) ← decided 0 condition e
+  if (conditions e.raw).length > maxConditions then return none
+  let (results, computesFloat) ← decided condition e
   return if computesFloat then some results else none
 where
   /-- The operands of an operation on Python numbers. -/
@@ -348,21 +350,30 @@ where
     match operands? e with
     | some operands => operands.allM isNumber
     | none => return (← number? kinds e).isSome
+  conditions (raw : Syntax) : List Syntax :=
+    let own := match choiceParts? ⟨raw⟩ with
+      | some (_, c, _) => [(testOf c).1.raw]
+      | none => []
+    (raw.getArgs.toList.flatMap conditions ++ own).eraseDups
+  /-- Whether Python divides by a written zero in an expression without choices. -/
+  dividesByZero (raw : Syntax) : Bool :=
+    (match (⟨raw⟩ : TSyntax `tritonExpr) with
+      | `(tritonExpr| $_:tritonExpr / $b:tritonExpr) | `(tritonExpr| $_:tritonExpr // $b:tritonExpr)
+      | `(tritonExpr| $_:tritonExpr % $b:tritonExpr) => (pythonConstant? b).any (·.2.1 == 0)
+      | _ => Bool.false) || raw.getArgs.any dividesByZero
   undecided? (raw : Syntax) : MacroM (Option (TSyntax `tritonExpr × Bool)) := do
     if let some (_, c, _) := choiceParts? ⟨raw⟩ then return some (testOf c)
     raw.getArgs.toList.findSomeM? undecided?
-  /-- Whether Python computes on a written float in an expression without choices. -/
+  /-- Whether Python computes on a written float in an expression without choices, or
+  has no value for it. -/
   computesFloat (e : TSyntax `tritonExpr) : Bool :=
-    (pythonConstant? e).any (·.1) || ((literalCondition? e).isSome &&
+    dividesByZero e.raw || (pythonConstant? e).any (·.1) || ((literalCondition? e).isSome &&
       ((operands? e).getD []).any fun operand => (pythonConstant? operand).any (·.1))
-  decided (depth : Nat) (condition e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr × Bool) := do
-    if depth ≥ maxConditions then
-      Macro.throwErrorAt e s!"Python computes this number from choices under more than {maxConditions} conditions, \
-        and the DSL does not write out so many values; assign a part of it to a variable"
+  decided (condition e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr × Bool) := do
     let path (holds : Bool) : MacroM (TSyntax `tritonExpr × Bool) := do
       let chosen : TSyntax `tritonExpr := ⟨← chooseUnder condition holds e.raw⟩
       match ← undecided? chosen.raw with
-      | some (next, _) => decided (depth + 1) next chosen
+      | some (next, _) => decided next chosen
       | none => return (⟨← foldPythonLiterals chosen.raw⟩, computesFloat chosen)
     let (first, firstFloat) ← path Bool.true
     let (second, secondFloat) ← path Bool.false

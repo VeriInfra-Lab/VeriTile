@@ -399,6 +399,13 @@ kernel or in a helper function, or a component of a tuple variable
 def isAuthorVariable (name : String) : Bool :=
   !name.startsWith "__" || name.startsWith "__veritile_statement_jit_" || (ErrorText.tupleComponent? name).isSome
 
+/-- The name of a variable that holds the value of an operation of a statement, which
+`expandStmts` assigns before that statement. -/
+def heldValuePrefix : String := "__held_value_"
+
+/-- Whether a variable may have two types that a compile-time condition decides. -/
+def mayBeUndecided (name : String) : Bool := isAuthorVariable name || name.startsWith heldValuePrefix
+
 /-- A variable as its author reads it. -/
 def variableShown (name : String) : String := s!"`{(ErrorText.tupleComponent? name).getD (ErrorText.helperLocal name)}`"
 
@@ -1133,6 +1140,12 @@ partial def expandBoolCondition (env : Env) (cond : TSyntax `tritonExpr) :
   | _ =>
       truthValue cond
 
+/-- `markUndecidedVariable` for each of `names`. -/
+partial def markUndecidedVariables (condition : TSyntax `tritonExpr) (thenEnv elseEnv : Env) (names : List String) (env : Env) : Env :=
+  let (condition, negated) := Constants.testOf condition
+  let (first, second) := if negated then (elseEnv, thenEnv) else (thenEnv, elseEnv)
+  names.foldl (init := env) fun env name => markUndecidedVariable condition.raw first second name env
+
 /-- The environment after an `if` whose condition is a runtime value.
 
 Triton 3.7.1 requires a variable assigned in a branch to have one type on
@@ -1145,7 +1158,8 @@ the floating precision, which the DSL records beside the `.real` register of
 fp32 and fp64 values. A variable that exists on one path only is undefined
 after the `if`. -/
 partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env)
-    (constant : Bool := Bool.false) : MacroM Env := do
+    (condition? : Option (TSyntax `tritonExpr) := none) : MacroM Env := do
+  let constant := condition?.isSome
   let newOf (e : Env) : Env := e.take (e.length - base.length)
   let thenNew := newOf thenEnv
   let elseNew := newOf elseEnv
@@ -1163,6 +1177,24 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env)
       "Triton compiles only the path that the condition selects; the DSL does not evaluate this condition \
         when the kernel is written and needs one type on both paths"
     else "Triton rejects that"
+  -- A variable whose type a compile-time condition decides: the paths join for each
+  -- value of that condition.
+  unless constant do
+    let decides := names.findSome? fun name =>
+      if (base.any (·.1 == name)) || (thenNew.any (·.1 == name) && elseNew.any (·.1 == name)) then
+        [thenEnv, elseEnv].findSome? fun env =>
+          if undecidedVariable env name then undecidedCondition? env name else none
+      else none
+    if let some decides := decides then
+      let part := decidedPart decides [thenEnv, elseEnv]
+      let (thenOwn, elseOwn) := (part Bool.true base thenEnv, part Bool.true base elseEnv)
+      let (first, second) ← onEachPath decides fun holds => do
+        let base := resolvePath decides holds base
+        let after ← joinRuntimeBranchEnv ctx base (resolvePath decides holds thenOwn) (resolvePath decides holds elseOwn)
+        return after.take (after.length - base.length)
+      let own ← joinRuntimeBranchEnv ctx base (first ++ base) (second ++ base) (some ⟨decides⟩)
+      let others ← joinRuntimeBranchEnv ctx base (part Bool.false base thenEnv) (part Bool.false base elseEnv)
+      return others.take (others.length - base.length) ++ own
   let mut dropped : List String := []
   let mut joined : List String := []
   let mut integerJoined : List String := []
@@ -1170,8 +1202,9 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env)
   let mut undecided : List String := []
   for name in names do
     if undecidedVariable thenEnv name || undecidedVariable elseEnv name ||
-        (constant && !isInternal name && leavesUndecidedVariable thenEnv elseEnv name) then
-      if constant then undecided := name :: undecided
+        (constant && mayBeUndecided name && leavesUndecidedVariable thenEnv elseEnv name) then
+      if constant then
+        if leavesUndecidedVariable thenEnv elseEnv name then undecided := name :: undecided
       -- Under a tensor condition Triton compares the types where the paths join.
       else if (base.any (·.1 == name)) || (thenNew.any (·.1 == name) && elseNew.any (·.1 == name)) then
         Macro.throwError (ctx ++ ": a compile-time condition inside this `if` gives " ++ shown name ++ " values of \
@@ -1282,7 +1315,9 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env)
       (entry.1.startsWith "index of a finished loop: " || joined.contains entry.1)
   -- A literal assigned on one path is not the variable's value after the `if`.
   let after := suspendPythonIntegers ((thenNew.filter kept).map adjust ++ elseOnly.map adjust) ++ base
-  let after := undecided.foldl (init := after) fun env name => markUndecidedVariable name env
+  let after := match condition? with
+    | some condition => markUndecidedVariables condition thenEnv elseEnv undecided after
+    | none => after
   return perProgram.foldl (init := after) fun env name =>
     insertRecord (pointerTypeRecord name .perProgram) name env
 
@@ -1375,8 +1410,16 @@ partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
   -- and rejects a body that assigns it a float. A `tl.static_range` loop is
   -- unrolled and accepts it.
   let staticRange := entry.head?.any fun fact => fact.1.startsWith "python integer index: "
-  for name in undecidedVariables exit do
-    if entry.any (·.1 == name) && !undecidedVariable entry name then
+  let carried := (assigned.map (·.1)).filter fun name => (name.splitOn ": ").length == 1 && entry.any (·.1 == name)
+  let decides := carried.findSome? fun name => [entry, exit].findSome? fun env =>
+    if undecidedVariable env name then undecidedCondition? env name else none
+  if let some decides := decides then
+    discard <| onEachPath decides fun holds =>
+      checkLoopCarried (resolvePath decides holds entry)
+        (resolvePath decides holds (decidedPart decides [entry, exit] Bool.true entry exit))
+    return ← checkLoopCarried entry (decidedPart decides [entry, exit] Bool.false entry exit)
+  for name in carried do
+    if undecidedVariable exit name then
       Macro.throwError ("loop: " ++ variableShown name ++ " has a value before the loop, and a compile-time condition \
         in the body gives it values of different types; the DSL needs one type there. Convert them explicitly")
   unless staticRange do
@@ -1488,7 +1531,7 @@ partial def withStaticBool (env : Env) (facts : StaticBoolFacts)
   | some (atom, positive) => (atom, value == positive) :: facts
   | none => facts
 
-partial def mergeStaticBranchEnv (base thenEnv elseEnv : Env) : Env :=
+partial def mergeStaticBranchEnv (condition : TSyntax `tritonExpr) (base thenEnv elseEnv : Env) : Env :=
   -- Retain rebinding history as well as newly introduced names. An enclosing
   -- constexpr branch must see a nested dtype change even when the name was
   -- already present before either branch. Divergent continuations are expanded
@@ -1496,9 +1539,9 @@ partial def mergeStaticBranchEnv (base thenEnv elseEnv : Env) : Env :=
   let merged := thenEnv.take (thenEnv.length - base.length) ++
     elseEnv.take (elseEnv.length - base.length) ++ base
   let assigned := ((merged.take (merged.length - base.length)).map (·.1)).eraseDups.filter fun name =>
-    (name.splitOn ": ").length == 1 && isAuthorVariable name
-  let merged := (assigned.filter (leavesUndecidedVariable thenEnv elseEnv)).foldl (init := merged) fun env name =>
-    markUndecidedVariable name env
+    (name.splitOn ": ").length == 1 && mayBeUndecided name
+  let merged := markUndecidedVariables condition thenEnv elseEnv
+    (assigned.filter (leavesUndecidedVariable thenEnv elseEnv)) merged
   -- A pointer to another type on each path has a type per program.
   (pointersThatDiffer base thenEnv elseEnv).foldl (init := merged) fun env name =>
     insertRecord (pointerTypeRecord name .perProgram) name env
@@ -2002,7 +2045,14 @@ partial def typedNumberChoice? (env : Env) (use : NumberUse) (others : List (TSy
     | _ => return none
   let some values := staticValues? env e | return none
   let (numbers, tensors) := values.partition (isPythonNumber env)
-  if numbers.isEmpty then return none
+  if numbers.isEmpty then
+    -- An fp64 tensor on one path only, where the type of the result depends on it.
+    if use matches .conversion | .comparison | .fill _ | .integerQuotient then return none
+    let double (e : TSyntax `tritonExpr) : MacroM (Option Bool) := return (← floatingType? env e).map (·.1 == 3)
+    let types ← tensors.mapM double
+    unless types.contains (some Bool.true) && types.contains (some Bool.false) do return none
+    if ← others.anyM fun other => return (← double other) == some Bool.true then return none
+    return ← Macro.throwErrorAt e choicePerPath
   let isFloat (e : TSyntax `tritonExpr) : Bool := floatConstantSyntax e || (namedPythonFloat? e).isSome
   let (floats, integers) := numbers.partition isFloat
   let perPath : MacroM (Option (TSyntax `tritonExpr)) := Macro.throwErrorAt e choicePerPath
@@ -2013,7 +2063,17 @@ partial def typedNumberChoice? (env : Env) (use : NumberUse) (others : List (TSy
   -- Every value is an fp32 number or tensor, or an integer that fp32 holds.
   let allFP32 := types.all (·.any (·.1 == 2)) && small
   let allIntegers := floats.isEmpty && tensors.all fun tensor => (operandInteger? env tensor).isSome
+  -- Python computes on two integers without a limit, and rounds `//` and `%` down. A
+  -- tensor operation gives the same for small written numbers.
+  if allIntegers && !tensors.isEmpty && use matches .arithmetic | .quotient | .integerQuotient then
+    let beside := others.flatMap fun other => ((staticValues? env (withoutSign other)).getD [other]).filter (isPythonNumber env)
+    let same (a b : TSyntax `tritonExpr) : Bool := match use, integerLiteral? a, integerLiteral? b with
+      | .arithmetic, some a, some b => max (a.natAbs + b.natAbs) (a.natAbs * b.natAbs) < 2 ^ 31
+      | .integerQuotient, some a, some b => 0 < a && 0 < b && max a b < 2 ^ 31
+      | _, _, _ => Bool.false
+    unless numbers.all fun number => beside.all (same number) do return ← perPath
   match use with
+  | .integerQuotient => return none
   | .conversion | .assignment =>
       if allIntegers then return none
       if floats.any isFloat64Number || !allFP32 then
@@ -2095,6 +2155,18 @@ partial def typedNumberOperand? (env : Env) (stx : TSyntax `tritonExpr) : MacroM
   | `(tritonExpr| $_:tritonExpr + $_:tritonExpr) | `(tritonExpr| $_:tritonExpr - $_:tritonExpr)
   | `(tritonExpr| $_:tritonExpr * $_:tritonExpr) => among .arithmetic [0, 2]
   | `(tritonExpr| $_:tritonExpr / $_:tritonExpr) => among .quotient [0, 2]
+  | `(tritonExpr| $_:tritonExpr // $_:tritonExpr) | `(tritonExpr| $_:tritonExpr % $_:tritonExpr) =>
+      among .integerQuotient [0, 2]
+  | `(tritonExpr| -$e:tritonExpr) =>
+      -- The negation of an integer that int32 may not hold.
+      let some values := staticValues? env (withoutSign e) | return none
+      let (numbers, tensors) := values.partition (isPythonNumber env)
+      let integers := tensors.all fun tensor => (operandInteger? env tensor).isSome
+      if integers && !tensors.isEmpty && numbers.any fun number =>
+          !floatConstantSyntax number && (namedPythonFloat? number).isNone &&
+            (integerLiteral? number).all (·.natAbs ≥ 2 ^ 31) then
+        Macro.throwErrorAt e choicePerPath
+      return none
   | `(tritonExpr| tl.where($_:tritonExpr, $_:tritonExpr, $_:tritonExpr)) => among .selection [3, 5]
   | `(tritonExpr| $_:tritonExpr < $_:tritonExpr) | `(tritonExpr| $_:tritonExpr > $_:tritonExpr)
   | `(tritonExpr| $_:tritonExpr <= $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >= $_:tritonExpr)

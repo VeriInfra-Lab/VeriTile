@@ -175,6 +175,25 @@ example (G : RegionName) (b : Bool) : (choice G b).surfaceBody[2]? = some
       (.mul .real .nil (.ref .real [] "__veritile_statement_jit_0")
         (.ite (.constBool b) (.castFloat .real .real (.ref .real [] "x")) (.full [] (.const 0.7))))))) := rfl
 
+/-- A sign or arithmetic around the choice leaves the number a Python number. -/
+def around (G : RegionName) (b : Bool) : ComputeKernel :=
+  with_triton_call floats call_args [] jit_functions [f := product] in triton {
+    x = tl.load(G)
+    z = f(x, -(x if b else 0.7))
+    w = f(x, 0.1 * (x if b else 3))
+    tl.store(G, z + w)
+  }
+
+/-- For `b` false the factors are the doubles -0.7 and 0.1 * 3. -/
+example (G : RegionName) (b : Bool) : [(around G b).surfaceBody[2]?, (around G b).surfaceBody[5]?] = [
+    some (.assign .real [] "__veritile_statement_jit_2" (.compute (.alg .fp64
+      (.mul .real .nil (.ref .real [] "__veritile_statement_jit_0")
+        (.ite (.constBool b) (.castFloat .real .real (.negFloat .real (.ref .real [] "x"))) (.full [] (.const (-0.7)))))))),
+    some (.assign .real [] "__veritile_statement_jit_5" (.compute (.alg .fp64
+      (.mul .real .nil (.ref .real [] "__veritile_statement_jit_3")
+        (.ite (.constBool b) (.castFloat .real .real (.mul .real .nil (.const 0.1) (.ref .real [] "x")))
+          (.full [] (.const 0.3000000000000000444089209850062616169452667236328125)))))))] := rfl
+
 /-- error: a helper function takes a number here for some values of the constexprs; assign this value to a variable before the call -/
 #guard_msgs in
 example (G : RegionName) (b : Bool) : ComputeKernel :=

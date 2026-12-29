@@ -1549,8 +1549,8 @@ def casOfOtherSign? (env : Env) (pointers : Inference.RegionDTypes) (st : TSynta
 def statementHead (st : Syntax) : List Syntax :=
   st.getArgs.toList.takeWhile fun arg => !(arg.isAtom && arg.getAtomVal.trimAscii.toString == "{")
 
-/-- The conditions of the choices on constexprs in the head of a statement. -/
-def choiceConditions (env : Env) (st : TSyntax `tritonStmt) : List (TSyntax `tritonExpr) :=
+/-- The conditions of the choices on constexprs in `raw`. -/
+def choicesConditions (env : Env) (raw : Syntax) : List (TSyntax `tritonExpr) :=
   let rec conditions (fuel : Nat) (raw : Syntax) : List (TSyntax `tritonExpr) := match fuel with
     | 0 => []
     | fuel + 1 =>
@@ -1560,20 +1560,29 @@ def choiceConditions (env : Env) (st : TSyntax `tritonStmt) : List (TSyntax `tri
                 [(Constants.testOf c).1] else []
           | _ => []
         own ++ raw.getArgs.toList.flatMap (conditions fuel)
-  ((statementHead st.raw).flatMap (conditions 1000)).foldl (init := []) fun known c =>
+  (conditions 1000 raw).foldl (init := []) fun known c =>
     if known.any (·.raw == c.raw) then known else known ++ [c]
 
-/-- The most conditions for which a statement is written out per path. -/
-def maxStatementConditions : Nat := 6
+/-- Those in the head of a statement. -/
+def choiceConditions (env : Env) (st : TSyntax `tritonStmt) : List (TSyntax `tritonExpr) :=
+  choicesConditions env (mkNullNode (statementHead st.raw).toArray)
 
-/-- A statement with choices on constexprs, for each value of the condition of the
-first: Triton compiles only the chosen value, and types it as it types that value
-alone. The condition decides all the choices under it together. -/
-def choicePaths? (env : Env) (st : TSyntax `tritonStmt) :
+/-- The most conditions whose paths are written out for one whole statement. With more of
+them each operation whose type depends on one is a statement of its own first. -/
+def maxStatementConditions : Nat := 2
+
+/-- The most conditions that are tried where a choice may not be what is wrong. -/
+def maxTriedConditions : Nat := 6
+
+/-- A statement with choices on constexprs, for each value of one condition: that of the
+choice at `choice?` where it is given, or the first. Triton compiles only the chosen
+value, and types it as it types that value alone. The condition decides all the choices
+under it together. -/
+def choicePaths? (env : Env) (st : TSyntax `tritonStmt) (choice? : Option Syntax := none) :
     MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonStmt × TSyntax `tritonStmt)) := do
   let conditions := choiceConditions env st
-  let some condition := conditions.head? | return none
-  if conditions.length > maxStatementConditions then return none
+  let own? := choice?.bind fun choice => (choicesConditions env choice).find? fun c => conditions.any (·.raw == c.raw)
+  let some condition := own? <|> conditions.head? | return none
   let path (holds : Bool) : MacroM (TSyntax `tritonStmt) := do
     let head := (statementHead st.raw).length
     let mut args := st.raw.getArgs

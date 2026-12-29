@@ -1188,23 +1188,120 @@ def undecidedVariables (env : Env) : List String :=
   ((env.filter (·.1.startsWith key)).map fun entry => (entry.1.drop key.length).toString).eraseDups.filter
     (undecidedVariable env)
 
-/-- A new binding of `name` with that record. -/
-def markUndecidedVariable (name : String) (env : Env) : Env :=
-  (undecidedTypeKey name, .int, .dims [], none) :: (name, .int, .dims [], none) :: env
+/-- The record with the condition that decides the type, as Syntax in place of a length. -/
+def undecidedConditionKey (name : String) : String := "condition that decides the type of a variable: " ++ name
+
+/-- What the binding of the variable on one of the two paths has before each of its keys. -/
+def undecidedPathPrefix (holds : Bool) : String :=
+  if holds then "where the condition holds: " else "where the condition does not hold: "
+
+/-- The newest binding of a variable, with the records in front of it. -/
+def newestBinding (env : Env) (name : String) : Env :=
+  go env []
+where
+  go : Env → Env → Env
+    | [], _ => []
+    | entry :: rest, records =>
+        if entry.1 == name then (entry :: records).reverse
+        else if entry.1.endsWith (": " ++ name) then go rest (entry :: records)
+        else go rest []
+
+/-- A new binding of `name` with that record. It keeps the binding that `name` has where
+`condition` holds, in `thenEnv`, and where it does not, in `elseEnv`: a statement that
+reads the variable is expanded once with each of them (`resolvePath`). -/
+def markUndecidedVariable (condition : Syntax) (thenEnv elseEnv : Env) (name : String) (env : Env) : Env :=
+  let path (holds : Bool) (from' : Env) : Env :=
+    (newestBinding from' name).map fun entry => (undecidedPathPrefix holds ++ entry.1, entry.2)
+  (undecidedTypeKey name, .int, .dims [], none) :: (undecidedConditionKey name, .bool, .dims [⟨condition⟩], none) ::
+    path Bool.true thenEnv ++ path Bool.false elseEnv ++ (name, .int, .dims [], none) :: env
+
+/-- The condition that decides the type of a variable, and `none` where a name in it is
+another variable by now. -/
+def undecidedCondition? (env : Env) (name : String) : Option Syntax := do
+  let place ← env.findIdx? (·.1 == undecidedConditionKey name)
+  let .dims [condition] := env[place]!.2.2.1 | none
+  let hidden := (condition.raw.find? fun node =>
+    node.isIdent && (env.take place).any (·.1 == node.getId.toString)).isSome
+  if hidden then none else some condition.raw
+
+/-- `env` on the path where `condition` has the value `holds`: each variable that it
+decides has the binding of that path. -/
+partial def resolvePath (condition : Syntax) (holds : Bool) : Env → Env
+  | [] => []
+  | entry :: rest =>
+      if !entry.1.startsWith (undecidedTypeKey "") then entry :: resolvePath condition holds rest
+      else match rest with
+        | test@(_, _, .dims [decided], _) :: rest =>
+            let binding (path : Bool) (env : Env) : Env × Env :=
+              let here := undecidedPathPrefix path
+              let (own, rest) := env.span (·.1.startsWith here)
+              (resolvePath condition holds (own.map fun e => ((e.1.drop here.length).toString, e.2)), rest)
+            let (first, rest) := binding Bool.true rest
+            let (second, rest) := binding Bool.false rest
+            if decided.raw == condition then
+              (if holds then first else second) ++ resolvePath condition holds (rest.drop 1)
+            else
+              let kept (path : Bool) (env : Env) : Env := env.map fun e => (undecidedPathPrefix path ++ e.1, e.2)
+              entry :: test :: kept Bool.true first ++ kept Bool.false second ++ resolvePath condition holds rest
+        | _ => entry :: resolvePath condition holds rest
+
+/-- The conditions that decide the type of a variable, on every path. -/
+def undecidedConditions (env : Env) (name : String) : List Syntax :=
+  if !undecidedVariable env name then [] else
+    ((newestBinding env name).filterMap fun entry =>
+      if entry.1.endsWith (undecidedConditionKey name) then match entry.2.2.1 with
+        | .dims [condition] => some condition.raw
+        | _ => none
+      else none).foldl (init := []) fun known c => if known.contains c then known else known ++ [c]
+
+/-- `env` without what it adds to `base` for the variables that `condition` does not decide
+(`own`), or without what it adds for those that it decides. -/
+def decidedPart (condition : Syntax) (envs : List Env) (own : Bool) (base env : Env) : Env :=
+  let new := env.take (env.length - base.length)
+  new.filter (fun entry =>
+    let name := (entry.1.splitOn ": ").getLastD ""
+    (envs.any fun env => (undecidedConditions env name).contains condition) == own) ++ base
+
+/-- What a path of a compile-time condition does not allow, where the paths of a runtime
+`if` or of a loop join. The place of the error is the condition: the statement is then
+expanded once for each value of it (`expandStmts`). -/
+def failureOnPathPrefix : String := "__failure_on_a_path_of_a_compile_time_condition:"
+
+/-- Run `check` for each value of `condition`. -/
+def onEachPath {α : Type} (condition : Syntax) (check : Bool → MacroM α) : MacroM (α × α) := do
+  let path (holds : Bool) : MacroM α := do
+    try check holds
+    catch
+      | .error at' message =>
+          if message.startsWith failureOnPathPrefix then throw (.error at' message)
+          else throw (.error condition (failureOnPathPrefix ++ message))
+      | other => throw other
+  return (← path Bool.true, ← path Bool.false)
 
 /-- Whether two paths of an `if` on a compile-time condition leave a variable
 with different types: integers, floats, a Bool beside a number, other shapes. -/
 def leavesUndecidedVariable (thenEnv elseEnv : Env) (name : String) : Bool :=
-  undecidedVariable thenEnv name || undecidedVariable elseEnv name ||
+  if undecidedVariable thenEnv name || undecidedVariable elseEnv name then
+    -- Another condition may decide the type in the same way on both paths.
+    let same (a b : String × DInfo × SInfo × Option DInfo) : Bool :=
+      let (.dims x, .dims y) := (a.2.2.1, b.2.2.1)
+      a.1 == b.1 && a.2.1 == b.2.1 && a.2.2.2 == b.2.2.2 && x.map (·.raw) == y.map (·.raw)
+    let (first, second) := (newestBinding thenEnv name, newestBinding elseEnv name)
+    !(first.length == second.length && (first.zip second).all fun (a, b) => same a b)
+  else
+    let register (env : Env) : Option DInfo := (env.find? (·.1 == name)).map fun entry => storageCarrier entry.2.1
     match variableIntegerType? thenEnv name, variableIntegerType? elseEnv name with
-    | some a, some b => a != b
+    -- One type may be held as a natural number on one path and as an integer on the other.
+    | some a, some b => a != b || register thenEnv != register elseEnv
     | _, _ => match thenEnv.find? (·.1 == name), elseEnv.find? (·.1 == name) with
       | some a, some b =>
           let compared (entry : String × DInfo × SInfo × Option DInfo) : Bool :=
             entry.2.1 == .bool || entryIsFloating entry
           let pointer (entry : String × DInfo × SInfo × Option DInfo) : Bool :=
             entry.2.1 == .ptr || entry.2.1 == .blockPtr
-          !pointer a && !pointer b && (compared a || compared b || !a.2.2.1.sameLengths b.2.2.1) &&
+          -- A float that Python computes from a constexpr has no recorded precision.
+          let beside := (a.2.1 == .real) != (b.2.1 == .real)
+          !pointer a && !pointer b && (compared a || compared b || beside || !a.2.2.1.sameLengths b.2.2.1) &&
             (!bindingTypesAgree a b ||
               (envIsPythonInteger thenEnv name && envIsFloatingValue elseEnv name) ||
               (envIsPythonInteger elseEnv name && envIsFloatingValue thenEnv name))
@@ -2231,6 +2328,9 @@ inductive NumberUse where
   | selection
   /-- `/`: the same, after a bf16 or fp16 tensor has become fp32 (`truediv`). -/
   | quotient
+  /-- `//` and `%` of integers: the number has the type of the tensor, and two Python
+  numbers are rounded toward minus infinity. -/
+  | integerQuotient
   /-- `tl.maximum`, `tl.minimum`, `tl.clamp` and `tl.fma`: the number is a tensor of its
   own first (`to_tensor`), fp32 for a float, and the operands are promoted. -/
   | extremum
@@ -2440,7 +2540,9 @@ def recordAssignedIntegerTypes (env nextEnv : Env) (st : TSyntax `tritonStmt) : 
     let carrier : Bool := match (acc.find? fun entry => entry.1 == name).map (·.2.1) with
       | some DInfo.int | some DInfo.int8 | some DInfo.int32 | some DInfo.nat => Bool.true
       | _ => Bool.false
-    if !carrier || nameIsPythonInteger acc name || (variableIntegerType? acc name).isSome then acc
+    -- A variable of two types has the records of each with its two bindings.
+    if !carrier || undecidedVariable acc name || nameIsPythonInteger acc name ||
+        (variableIntegerType? acc name).isSome then acc
     else if signed then insertRecord (signedValueKey width name, .int, .dims [], none) name acc
     else insertRecord (unsignedValueKey width name, .nat, .dims [], none) name acc
 

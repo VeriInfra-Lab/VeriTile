@@ -192,6 +192,18 @@ example (I : RegionName) (r : ℝ) : (triton (I : *i32) {
   }).surfaceBody.map (fun s => match s with | .ifThen c _ => some c | _ => none) = [some (
     .gt .real .nil (.withPrecision .real .fp64 (.const r)) (.withPrecision .real .fp64 (.const 0.3)))] := rfl
 
+/-- Python rounds `n * 0.1` to a double before it compares, and compares an integer with a
+float exactly. -/
+example (I : RegionName) (n : Nat) (k : Int) : (triton (I : *i32) {
+    if n * 0.1 > 0.3:
+        tl.store(I, 1)
+    if k > 9007199254740992.0:
+        tl.store(I, 1)
+  }).surfaceBody.map (fun s => match s with | .ifThen c _ => some c | _ => none) = [
+    some (.gt .real .nil (.withPrecision .real .fp64 (.mul .real .nil (.const (n : ℝ)) (.const 0.1)))
+      (.withPrecision .real .fp64 (.const 0.3))),
+    some (.gt .int .nil (.constInt k) (.constInt 9007199254740992))] := rfl
+
 /-! ### Python has no quotient by zero, and that path has no value -/
 
 example (X : RegionName) (b : Bool) : (triton (X : *fp32) {
@@ -205,6 +217,15 @@ example (X : RegionName) (b : Bool) : (triton (X : *fp32) {
 /-- error: division by zero: Python raises ZeroDivisionError when Triton compiles this -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) { tl.store(X, 0.1 / 0) }
+
+/-- `//` and `%` of integers too. -/
+example (I : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32) {
+  i = tl.load(I)
+  tl.store(I, i + 7 // (0 if b else 2))
+  tl.store(I, i + 7 % (0 if b else 2))
+}
+
+
 
 /-! ### The value of `tl.full` -/
 
@@ -240,6 +261,12 @@ example (G : RegionName) (b : Bool) : (triton (G : *fp64) {
         r = tl.maximum(g, 16777217)
   }).surfaceBody := rfl
 
+example (G : RegionName) : (triton (G : *fp64) {
+    g = tl.load(G)
+    r = tl.maximum(g, 16777217)
+  }).surfaceBody.drop 1 = [.assign .real [] "r" (.compute (.alg .fp64
+    (.maximumFloat .real .nil (.ref .real [] "g") (.const 16777217))))] := rfl
+
 /-! ### Beside fp16, `tl.maximum` keeps the type for an integer and not for a float -/
 
 example (H : RegionName) (b : Bool) : ComputeKernel := triton (H : *fp16) {
@@ -267,97 +294,181 @@ example (H X : RegionName) (b : Bool) : (triton (H : *fp16, X : *fp32) {
 
 /-! ### The type of the result depends on the constexpr -/
 
-/-- The statements after the assignment are expanded for each type. -/
-example (X G : RegionName) (b : Bool) (n : Nat) : (triton (X : *fp32, G : *fp64) {
-    x = tl.load(X)
-    g = tl.load(G)
-    v = g if b else 0.1
-    w = x * (g if n > 3 else 0.1)
-    tl.store(G, v * 0.7 + w * 0.7)
-  }).surfaceBody = (triton (X : *fp32, G : *fp64) {
-    x = tl.load(X)
-    g = tl.load(G)
-    if b:
-        v = g
-        if n > 3:
-            w = x * g
-            tl.store(G, v * 0.7 + w * 0.7)
-        else:
-            w = x * 0.1
-            tl.store(G, v * 0.7 + w * 0.7)
-    else:
-        v = 0.1
-        if n > 3:
-            w = x * g
-            tl.store(G, v * 0.7 + w * 0.7)
-        else:
-            w = x * 0.1
-            tl.store(G, v * 0.7 + w * 0.7)
-  }).surfaceBody := rfl
-
-/-- Also where the choice stands in a path of another condition, or an `if` makes it. -/
-example (X G : RegionName) (b : Bool) (n : Nat) : (triton (X : *fp32, G : *fp64) {
-    g = tl.load(G)
-    if b:
-        v = g if n > 3 else 0.1
-        w = v
-    else:
-        v = g
-    tl.store(G, v * 0.7)
-  }).surfaceBody = (triton (X : *fp32, G : *fp64) {
-    g = tl.load(G)
-    if b:
-        if n > 3:
-            v = g
-            w = v
-            tl.store(G, v * 0.7)
-        else:
-            v = 0.1
-            w = v
-            tl.store(G, v * 0.7)
-    else:
-        v = g
-        tl.store(G, v * 0.7)
-  }).surfaceBody := rfl
-
-/-- error: if: a compile-time condition inside this `if` gives `v` values of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
-#guard_msgs in
-example (G : RegionName) (b : Bool) : ComputeKernel := triton (G : *fp64) {
+/-- `v = (g if b else 0.1)`, then two statements, of which the second reads `v`. -/
+def readOnce (X G : RegionName) (b : Bool) : ComputeKernel := triton (X : *fp32, G : *fp64) {
   g = tl.load(G)
-  if g > 1:
-      v = g if b else 0.1
-  else:
-      v = g
+  v = g if b else 0.1
+  tl.store(X, 1.0)
   tl.store(G, v * 0.7)
 }
 
-/-- error: conditional expression: under a condition that is a tensor the two branches must have one float type; Triton rejects this (inconsistent types) -/
-#guard_msgs in
-example (G : RegionName) (b : Bool) : ComputeKernel := triton (G : *fp64) {
+def readTensor (X G : RegionName) : ComputeKernel := triton (X : *fp32, G : *fp64) {
   g = tl.load(G)
-  v = g if g > 1 else (g if b else 0.1)
+  v = g
+  tl.store(X, 1.0)
+  tl.store(G, v * 0.7)
 }
+
+def readNumber (X G : RegionName) : ComputeKernel := triton (X : *fp32, G : *fp64) {
+  g = tl.load(G)
+  v = 0.1
+  tl.store(X, 1.0)
+  tl.store(G, v * 0.7)
+}
+
+/-- Only a statement that reads the variable is expanded for each type. -/
+example (X G : RegionName) (b : Bool) :
+    let tensor := (readTensor X G).surfaceBody
+    let number := (readNumber X G).surfaceBody
+    (readOnce X G b).surfaceBody = tensor.take 1 ++
+      [.ifThenElse (.constBool b) ((tensor.drop 1).take 1) ((number.drop 1).take 1)] ++
+      (tensor.drop 2).take 1 ++
+      [.ifThenElse (.constBool b) (tensor.drop 3) (number.drop 3)] := rfl
+
+/-- The number of statements in a kernel, those of both paths of an `if` included. -/
+def statements : List ComputeStmt → Nat
+  | [] => 0
+  | .ifThenElse _ a b :: rest => statements a + statements b + statements rest + 1
+  | _ :: rest => statements rest + 1
+
+/-- Eight such assignments: the kernel grows with their number, not with that of the
+values that the conditions have together. -/
+example (X : RegionName) (n m k : Nat) : statements (triton (X : *fp32) {
+    f = tl.load(X)
+    v0 = 1 if n > 0 else 0.5
+    v1 = 2 if n > 1 else 0.5
+    v2 = 3 if n > 2 else 0.5
+    v3 = 4 if m > 1 else 0.5
+    v4 = 5 if m > 2 else 0.5
+    v5 = 6 if k > 0 else 0.5
+    v6 = 7 if k > 1 else 0.5
+    v7 = 8 if n > 7 else 0.5
+    tl.store(X, f * v0 * v1 * v2 * v3 * v4 * v5 * v6 * v7)
+  }).surfaceBody = 50 := by simp [ComputeKernel.surfaceBody, statements]
+
+/-- Choices of one type do not count where another choice decides a type. -/
+example (H X : RegionName) (b : Bool) (n m k : Nat) : ComputeKernel := triton (H : *fp16, X : *fp32) {
+  h = tl.load(H)
+  f = tl.load(X)
+  tl.store(X, tl.maximum(h, 0.0 if b else 1) + (f if n > 0 else 0.5) + (f if n > 1 else 0.5) + (f if n > 2 else 0.5)
+    + (f if m > 1 else 0.5) + (f if m > 2 else 0.5) + (f if k > 0 else 0.5) + (f if k > 1 else 0.5))
+  tl.store(X, tl.maximum(h, 0.5 if n > 0 else 1) + tl.maximum(h, 0.5 if n > 1 else 1) + tl.maximum(h, 0.5 if n > 2 else 1)
+    + tl.maximum(h, 0.5 if m > 1 else 1) + tl.maximum(h, 0.5 if m > 2 else 1) + tl.maximum(h, 0.5 if k > 0 else 1))
+}
+
+/-- A Python number from choices under nine conditions. -/
+example (X : RegionName) (n m k : Nat) : ComputeKernel := triton (X : *fp32) {
+  f = tl.load(X)
+  tl.store(X, f + (0.1 + (0.1 if n > 0 else 0.7) + (0.1 if n > 1 else 0.7) + (0.1 if n > 2 else 0.7)
+    + (0.1 if m > 1 else 0.7) + (0.1 if m > 2 else 0.7) + (0.1 if k > 0 else 0.7) + (0.1 if k > 1 else 0.7)
+    + (0.1 if n > 7 else 0.7) + (0.1 if m > 7 else 0.7)))
+}
+
+/-! ### A path that Triton rejects has no value -/
+
+/-- What stands in place of the statement on that path: a required condition that is false. -/
+def rejected : ComputeStmt :=
+  .alg (.ifThen (.lt .nat .nil (.natRequire (.constBool Bool.false) (.constNat 1)) (.constNat 0)) [])
+
+/-- The integer becomes a float in the loop. -/
+example (X : RegionName) (b : Bool) : ((triton (X : *fp32) {
+    f = tl.load(X)
+    v = 1 if b else 0.5
+    for j in range(3):
+        v = v * f
+    tl.store(X, v)
+  }).surfaceBody[2]?.map fun s => match s with | .ifThenElse c a _ => some (c, a) | _ => none) =
+    some (some (.constBool b, [rejected])) := rfl
+
+/-- The paths of an `if` on a tensor join for each value of the constexpr. -/
+example (G : RegionName) (b : Bool) : ((triton (G : *fp64) {
+    g = tl.load(G)
+    if g > 1:
+        v = g if b else 0.1
+    else:
+        v = g
+    tl.store(G, v * 0.7)
+  }).surfaceBody[1]?.map fun s => match s with | .ifThenElse c _ a => some (c, a) | _ => none) =
+    some (some (.constBool b, [rejected])) := rfl
+
+/-- A block pointer to fp64 takes no fp32 number. -/
+example (G : RegionName) (b : Bool) : ((triton (G : *fp64) {
+    p = tl.make_block_ptr(G, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
+    tl.store(p, tl.load(G + tl.arange(0, 4)) if b else 0.1)
+  }).surfaceBody.getLast?.map fun s => match s with | .ifThenElse c _ a => some (c, a) | _ => none) =
+    some (some (.constBool b, [rejected])) := rfl
+
+/-- `tl.clamp` takes no integers, `tl.broadcast_to` no number, and int32 no 3000000000. -/
+example (I X : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32, X : *fp32) {
+  i = tl.load(I)
+  x = tl.load(X)
+  tl.store(X, tl.clamp(i, 0 if b else 0.5, 5))
+  v = tl.broadcast_to(x if b else 0.1, [4])
+  tl.store(X, i + (3000000000 if b else 0.5))
+}
+
+/-- error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly -/
+#guard_msgs in
+example (H G : RegionName) (b : Bool) : ComputeKernel := triton (H : *fp16, G : *fp64) {
+  h = tl.load(H + tl.arange(0, 4))
+  p = tl.make_block_ptr(G, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
+  tl.store(p, h if b else 0.1)
+}
+
+/-! ### Two tensors of different types -/
+
+example (X G : RegionName) (b : Bool) : (triton (X : *fp32, G : *fp64) {
+    f = tl.load(X)
+    g = tl.load(G)
+    tl.store(G, (g if b else f) * 0.1)
+  }).surfaceBody = (triton (X : *fp32, G : *fp64) {
+    f = tl.load(X)
+    g = tl.load(G)
+    if b:
+        tl.store(G, g * 0.1)
+    else:
+        tl.store(G, f * 0.1)
+  }).surfaceBody := rfl
+
+/-! ### Python computes on two integers without a limit, and rounds down -/
+
+example (I L : RegionName) (b : Bool) : (triton (I : *i32, L : *i64) {
+    i = tl.load(I)
+    tl.store(L, (-7 if b else i) // 2)
+    tl.store(L, (-7 if b else i) % 3)
+    tl.store(L, (2147483647 if b else i) + 1)
+    tl.store(L, -(-2147483648 if b else i))
+  }).surfaceBody = (triton (I : *i32, L : *i64) {
+    i = tl.load(I)
+    if b:
+        tl.store(L, -7 // 2)
+    else:
+        tl.store(L, i // 2)
+    if b:
+        tl.store(L, -7 % 3)
+    else:
+        tl.store(L, i % 3)
+    if b:
+        tl.store(L, 2147483647 + 1)
+    else:
+        tl.store(L, i + 1)
+    if b:
+        tl.store(L, 2147483648)
+    else:
+        tl.store(L, -i)
+  }).surfaceBody := rfl
+
+/-- A small number gives the same as a tensor, and the choice stays in its place. -/
+example (I L : RegionName) (b : Bool) : (triton (I : *i32, L : *i64) {
+    i = tl.load(I)
+    tl.store(L, (5 if b else i) + 1)
+  }).surfaceBody.length = 2 := rfl
 
 /-- A block pointer converts no stored value: only a choice in fp32 has one type. -/
 example (X : RegionName) (b : Bool) : ComputeKernel := triton (X : *fp32) {
   p = tl.make_block_ptr(X, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
   x = tl.load(p)
   tl.store(p, x if b else 0.1)
-}
-
-/-- error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly -/
-#guard_msgs in
-example (G : RegionName) (b : Bool) : ComputeKernel := triton (G : *fp64) {
-  p = tl.make_block_ptr(G, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
-  g = tl.load(p)
-  tl.store(p, g if b else 0.1)
-}
-
-/-- error: tl.broadcast_to: this is a compile-time constant for some values of the constexprs, and Triton rejects those kernels. Assign it to a variable first -/
-#guard_msgs in
-example (X : RegionName) (b : Bool) : ComputeKernel := triton (X : *fp32) {
-  x = tl.load(X)
-  v = tl.broadcast_to(x if b else 0.1, [4])
 }
 
 /-! ### An integer beside a Bool tensor is a tensor of its own type -/

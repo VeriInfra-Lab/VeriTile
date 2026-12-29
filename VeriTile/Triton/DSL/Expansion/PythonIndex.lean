@@ -506,8 +506,13 @@ def namedIntegersOfOwnType (env : Env) (stx : TSyntax `tritonExpr) : List (TSynt
   | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) | `(tritonExpr| $a:tritonExpr > $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) | `(tritonExpr| $a:tritonExpr != $b:tritonExpr) =>
-      -- Two Python integers are compared by Python.
-      if python a && python b then [] else named a ++ named b
+      -- Two Python numbers are compared by Python.
+      let number (e : TSyntax `tritonExpr) : Bool := python e || (pythonConstant? e).isSome ||
+        match withoutParentheses e with
+        | `(tritonExpr| $i:ident) =>
+            !env.any (·.1 == i.getId.toString) && env.any (·.1 == realConstantKey i.getId.toString)
+        | _ => Bool.false
+      if number a && number b then [] else named a ++ named b
   | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| tl.umulhi($a:tritonExpr, $b:tritonExpr)) => named a ++ named b
