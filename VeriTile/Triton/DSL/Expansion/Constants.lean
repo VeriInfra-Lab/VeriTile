@@ -294,6 +294,65 @@ partial def choiceParts? : TSyntax `tritonExpr →
   | `(tritonExpr| ($e:tritonExpr)) => choiceParts? e
   | _ => none
 
+/-- `+`, `-`, `*` or `/` on a choice, under a condition known when the kernel is
+compiled, as a choice of the results: `(0.1 if c else 0.2) * 3` is
+`0.1 * 3 if c else 0.2 * 3`. Python computes the number on the chosen path in double
+precision before Triton gives it a type. `none` where no path has a computed float
+that Lean would round otherwise: one of literals, or one beside a path with a tensor. -/
+partial def chosenArithmetic? (kinds : List (String × Kind)) (e : TSyntax `tritonExpr) :
+    MacroM (Option (TSyntax `tritonExpr)) := do
+  if let `(tritonExpr| ($e:tritonExpr)) := e then return ← chosenArithmetic? kinds e
+  let some (a, b, build) := operation? e | return none
+  let first ← parts? a
+  let second ← parts? b
+  if first.isNone && second.isNone then return none
+  let results ← paths a b
+  let computed ← results.filterM fun (a, b) => do
+    return (← number? kinds (← build a b)).any (·.kind == .real)
+  let written ← computed.anyM fun (a, b) => return (pythonConstant? (← build a b)).isSome
+  -- Each operand is a number or a choice; of a tensor no path is lifted.
+  let operand (e : TSyntax `tritonExpr) (parts : Bool) : MacroM Bool := do
+    if parts then return Bool.true else return (← number? kinds e).isSome
+  unless (← operand a first.isSome) && (← operand b second.isSome) do return none
+  let tensor ← results.anyM fun (a, b) => return (← number? kinds a).isNone || (← number? kinds b).isNone
+  unless written || (tensor && !computed.isEmpty) do return none
+  match first, second with
+  | some (x, c, y), _ =>
+      let x ← build x b
+      let y ← build y b
+      return some (← `(tritonExpr| ($x if $c else $y)))
+  | _, some (x, c, y) =>
+      let x ← build a x
+      let y ← build a y
+      return some (← `(tritonExpr| ($x if $c else $y)))
+  | _, _ => return none
+where
+  operation? : TSyntax `tritonExpr → Option (TSyntax `tritonExpr × TSyntax `tritonExpr ×
+      (TSyntax `tritonExpr → TSyntax `tritonExpr → MacroM (TSyntax `tritonExpr)))
+    | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => some (a, b, fun a b => `(tritonExpr| $a + $b))
+    | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) => some (a, b, fun a b => `(tritonExpr| $a - $b))
+    | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => some (a, b, fun a b => `(tritonExpr| $a * $b))
+    | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) => some (a, b, fun a b => `(tritonExpr| $a / $b))
+    | _ => none
+  /-- The parts of a choice under a known condition, through a sign and arithmetic. -/
+  parts? (e : TSyntax `tritonExpr) :
+      MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
+    if let some (a, c, b) := choiceParts? e then
+      return if (← condition? kinds c).isSome then some (a, c, b) else none
+    match e with
+    | `(tritonExpr| ($e:tritonExpr)) => parts? e
+    | `(tritonExpr| -$e:tritonExpr) =>
+        let some (a, c, b) ← parts? e | return none
+        return some (← `(tritonExpr| -$a), c, ← `(tritonExpr| -$b))
+    | _ =>
+        let some chosen ← chosenArithmetic? kinds e | return none
+        parts? chosen
+  /-- The operands on each path. -/
+  paths (a b : TSyntax `tritonExpr) : MacroM (List (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
+    if let some (x, _, y) ← parts? a then return (← paths x b) ++ (← paths y b)
+    if let some (x, _, y) ← parts? b then return (← paths a x) ++ (← paths a y)
+    return [(a, b)]
+
 /-- Whether `args[i]` is the name of a keyword argument or the target of an
 assignment: a name before `=`. -/
 def isLabel (args : Array Syntax) (i : Nat) : Bool :=
@@ -310,6 +369,8 @@ partial def evaluate (kinds : List (String × Kind)) (raw : Syntax) : MacroM Syn
       out := out.push (← if isLabel args i || isLeanTerm args i then pure args[i]! else evaluate kinds args[i]!)
     return out
   let e : TSyntax `tritonExpr := ⟨raw⟩
+  if let some chosen ← chosenArithmetic? kinds e then
+    return ← evaluate kinds (← foldPythonLiterals chosen.raw)
   if let some x ← number? kinds e then
     let typedName := x.kind != .nat && (match e with
       | `(tritonExpr| $_:ident) => Bool.true

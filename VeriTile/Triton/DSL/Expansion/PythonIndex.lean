@@ -509,6 +509,19 @@ def namedIntegersOfOwnType (env : Env) (stx : TSyntax `tritonExpr) : List (TSynt
       if python a && python b then named a ++ named b else []
   | _ => []
 
+/-- The values of a conditional expression, and of those in its branches, when
+Triton knows each condition; `none` for another expression. -/
+partial def staticValues? (env : Env) (e : TSyntax `tritonExpr) : Option (List (TSyntax `tritonExpr)) := do
+  let (a, c, b) ← Constants.choiceParts? e
+  unless staticConditionSyntax env c do none
+  return (staticValues? env a).getD [a] ++ (staticValues? env b).getD [b]
+
+/-- A conditional expression without the parentheses and signs in front of it. -/
+partial def withoutSign : TSyntax `tritonExpr → TSyntax `tritonExpr
+  | `(tritonExpr| ($e:tritonExpr)) => if Constants.isChoice e then e else withoutSign e
+  | `(tritonExpr| -$e:tritonExpr) => withoutSign e
+  | e => e
+
 /-- Whether `e` is a choice of written integers, on constexprs, with one outside
 int32. The chosen integer has its own type in Triton. -/
 def wideChoice (env : Env) (e : TSyntax `tritonExpr) : Bool :=

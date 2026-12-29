@@ -1934,52 +1934,149 @@ partial def shiftByBool? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (Optio
   return some (← `(tritonExpr| tl.cast(tl.cast(tl.to_tensor($a), $bits:tritonDType) >> tl.cast($b, $bits:tritonDType),
     $signed:tritonDType)))
 
-/-- A choice on constexprs with a Python number in a branch beside `other`, an
-fp64 tensor, with fp64 branches: a number takes that type from the tensor, and a
-tensor is converted to it. -/
-partial def choiceBesideDouble? (env : Env) (other choice : TSyntax `tritonExpr) :
-    MacroM (Option (TSyntax `tritonExpr)) := do
-  let rec numbers (e : TSyntax `tritonExpr) : Bool := match Constants.choiceParts? e with
-    | some (a, c, b) => staticConditionSyntax env c && (numbers a || numbers b)
-    | none => isPythonNumber env e
-  let rec double (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
-    if let some (a, c, b) := Constants.choiceParts? e then
-      let a ← double a
-      let b ← double b
-      return ← `(tritonExpr| ($a if $c else $b))
-    if isPythonNumber env e then `(tritonExpr| tl.full([], $e, tl.float64))
-    else `(tritonExpr| tl.cast($e, tl.float64))
-  let rec go (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
-    if Constants.isChoice e then
-      if numbers e then return some (← double e) else return none
+/-- A choice on constexprs with a Python number in a branch, where `use` needs a
+number of one type on every path (`NumberUse`): the choice with the type that
+Triton 3.7.1 gives the number alone there written at each value. This is the
+one place that types such a number. `others` are the operands beside it.
+`none` where the choice as it stands has these types already: every value fp32,
+or numbers without a tensor that no rounding changes. An error where the type of
+the result would depend on the constexprs. -/
+partial def typedNumberChoice? (env : Env) (use : NumberUse) (others : List (TSyntax `tritonExpr))
+    (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
+  unless Constants.isChoice e do
     match e with
-    | `(tritonExpr| ($e:tritonExpr)) => return ← (← go e).mapM fun e => `(tritonExpr| ($e))
-    | `(tritonExpr| -$e:tritonExpr) => return ← (← go e).mapM fun e => `(tritonExpr| -($e))
+    | `(tritonExpr| ($e:tritonExpr)) =>
+        return ← (← typedNumberChoice? env use others e).mapM fun e => `(tritonExpr| ($e))
+    | `(tritonExpr| -$e:tritonExpr) =>
+        return ← (← typedNumberChoice? env use others e).mapM fun e => `(tritonExpr| -($e))
     | _ => return none
-  let some typed ← go choice | return none
-  return if (← floatingType? env other).any (·.1 == 3) then some typed else none
+  let some values := staticValues? env e | return none
+  let (numbers, tensors) := values.partition (isPythonNumber env)
+  if numbers.isEmpty then return none
+  let isFloat (e : TSyntax `tritonExpr) : Bool := floatConstantSyntax e || (namedPythonFloat? e).isSome
+  -- The place in Triton's order of the widest float beside the choice.
+  let mut beside : Option Nat := none
+  for other in others do
+    if let some (floating, rank, dtype) ← numberOrFloatingTensor? env other then
+      unless tensors.isEmpty || (floating && rank == 2) do rejectNumberOrTensor other dtype
+    if let some (rank, _) ← floatingType? env other then
+      beside := some (max rank (beside.getD 0))
+  let types ← tensors.mapM (floatingType? env)
+  let ranks := types.filterMap fun type => type.map (·.1)
+  -- A choice with an fp32 number is computed in fp32, which holds the integers
+  -- up to 2^24; each value of a larger one has to be typed.
+  let large := numbers.any fun number => (integerLiteral? number).any (·.natAbs > 2 ^ 24)
+  let allFP32 := ranks.length == types.length && ranks.all (· == 2) && !large
+  let target : Nat ← match use, beside with
+    | .conversion, _ =>
+        if tensors.isEmpty && !(large && numbers.any isFloat) then return none
+        if !tensors.isEmpty && (allFP32 || ranks.length != types.length) then return none
+        -- fp64 holds every int32 too.
+        pure (if ranks.contains 3 || !numbers.all isFloat then 3 else 2)
+    -- Integers alone are converted one by one already.
+    | .fill _, _ => if ranks.isEmpty then return none else pure 0
+    | _, none => return none
+    | .comparison, some rank =>
+        if ranks.length != types.length then return none
+        if tensors.isEmpty then
+          unless rank < 2 || rank == 3 && large && numbers.any isFloat do return none
+        else if rank == 2 && allFP32 then return none
+        pure (ranks.foldl max (max rank 2))
+    | use, some rank =>
+        if tensors.isEmpty then
+          let changed := match use with
+            | .arithmetic => rank == 3 || (rank < 2 && !numbers.all heldByNarrowFloats)
+            | .quotient => rank == 3
+            | _ => (rank < 2 && !numbers.all isFloat) || (rank == 3 && large && numbers.any isFloat)
+          unless changed do return none
+        else if rank == 2 && allFP32 then return none
+        -- The type of the result on the path of each value.
+        let result (number floating : Bool) (own : Nat) : Nat := match use with
+          | .arithmetic => max rank own
+          | .quotient => max (max rank own) 2
+          | _ =>
+              if number then (if floating || rank == 0 then max rank 2 else rank)
+              else if (rank == 0 || own == 0) && max rank own ≤ 1 then 2 else max rank own
+        let target := match numbers with
+          | number :: _ => result Bool.true (isFloat number) 0
+          | [] => rank
+        for number in numbers do
+          unless result Bool.true (isFloat number) 0 == target do
+            if let some type := types.findSome? id then rejectNumberOrTensor e type.2
+            -- Only beside fp16: a float makes the result fp32, and an integer keeps it.
+            Macro.throwErrorAt e "conditional expression: for some values of the constexprs this is a Python float and \
+              for others a Python integer, and beside a tl.float16 tensor the result is fp32 for the float and fp16 for \
+              the integer; write the integer as a float"
+        for type in types do
+          match type with
+          | some (own, dtype) => unless result Bool.false Bool.false own == target do rejectNumberOrTensor e dtype
+          -- An integer tensor beside a float of 32 bits or fewer has rules of its own.
+          | none => unless use matches .arithmetic | .quotient && target == 3 do return none
+        pure target
+  let dtype ← match use with
+    | .fill dtype => pure dtype
+    | _ => floatDTypeOfRank target
+  let typed (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+    let number := isPythonNumber env e
+    if use matches .arithmetic | .quotient | .fill _ then
+      if number then return ← `(tritonExpr| tl.full([], $e, $dtype:tritonDType))
+      return ← `(tritonExpr| tl.cast($e, $dtype:tritonDType))
+    if number then
+      -- A Python integer is an int32 tensor, which becomes fp16 beside one.
+      if beside == some 1 && !isFloat e then
+        return ← `(tritonExpr| tl.cast(tl.cast($e, tl.float16), $dtype:tritonDType))
+      return ← `(tritonExpr| tl.cast($e, $dtype:tritonDType))
+    if (← floatingType? env e).any (·.1 == target) then return e
+    `(tritonExpr| tl.cast($e, $dtype:tritonDType))
+  let rec go (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+    let some (a, c, b) := Constants.choiceParts? e | typed e
+    let a ← go a
+    let b ← go b
+    `(tritonExpr| ($a if $c else $b))
+  return some (← go e)
 
 /-- Whether `i += e` and the like are expanded as `i = i + e`: a Bool variable
-changes its type, and a choice of numbers takes the type of an fp64 variable. -/
-partial def updateIsOperation (env : Env) (i : Ident) (e : TSyntax `tritonExpr) : MacroM Bool := do
+changes its type, and a choice of numbers takes the type of the variable. -/
+partial def updateIsOperation (env : Env) (i : Ident) (e : TSyntax `tritonExpr)
+    (use : NumberUse := .arithmetic) : MacroM Bool := do
   if (env.find? (·.1 == i.getId.toString)).any (·.2.1 == .bool) then return Bool.true
-  return (← choiceBesideDouble? env (← `(tritonExpr| $i:ident)) e).isSome
+  return (← typedNumberChoice? env use [← `(tritonExpr| $i:ident)] e).isSome
 
-/-- `choiceBesideDouble?` at the operations that give a Python number the type
-of the tensor beside it. -/
-partial def doubleChoiceOperand? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
-  let pair (a b : TSyntax `tritonExpr) (build : TSyntax `tritonExpr → TSyntax `tritonExpr → MacroM (TSyntax `tritonExpr)) := do
-    if let some a ← choiceBesideDouble? env b a then return some (← build a b)
-    if let some b ← choiceBesideDouble? env a b then return some (← build a b)
+/-- `typedNumberChoice?` at the operands of an expression. -/
+partial def typedNumberOperand? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
+  let args := stx.raw.getArgs
+  let replaced (i : Nat) (use : NumberUse) (others : List (TSyntax `tritonExpr)) := do
+    let some typed ← typedNumberChoice? env use others ⟨args[i]!⟩ | return none
+    return some (⟨stx.raw.setArg i typed.raw⟩ : TSyntax `tritonExpr)
+  let among (use : NumberUse) (places : List Nat) := do
+    for i in places do
+      if let some out ← replaced i use ((places.filter (· != i)).map fun j => ⟨args[j]!⟩) then return some out
     return none
   match stx with
-  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => pair a b fun a b => `(tritonExpr| $a + $b)
-  | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) => pair a b fun a b => `(tritonExpr| $a - $b)
-  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => pair a b fun a b => `(tritonExpr| $a * $b)
-  | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) => pair a b fun a b => `(tritonExpr| $a / $b)
-  | `(tritonExpr| tl.where($c:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
-      pair a b fun a b => `(tritonExpr| tl.where($c, $a, $b))
-  | _ => return none
+  | `(tritonExpr| $_:tritonExpr + $_:tritonExpr) | `(tritonExpr| $_:tritonExpr - $_:tritonExpr)
+  | `(tritonExpr| $_:tritonExpr * $_:tritonExpr) => among .arithmetic [0, 2]
+  | `(tritonExpr| $_:tritonExpr / $_:tritonExpr) => among .quotient [0, 2]
+  | `(tritonExpr| tl.where($_:tritonExpr, $_:tritonExpr, $_:tritonExpr)) => among .arithmetic [3, 5]
+  | `(tritonExpr| $_:tritonExpr < $_:tritonExpr) | `(tritonExpr| $_:tritonExpr > $_:tritonExpr)
+  | `(tritonExpr| $_:tritonExpr <= $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >= $_:tritonExpr)
+  | `(tritonExpr| $_:tritonExpr == $_:tritonExpr) | `(tritonExpr| $_:tritonExpr != $_:tritonExpr) =>
+      among .comparison [0, 2]
+  | `(tritonExpr| tl.maximum($_:tritonExpr, $_:tritonExpr))
+  | `(tritonExpr| tl.minimum($_:tritonExpr, $_:tritonExpr)) => among .extremum [1, 3]
+  | `(tritonExpr| tl.clamp($_:tritonExpr, $_:tritonExpr, $_:tritonExpr))
+  | `(tritonExpr| tl.fma($_:tritonExpr, $_:tritonExpr, $_:tritonExpr)) => among .extremum [1, 3, 5]
+  | `(tritonExpr| tl.cast($_:tritonExpr, $_:tritonDType))
+  | `(tritonExpr| tl.implicit_store_cast($_:tritonExpr, $_:tritonDType)) => replaced 1 .conversion []
+  | _ =>
+  let head := args[0]?.elim "" fun arg => if arg.isAtom then arg.getAtomVal.trimAscii.toString else ""
+  if head == "tl.full(" then
+    let places := (List.range args.size).filter fun i =>
+      !args[i]!.isAtom && !args[i]!.isIdent && !args[i]!.isOfKind nullKind
+    let chosen := places.filter fun i => (staticValues? env (withoutSign ⟨args[i]!⟩)).isSome
+    let ([value], [_, _]) := (chosen, places) | return none
+    let some type := places.find? (· != value) | return none
+    return ← replaced value (.fill ⟨args[type]!⟩) []
+  return none
 
 /-- `tl.__python_integer(n, dtype)`: a Python integer as a value of that
 type. Outside the type it has no value, since Triton rejects the program. -/
@@ -2150,7 +2247,10 @@ partial def promotePair? (env : Env) (a b : TSyntax `tritonExpr) (integers float
       MacroM (Option (TSyntax `tritonExpr)) := do
     let target? : Option (TSyntax `tritonDType) ← match type with
       | some (.tensor signed width) => pure (some (← integerDTypeSyntax signed width))
-      | some .python => if literal e then pure none else pure (some (← `(tritonDType| tl.int32)))
+      -- The integer is a tensor of its own type there (`to_tensor`).
+      | some .python => if literal e then pure none else
+          let (signed, width) := (literalTensorType? other).getD (Bool.true, 32)
+          pure (some (← integerDTypeSyntax signed width))
       | some .bool => pure none
       | none =>
           if floatConstantSyntax other then
@@ -2201,6 +2301,22 @@ partial def promotePair? (env : Env) (a b : TSyntax `tritonExpr) (integers float
       let some (3, double) ← floatType? a | return none
       return some (a, ← `(tritonExpr| ($b).to($double:tritonDType)))
   | _, _ => return none
+
+/-- `+` and `*` of a Bool tensor and a written integer outside int32: the Bool tensor
+takes the integer's own type. Beside an int32 one the lowering converts it. -/
+partial def boolBesideLargeInteger? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
+  let large (a b : TSyntax `tritonExpr) : Bool :=
+    let one (tensor number : TSyntax `tritonExpr) : Bool := operandInteger? env tensor == some .bool &&
+      (literalTensorType? number).any (· != (Bool.true, 32))
+    one a b || one b a
+  match stx with
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) =>
+      unless large a b do return none
+      return ← (← promotePair? env a b).mapM fun (a, b) => `(tritonExpr| $a + $b)
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) =>
+      unless large a b do return none
+      return ← (← promotePair? env a b).mapM fun (a, b) => `(tritonExpr| $a * $b)
+  | _ => return none
 
 /-- The operands of `tl.join`, `tl.interleave` and `tl.cat`. Triton
 3.7.1 does not promote there: the result has the type of the first operand, and
@@ -2324,7 +2440,10 @@ partial def promoteOperands? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (O
           return some (← `(tritonExpr| tl.cdiv($a, $b)))
       | some .bool, some .python =>
           if boolLiteralSyntax env a || staticConditionSyntax env a then return none
-          return some (← `(tritonExpr| tl.cdiv(($a).to(tl.int32), $b)))
+          -- `b - 1` is the integer beside the Bool tensor.
+          let (signed, width) := ((integerLiteral? b).bind fun n => integerTensorType? (n - 1)).getD (Bool.true, 32)
+          let type ← integerDTypeSyntax signed width
+          return some (← `(tritonExpr| tl.cdiv(($a).to($type:tritonDType), $b)))
       | some (.tensor signed width), some .bool =>
           if boolLiteralSyntax env b then return none
           if (promoteIntegerTypes (signed, width) (Bool.true, 32)).1 then
@@ -2532,7 +2651,7 @@ partial def checkStaticChoiceOperand (env : Env) (stx : TSyntax `tritonExpr) : M
     | `(tritonExpr| ($e:tritonExpr)) => mixed e
     | _ => Bool.false
   let operands := stx.raw.getArgs.toList.filterMap fun arg =>
-    if arg.isAtom then none else some (⟨arg⟩ : TSyntax `tritonExpr)
+    if arg.isAtom || arg.isIdent || arg.isOfKind nullKind then none else some (⟨arg⟩ : TSyntax `tritonExpr)
   let keepsPaths := match stx with
     | `(tritonExpr| ($_:tritonExpr)) | `(tritonExpr| -$_:tritonExpr)
     | `(tritonExpr| ($_:tritonExpr if $_:tritonExpr else $_:tritonExpr))
@@ -2573,6 +2692,8 @@ partial def expandPythonForm? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (
       -- Under a condition that is a tensor Triton makes each branch a tensor
       -- on its own and requires one type (`visit_IfExp`).
       unless staticConditionSyntax env c do
+        checkNumberOrTensor env a
+        checkNumberOrTensor env b
         match integerTypeIn env none a,
             integerTypeIn env none b with
         | some x, some y =>
@@ -2622,6 +2743,7 @@ partial def expandPythonForm? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (
 partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut := do
   rejectIntegerFunctionArgument env stx
   rejectConstantMember env stx
+  if let some typed ← typedNumberOperand? env stx then return ← expandExprCore env typed
   checkStaticChoiceOperand env stx
   if let some random ← expandRandomLibraryExpr? env stx then return random
   if let some out ← expandIndexNumber env stx then return out
@@ -2629,12 +2751,10 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
     return ← expandTypedNumber env number dtype
   if let some counted ← constantBoolBesideInteger? env stx then return ← expandExprCore env counted
   if let some typed ← typeNumberBesideUnsigned? env stx then return ← expandExprCore env typed
-  if let some typed ← doubleChoiceOperand? env stx then return ← expandExprCore env typed
   if let some shifted ← shiftByBool? env stx then return ← expandExprCore env shifted
   checkPythonIntegerBesideTensor env stx
   -- Triton 3.7.1 makes both operands of a comparison, `tl.maximum` and
-  -- `tl.minimum` tensors and promotes them, and so it does for a Python
-  -- integer beside a Bool tensor. A written integer of an unsigned type
+  -- `tl.minimum` tensors and promotes them. A written integer of an unsigned type
   -- (2^31 and above) converts a signed, a narrower or a Bool operand to that
   -- type: the conversion is written here so that the operation is the
   -- unsigned one.
@@ -2644,12 +2764,12 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       | some (Bool.false, width) => some width
       | _ => none
     else none
-  let convertBeside (literal other : TSyntax `tritonExpr) (boolOnly : Bool) :
+  let convertBeside (literal other : TSyntax `tritonExpr) :
       MacroM (Option (TSyntax `tritonExpr)) := do
     let some width := unsignedLiteral literal | return none
     let convert : Bool := match integerType? env other with
       | some (.tensor signed otherWidth) =>
-          !boolOnly && (promoteIntegerTypes (signed, otherWidth) (Bool.false, width) != (signed, otherWidth))
+          (promoteIntegerTypes (signed, otherWidth) (Bool.false, width) != (signed, otherWidth))
       | some .bool => Bool.true
       | _ => Bool.false
     if !convert then return none
@@ -2677,54 +2797,42 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
   let promoted? : Option (TSyntax `tritonExpr) ← (do
     match stx with
     | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) =>
-        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| $a2 < $b))
-        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| $a < $b2))
+        if let some a2 ← convertBeside b a then return some (← `(tritonExpr| $a2 < $b))
+        if let some b2 ← convertBeside a b then return some (← `(tritonExpr| $a < $b2))
         return none
     | `(tritonExpr| $a:tritonExpr > $b:tritonExpr) =>
-        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| $a2 > $b))
-        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| $a > $b2))
+        if let some a2 ← convertBeside b a then return some (← `(tritonExpr| $a2 > $b))
+        if let some b2 ← convertBeside a b then return some (← `(tritonExpr| $a > $b2))
         return none
     | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) =>
-        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| $a2 <= $b))
-        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| $a <= $b2))
+        if let some a2 ← convertBeside b a then return some (← `(tritonExpr| $a2 <= $b))
+        if let some b2 ← convertBeside a b then return some (← `(tritonExpr| $a <= $b2))
         return none
     | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr) =>
-        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| $a2 >= $b))
-        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| $a >= $b2))
+        if let some a2 ← convertBeside b a then return some (← `(tritonExpr| $a2 >= $b))
+        if let some b2 ← convertBeside a b then return some (← `(tritonExpr| $a >= $b2))
         return none
     | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) =>
-        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| $a2 == $b))
-        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| $a == $b2))
+        if let some a2 ← convertBeside b a then return some (← `(tritonExpr| $a2 == $b))
+        if let some b2 ← convertBeside a b then return some (← `(tritonExpr| $a == $b2))
         return none
     | `(tritonExpr| $a:tritonExpr != $b:tritonExpr) =>
-        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| $a2 != $b))
-        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| $a != $b2))
+        if let some a2 ← convertBeside b a then return some (← `(tritonExpr| $a2 != $b))
+        if let some b2 ← convertBeside a b then return some (← `(tritonExpr| $a != $b2))
         return none
     | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr)) =>
         if let some a2 ← numberTensor a b then return some (← `(tritonExpr| tl.maximum($a2, $b)))
         if let some a2 ← namedTensor a b then return some (← `(tritonExpr| tl.maximum($a2, $b)))
         if let some b2 ← namedTensor b a then return some (← `(tritonExpr| tl.maximum($a, $b2)))
-        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| tl.maximum($a2, $b)))
-        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| tl.maximum($a, $b2)))
+        if let some a2 ← convertBeside b a then return some (← `(tritonExpr| tl.maximum($a2, $b)))
+        if let some b2 ← convertBeside a b then return some (← `(tritonExpr| tl.maximum($a, $b2)))
         return none
     | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr)) =>
         if let some a2 ← numberTensor a b then return some (← `(tritonExpr| tl.minimum($a2, $b)))
         if let some a2 ← namedTensor a b then return some (← `(tritonExpr| tl.minimum($a2, $b)))
         if let some b2 ← namedTensor b a then return some (← `(tritonExpr| tl.minimum($a, $b2)))
-        if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| tl.minimum($a2, $b)))
-        if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| tl.minimum($a, $b2)))
-        return none
-    | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) =>
-        if let some a2 ← convertBeside b a Bool.true then return some (← `(tritonExpr| $a2 + $b))
-        if let some b2 ← convertBeside a b Bool.true then return some (← `(tritonExpr| $a + $b2))
-        return none
-    | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) =>
-        if let some a2 ← convertBeside b a Bool.true then return some (← `(tritonExpr| $a2 - $b))
-        if let some b2 ← convertBeside a b Bool.true then return some (← `(tritonExpr| $a - $b2))
-        return none
-    | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) =>
-        if let some a2 ← convertBeside b a Bool.true then return some (← `(tritonExpr| $a2 * $b))
-        if let some b2 ← convertBeside a b Bool.true then return some (← `(tritonExpr| $a * $b2))
+        if let some a2 ← convertBeside b a then return some (← `(tritonExpr| tl.minimum($a2, $b)))
+        if let some b2 ← convertBeside a b then return some (← `(tritonExpr| tl.minimum($a, $b2)))
         return none
     | `(tritonExpr| tl.abs($a:tritonExpr)) =>
         if let some a2 ← numberTensor? a then return some (← `(tritonExpr| tl.abs($a2)))
@@ -2779,7 +2887,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
         let b2 ← operand b ownB
         return some (← `(tritonExpr| tl.umulhi($a2, $b2)))
     | _ => return none)
-  if let some promoted := promoted? then return ← expandExprCore env promoted
+  if let some promoted := promoted? <|> (← boolBesideLargeInteger? env stx) then return ← expandExprCore env promoted
   if let some converted ← namedIntegerOperand? env stx then return ← expandExprCore env converted
   if let some promoted ← promoteOperands? env stx then return ← expandExprCore env promoted
   if let some out ← expandPythonForm? env stx then return out

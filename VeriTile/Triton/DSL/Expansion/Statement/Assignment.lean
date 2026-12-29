@@ -1052,7 +1052,7 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
   | `(tritonStmt| $i:ident /= $e:tritonExpr) => do
       let nameLit ← identAsStr i
       let name := i.getId.toString
-      if (← choiceBesideDouble? site.env (← `(tritonExpr| $i:ident)) e).isSome then
+      if ← updateIsOperation site.env i e .quotient then
         return ← site.expandStatement (← `(tritonStmt| $i:ident = $i:ident / ($e)))
       unless site.env.any (fun entry => entry.1 == name) do
         Macro.throwError ("`/=`: unknown identifier `" ++ name ++ "`")

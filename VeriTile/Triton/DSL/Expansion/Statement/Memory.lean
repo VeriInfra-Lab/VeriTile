@@ -226,6 +226,9 @@ type; from 2^24 on it is made an integer tensor first, as in Triton. -/
 def largeLiteral (v : TSyntax `tritonExpr) : Bool := (integerLiteral? v).any fun value => value.natAbs > 2 ^ 24
 
 partial def atomicOperand (site : StatementSite) (op : String) (p v : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+  -- An atomic converts its operand, and `tl.atomic_cas` takes it as it is.
+  let v ← if op == "tl.atomic_cas" then do checkNumberOrTensor site.env v; pure v
+    else pure ((← typedNumberChoice? site.env .conversion [] v).getD v)
   let width? := unsignedPointerWidth? site.env p
   let pointed? := Inference.pointerIntegerType? site.pointers p
   -- `tl.atomic_cas` compares and stores the bits of elements of 16 bits too.
@@ -409,6 +412,8 @@ def storeStatement (site : StatementSite) (p v : TSyntax `tritonExpr) (kwargs : 
   let v := if !block || (site.pointerDTypeHint p).isNone then v else match v with
     | `(tritonExpr| tl.implicit_store_cast($value:tritonExpr, $_:tritonDType)) => value
     | _ => v
+  let v ← if block then do checkNumberOrTensor site.env v; pure v
+    else pure ((← typedNumberChoice? site.env .conversion [] v).getD v)
   let signedWidth? := signedWidthIn site.env v
   let v ← if !block && site.float64Pointer p && largeLiteral v then `(tritonExpr| tl.full([], $v, tl.float64))
     else if block then pure v else site.unsignedStoredValue p v

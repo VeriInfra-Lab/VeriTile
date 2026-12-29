@@ -598,6 +598,7 @@ globs = [
   "tests.lean.PointerSubtraction",
   "tests.lean.PointerVariables",
   "tests.lean.PythonConstants",
+  "tests.lean.NumbersInChoices",
   "tests.lean.PythonIntegerOperators",
   "tests.lean.TypesOfNumbers",
   "tests.lean.LoadsThroughVariables",

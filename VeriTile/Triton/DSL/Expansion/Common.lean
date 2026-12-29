@@ -1062,13 +1062,16 @@ partial def integerLiteral? : TSyntax `tritonExpr → Option Int
 /-- The type Triton 3.7.1 gives a Python integer that it makes a tensor on
 its own (`to_tensor_type`): the first of int32, uint32, int64 and uint64 that
 holds it. Signedness and width. -/
+def integerTensorType? (n : Int) : Option (Bool × Nat) :=
+  if -(2 : Int) ^ 31 ≤ n && n < (2 : Int) ^ 31 then some (Bool.true, 32)
+  else if 0 ≤ n && n < (2 : Int) ^ 32 then some (Bool.false, 32)
+  else if -(2 : Int) ^ 63 ≤ n && n < (2 : Int) ^ 63 then some (Bool.true, 64)
+  else if 0 ≤ n && n < (2 : Int) ^ 64 then some (Bool.false, 64)
+  else none
+
+/-- That type of a written integer. -/
 def literalTensorType? (e : TSyntax `tritonExpr) : Option (Bool × Nat) :=
-  (integerLiteral? e).bind fun n =>
-    if -(2 : Int) ^ 31 ≤ n && n < (2 : Int) ^ 31 then some (Bool.true, 32)
-    else if 0 ≤ n && n < (2 : Int) ^ 32 then some (Bool.false, 32)
-    else if -(2 : Int) ^ 63 ≤ n && n < (2 : Int) ^ 63 then some (Bool.true, 64)
-    else if 0 ≤ n && n < (2 : Int) ^ 64 then some (Bool.false, 64)
-    else none
+  (integerLiteral? e).bind integerTensorType?
 
 /-- Triton 3.7.1 `integer_promote_impl` on two integer types. -/
 def promoteIntegerTypes (a b : Bool × Nat) : Bool × Nat :=
@@ -1243,10 +1246,19 @@ partial def compileTimeConstant (env : Env) : TSyntax `tritonExpr → Bool
 
 /-- `tl.reshape(K, …)`, `K[None]` and the like on a compile-time constant do
 not compile in Triton 3.7.1; `tl.expand_dims(K, 0)` does. -/
-def rejectCompileTimeConstant (env : Env) (what : String) (e : TSyntax `tritonExpr) : MacroM Unit := do
+partial def rejectCompileTimeConstant (env : Env) (what : String) (e : TSyntax `tritonExpr) : MacroM Unit := do
   if compileTimeConstant env e then
     Macro.throwErrorAt e (what ++ ": a compile-time constant is not a tensor; Triton rejects this. " ++
       "Assign it to a variable first")
+  if onSomePath e then
+    Macro.throwErrorAt e (what ++ ": this is a compile-time constant for some values of the constexprs, and " ++
+      "Triton rejects those kernels. Assign it to a variable first")
+where
+  onSomePath : TSyntax `tritonExpr → Bool
+    | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| -$e:tritonExpr) => onSomePath e
+    | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+        staticConditionSyntax env c && [a, b].any fun e => compileTimeConstant env e || onSomePath e
+    | _ => Bool.false
 
 /-- A Triton integer type, a Bool, or a Python integer, which has no type
 until it meets a tensor or is assigned. -/
@@ -2147,14 +2159,48 @@ partial def isPythonNumber (env : Env) (e : TSyntax `tritonExpr) : Bool :=
     | _ => Bool.false
 
 /-- Triton 3.7.1 rejects `/`, `//` and `%` of a signed and an unsigned
-operand. A Bool tensor is unsigned there, and a Python integer beside it is
-int32; beside an integer tensor a Python integer takes that tensor's type. -/
+operand. A Bool tensor is unsigned there, and a Python integer beside it has its
+own type (`literalTensorType?`); beside an integer tensor a Python integer takes
+that tensor's type. -/
 def dividesSignedByUnsigned (env : Env) (a b : TSyntax `tritonExpr) : Bool :=
   match operandInteger? env a, operandInteger? env b with
   | some (.tensor signed _), some (.tensor signed' _) => signed != signed'
   | some .bool, some (.tensor signed _) | some (.tensor signed _), some .bool => signed
-  | some .bool, some .python | some .python, some .bool => Bool.true
+  | some .bool, some .python => ((literalTensorType? b).map (·.1)).getD Bool.true
+  | some .python, some .bool => ((literalTensorType? a).map (·.1)).getD Bool.true
   | _, _ => Bool.false
+
+/-- What Triton 3.7.1 makes of a Python number that an operation or a statement
+takes. -/
+inductive NumberUse where
+  /-- `+`, `-`, `*` and `tl.where`: the number has the type of the tensor beside it
+  (`binary_op_type_checking_impl`). -/
+  | arithmetic
+  /-- `/`: the same, after a bf16 or fp16 tensor has become fp32 (`truediv`). -/
+  | quotient
+  /-- `tl.maximum`, `tl.minimum`, `tl.clamp` and `tl.fma`: the number is a tensor of its
+  own first (`to_tensor`), fp32 for a float, and the operands are promoted. -/
+  | extremum
+  /-- A comparison: the same, with a Bool for a result. -/
+  | comparison
+  /-- A conversion of that tensor to a type that the statement names: `tl.cast`, a
+  stored value, the operand of an atomic, and `other=` of a load. -/
+  | conversion
+  /-- The value of `tl.full`: the number has the type that is written. -/
+  | fill (dtype : TSyntax `tritonDType)
+
+/-- The floating type at a place in Triton's order: bf16, fp16, fp32, fp64. -/
+def floatDTypeOfRank : Nat → MacroM (TSyntax `tritonDType)
+  | 0 => `(tritonDType| tl.bfloat16)
+  | 1 => `(tritonDType| tl.float16)
+  | 2 => `(tritonDType| tl.float32)
+  | _ => `(tritonDType| tl.float64)
+
+/-- Whether bf16 and fp16 both hold a written number; `false` where this simple
+test cannot tell. -/
+def heldByNarrowFloats (e : TSyntax `tritonExpr) : Bool :=
+  (pythonConstant? e).any fun (_, n, d) =>
+    (n.natAbs ≤ 256 * d && n % d == 0) || (n.natAbs ≤ 2 * d && n * 128 % d == 0)
 
 /-- The error for `/`, `//` and `%` of operands of different signedness. -/
 def mixedSignDivision {α : Type} (ctx : String) : MacroM α :=
@@ -2340,9 +2386,6 @@ def rejectPythonIntegerOutOfRange (env : Env) (stx : TSyntax `tritonExpr)
   let check (tensor literal : TSyntax `tritonExpr) : MacroM Unit := do
     let some value := writtenIntegerValue? literal | return
     let some (signed, width) := tensorIntegerType? env tensor integer | return
-    if operandInteger? env tensor == some .bool && !(-(2 ^ 31) ≤ value && value < 2 ^ 31) then
-      Macro.throwErrorAt literal ("Python integer " ++ toString value ++ " beside a Bool tensor: the DSL supports only \
-        an int32 value here. Write `tl.to_tensor(" ++ toString value ++ ")` and convert the Bool tensor to its type")
     let name := (if signed then "int" else "uint") ++ toString width
     let (low, high) : Int × Int :=
       if signed then (-(2 ^ (width - 1) : Int), 2 ^ (width - 1) - 1) else (0, 2 ^ width - 1)

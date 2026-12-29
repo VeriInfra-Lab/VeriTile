@@ -252,6 +252,21 @@ def pythonNumberThroughFP32 (env : Env) (source : TSyntax `tritonExpr) (e : EOut
         (Op.constFloat FloatDType.fp32 $v)) }
   | _ => return e
 
+/-- The place in Triton's order of the floating element type that `other=` is
+converted to, when `other` is a choice on constexprs with a Python number on some
+path and a tensor on another, or, for fp64, numbers alone. -/
+private def loadedChoice? (env : Env) (fp64 : Bool) (dtype : DInfo)
+    (other : TSyntax `tritonExpr) : Option Nat := do
+  let values ← staticValues? env (withoutSign other)
+  unless values.any (isPythonNumber env) do none
+  let rank ← match dtype with
+    | .bf16 => some 0
+    | .fp16 => some 1
+    | .fp32 => some 2
+    | .real => if fp64 then some 3 else none
+    | _ => none
+  if rank != 3 && values.all (isPythonNumber env) then none else some rank
+
 /-- `elementType` is the element type of the pointer. A load whose `dtype=` is
 written has it there already. -/
 partial def expandLoad (expandExpr : ExprExpander)
@@ -455,6 +470,14 @@ partial def expandLoad (expandExpr : ExprExpander)
                   | _ => pure other
             | _ => pure other
           let source := other
+          -- A choice on constexprs with a Python number in it is converted as
+          -- `tl.cast` converts it (`typedNumberChoice?`).
+          let fp64 : Bool := outDType == .real && (dtype? == some .real || fp64Storage)
+          let other ← match loadedChoice? env fp64 outDType other with
+            | none => pure other
+            | some rank => do
+                let type ← floatDTypeOfRank rank
+                `(tritonExpr| tl.cast($other, $type:tritonDType))
           -- A named integer takes the element type, as a written one does.
           let other ←
             if [DInfo.int, .int8, .int32, .nat].contains outDType then
@@ -516,8 +539,7 @@ partial def expandLoad (expandExpr : ExprExpander)
           -- (Narrow storage already takes the fp32 value where rounding
           -- through fp32 differs.)
           let other' ← do
-            let floatStorage := outDType == .real && (dtype? == some .real || fp64Storage)
-            if !floatStorage then pure other'
+            if !fp64 then pure other'
             else pythonNumberThroughFP32 env source other' (fp64 := Bool.true)
           -- Triton converts `other` to the pointer element dtype, including
           -- signed integer narrowing before a masked value enters the program.
