@@ -582,6 +582,27 @@ example (T L : RegionName) : ComputeKernel := triton (T : *i1, L : *i64) {
   tl.store(L, t & 99999999999999999999)
 }
 
+/-! ### A `tl.static_range` loop is written out where an iteration changes a type
+
+Triton unrolls the loop, so both values of `b` have a kernel. -/
+
+example (L : RegionName) (b : Bool) : (triton (L : *i64, W : i64) {
+    y = W
+    for s in tl.static_range(2):
+        if b:
+            y = 2
+    tl.store(L, 3)
+  }).surfaceBody = (triton (L : *i64, W : i64) {
+    y = W
+    s = 0
+    if b:
+        y = 2
+    s = 1
+    if b:
+        y = 2
+    tl.store(L, 3)
+  }).surfaceBody := rfl
+
 #guard_msgs (drop info) in
 #auditModuleAxioms
 

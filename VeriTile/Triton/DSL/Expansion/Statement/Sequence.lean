@@ -1073,7 +1073,9 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                     let written := PythonForms.writtenNames st.raw
                     let inside := (place.find? fun node => node.isIdent && written.contains node.getId.eraseMacroScopes).isSome
                     let key := writtenPerPathKey place
-                    if inside || env.any (·.1 == key) then
+                    -- Triton writes the iterations of `tl.static_range` out, so a variable may
+                    -- change its type there: the failure is not Triton's on that path.
+                    if inside || isStaticLoop st.raw || env.any (·.1 == key) then
                       Macro.throwErrorAt st (message.drop failureOnPathPrefix.length).toString
                     return ← expandPerPath ((key, .nat, .scalar, none) :: entryEnv) pinned intPinned fpSource facts condition
                       ⟨← pathUnder condition Bool.true st.raw⟩ ⟨← pathUnder condition Bool.false st.raw⟩ rest
