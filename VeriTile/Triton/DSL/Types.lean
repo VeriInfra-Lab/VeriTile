@@ -112,6 +112,8 @@ inductive TTy where
   | tensor (elem : Elem)
   | ptr (elem : Elem)
   | blockPtr (elem : Elem)
+  /-- What `tl.make_tensor_descriptor` gives. -/
+  | descriptor (elem : Elem)
   /-- A `constexpr` number, which has no element type yet. -/
   | py (number : PyNum)
   | none
@@ -125,6 +127,7 @@ def TTy.describe : TTy → String
   | .tensor e => e.name
   | .ptr e => s!"a pointer to {e}"
   | .blockPtr e => s!"a block pointer to {e}"
+  | .descriptor e => s!"a tensor descriptor of {e}"
   | .py n => n.describe
   | .none => "None"
   | .dtype e => s!"the dtype {e}"
@@ -150,7 +153,8 @@ inductive RejectKind where
 structure Reject where
   /-- For several cases, what is true of all of them. -/
   kind : RejectKind
-  /-- The operation with the types of its operands. -/
+  /-- The operation with the types of its operands. It is empty if the reason is a
+  whole sentence, such as "`x` is not defined". -/
   subject : String
   reason : String
   /-- The case in which this error arises. -/
@@ -166,7 +170,7 @@ def _root_.VeriTile.Triton.DSL.Fact.describe : Fact → String
 
 def Reject.message (r : Reject) : String :=
   let removed := "Triton compiles this only where its optimizer removes the operation"
-  let error := match r.one.getD r.kind with
+  let error := if r.subject.isEmpty then r.reason else match r.one.getD r.kind with
     | .tritonRejects => s!"Triton rejects {r.subject}: {r.reason}"
     | .rejectedUnlessRemoved => s!"{r.subject} is not supported: {r.reason}. {removed}"
     | .unsupported => s!"{r.subject} is not supported: {r.reason}"
@@ -1116,10 +1120,15 @@ def descriptorStore (memory value : Elem) : Rule Use :=
     if memory == .int1 then reject "it cannot hold int1"
     return { route := ← castRoute value memory }
 
-/-- `atomic_add` of a tensor descriptor casts nothing (S 1125-1131). -/
-def descriptorAtomicAdd (memory value : Elem) : Rule Unit :=
-  within s!"an atomic_add of {value} through a tensor descriptor of {memory}" do
-    unless [Elem.uint32, .int32, .uint64, .fp32, .fp16, .bf16].contains memory do
+/-- The atomic operations of a tensor descriptor cast nothing (S 1125-1174). -/
+def descriptorAtomic (op : AtomicOp) (memory value : Elem) : Rule Unit :=
+  within s!"an atomic_{op.name} of {value} through a tensor descriptor of {memory}" do
+    let types : List Elem := match op with
+      | .add => [.uint32, .int32, .uint64, .fp32, .fp16, .bf16]
+      | .max | .min => [.uint32, .int32, .uint64, .int64, .fp16, .bf16]
+      | .and | .or | .xor => [.uint32, .int32, .uint64, .int64]
+      | .xchg => []
+    unless types.contains memory do
       reject s!"it has no version for {memory}"
     unless value.sameBits memory do reject "the value must have the type of memory; cast it"
 
@@ -1220,6 +1229,8 @@ def dot (a b : Elem) (outDType : Elem := .fp32) (acc : Option Elem := none) : Ru
 of the first operand. -/
 def joinBlocks (function : String) (a b : TTy) : Rule Elem :=
   between s!"tl.{function}" a b do
+    if let (.ptr x, .ptr y) := (a, b) then
+      if x == y then unsupported "the DSL makes no block of pointers"
     let (.tensor x, .tensor y) := (a, b) | reject "it needs two tensors"
     unless x.sameBits y do reject "the types differ; cast one of them"
     return x
@@ -1277,7 +1288,7 @@ def range (start stop : TTy) (step : TTy := .py (.int (.known 1))) : Rule Range 
       | _, _ => step
     let bound (t : TTy) : Rule Bound := do
       let (own, use) ← ownType t
-      unless own.isInt do reject s!"it needs integers, and {t} is {own}"
+      unless own.isInt do reject s!"it needs integers, and one of them is {own}"
       return ⟨own, use.constant⟩
     let (start, stop, step) := (← bound start, ← bound stop, ← bound step)
     let ends := if descending then integerPromote stop.own start.own else integerPromote start.own stop.own
@@ -1314,6 +1325,7 @@ def decides (value : PyValue Bool) : m Bool :=
 /-- Python's `bool(x)`, and `none` for a tensor. -/
 def pythonTruth : TTy → Option (PyValue Bool)
   | .tensor _ | .ptr _ | .blockPtr _ => none
+  | .descriptor _ => some (.known true)
   | .none => some (.known false)
   | .py n => some n.truth
   | .string (.known s) => some (.known !s.isEmpty)
@@ -1506,17 +1518,18 @@ def staticFor {σ} (index : Lean.Name) (indices : StaticRange) (body : PyInt →
       unless ← atLeast 1 do return before
       visits largestStaticVisits 1 (← match own 0 with | some i => body i before | none => later 0 before)
 
+end Visits
+
 /-- The statements of a list (G 497-507). Triton stops after a `return` of the
 list itself. After an `if` with a known condition it goes on, even if the chosen
 arm returns. -/
-def statements {ε σ} (isReturn : ε → Bool) (visit : σ → ε → m σ) (state : σ) : List ε → m σ
+def statements {m : Type → Type} [Monad m] {ε : Type} {σ : Type} (isReturn : ε → Bool)
+    (visit : σ → ε → m σ) (state : σ) : List ε → m σ
   | [] => pure state
   | s :: rest => do
       let state ← visit state s
       if isReturn s then return state
       statements isReturn visit state rest
-
-end Visits
 
 /-- `tl.static_assert(test, message)` (G 1575-1595). Triton visits the message only
 after the test failed and ignores an error in it, so this rule does not take it. -/
@@ -1583,7 +1596,7 @@ private def isTritonValue : TTy → Bool
 
 mutual
 private def sameType : TTy → TTy → Bool
-  | .tensor a, .tensor b | .ptr a, .ptr b | .blockPtr a, .blockPtr b => a == b
+  | .tensor a, .tensor b | .ptr a, .ptr b | .blockPtr a, .blockPtr b | .descriptor a, .descriptor b => a == b
   | .py _, .py _ => true
   | .tuple as, .tuple bs => sameTypes as bs
   | _, _ => false
@@ -1593,11 +1606,16 @@ private def sameTypes : List TTy → List TTy → Bool
   | _, _ => false
 end
 
+/-- It is a constant of Python, of which the compiled program knows nothing. -/
+private def TTy.isPython : TTy → Bool
+  | .py _ | .string _ => true
+  | _ => false
+
 mutual
 /-- The compiled program has the same types for both. -/
 private def sameLowered : TTy → TTy → Bool
   | .tensor a, .tensor b => a.sameBits b
-  | .ptr a, .ptr b | .blockPtr a, .blockPtr b => (memoryElem a).sameBits (memoryElem b)
+  | .ptr a, .ptr b | .blockPtr a, .blockPtr b | .descriptor a, .descriptor b => (memoryElem a).sameBits (memoryElem b)
   | .tuple as, .tuple bs => sameLoweredAll as bs
   | _, _ => false
 private def sameLoweredAll : List TTy → List TTy → Bool
@@ -1612,7 +1630,7 @@ assign, `none` where it is not assigned. `identical` says that both arms leave t
 very same value. The result is `none` if the name has no value afterwards. -/
 def joinBranches (name : String) (before : Option Held) (then_ else_ : Option TTy) (identical : Bool := false) :
     Rule (Option Held) :=
-  within s!"the values of `{name}` after this `if`" do
+  within s!"the values of {name} after this `if`" do
     let agree (a b : TTy) : Rule (Option Held) := do
       unless isTritonValue a && isTritonValue b do reject "both arms must assign a tensor or a pointer"
       unless sameType a b do reject s!"it is {a} in one arm and {b} in the other"
@@ -1622,6 +1640,8 @@ def joinBranches (name : String) (before : Option Held) (then_ else_ : Option TT
     | _, _ =>
       match before with
       | some ⟨old, constexpr⟩ =>
+          -- Python numbers give the program no value, so two of them count as one.
+          if ((then_.getD old).isPython && (else_.getD old).isPython) then return before
           if constexpr && !identical then reject s!"it is {old}, a compile-time constant, and cannot change here"
           if isTritonValue old && !identical then
             for new in [then_.getD old, else_.getD old] do
@@ -1639,11 +1659,12 @@ def joinBranches (name : String) (before : Option Held) (then_ else_ : Option TT
 because Triton compares only the compiled types; they keep the type before the
 loop. -/
 def loopCarried (name : String) (before : Option Held) (after : Option TTy) : Rule (Option Held) :=
-  within s!"the change of `{name}` in this loop" do
+  within s!"the change of {name} in this loop" do
     match before, after with
     | none, _ => return none
     | some _, none => return before
     | some ⟨old, constexpr⟩, some new =>
+        if old.isPython && new.isPython then return before
         unless isTritonValue old && !constexpr && isTritonValue new do
           reject s!"it is {old} before the loop and cannot change in it"
         let kept := match old, new with

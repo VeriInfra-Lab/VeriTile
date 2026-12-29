@@ -40,7 +40,7 @@ example (A B Y : RegionName) (outer innerLeft innerRight : Bool) :
     loads (nestedTypes A B Y outer innerLeft innerRight).surfaceBody = [.fp16, .bf16] := by
   simp [nestedTypes, ComputeKernel.surfaceBody, loads]
 
-/-- error: if: `p` is pointer<fp16> on one path through this `if` and pointer<bf16> on the other; Triton rejects that -/
+/-- error: Triton rejects the values of `p` after this `if`: it is a pointer to fp16 in one arm and a pointer to bf16 in the other -/
 #guard_msgs in
 def runtimeConflict (A B Y : RegionName) (N : Int) : ComputeKernel :=
     triton (A : *fp16, B : *bf16, Y : *fp16, N : i32 := N) {

@@ -134,7 +134,6 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
   discard <| liftMacroM <| SourceBinding.checkConstexprs
     {names := names ++ parameters, runtime := names} (stmts.toList.map (·.raw))
   withDefinitions (read.filter fun name => !names.contains name) do
-  let undefined ← SourceBinding.undefined names names (stmts.toList.map (·.raw))
   let scope ← SourceBinding.initial scalars targets read
   let pointers := (← pointersInScope).map Name.mkSimple
   SourceBinding.checkFinishedIndices scalars (stmts.toList.map (·.raw))
@@ -148,7 +147,7 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
   -- The values in the header are terms of the surrounding context.
   let stx := closeValues hidden stx
   let lowered ← liftMacroM (build stx (stmts.map (⟨·⟩)))
-  ElaborationErrors.explained hidden undefined stx raw <| SourceBinding.withHidden scalars targets do
+  ElaborationErrors.explained hidden stmts.toList stx raw <| SourceBinding.withHidden scalars targets do
     withMacroExpansion stx lowered (elabTerm lowered expected)
 
 @[term_elab tritonSource] def elaborateSource : TermElab := fun stx expected =>

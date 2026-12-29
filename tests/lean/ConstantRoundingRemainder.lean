@@ -48,41 +48,31 @@ example (X : RegionName) (c : ℝ) :
     (constants X c).surfaceBody[4]? = some (.assign .f8e5 [2] "r3" (.alg
       (.full [2] (.castFloat .real .f8e5 (.const 0.0))))) := rfl
 
-/--
-error: tl.full: Triton compiles an fp8 fill value only when fp8 represents it exactly; fill in fp32 and convert with .to(...)
--/
+/-- error: tl.full with the Python float 1.3 as fp8e5 is not supported: fp8e5 does not have this number exactly. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs in
 def fill1 : ComputeKernel := triton {
   r = tl.full([2], 1.3, dtype=tl.float8e5)
 }
 
-/--
-error: tl.full: Triton compiles an fp8 fill value only when fp8 represents it exactly; fill in fp32 and convert with .to(...)
--/
+/-- error: tl.full with the Python float 1.125 as fp8e5 is not supported: fp8e5 does not have this number exactly. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs in
 def fill2 : ComputeKernel := triton {
   r = tl.full([2], 1.125, dtype=tl.float8e5)
 }
 
-/--
-error: tl.full: Triton compiles an fp8 fill value only when fp8 represents it exactly; fill in fp32 and convert with .to(...)
--/
+/-- error: tl.full with the Python float 464.0 as fp8e5 is not supported: fp8e5 does not have this number exactly. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs in
 def fill3 : ComputeKernel := triton {
   r = tl.full([2], 464.0, dtype=tl.float8e5)
 }
 
-/--
-error: tl.full: Triton compiles an fp8 fill value only when fp8 represents it exactly; fill in fp32 and convert with .to(...)
--/
+/-- error: tl.full with the Python float 57344.0 as fp8e4nv is not supported: fp8e4nv does not have this number exactly. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs in
 def fill4 : ComputeKernel := triton {
   r = tl.full([2], 57344.0, dtype=tl.float8e4nv)
 }
 
-/--
-error: tl.full: Triton compiles an fp8 fill value only when fp8 represents it exactly; fill in fp32 and convert with .to(...)
--/
+/-- error: tl.full with the Python float 1e-09 as fp8e4nv is not supported: fp8e4nv does not have this number exactly. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs in
 def fill5 : ComputeKernel := triton {
   r = tl.full([2], 1e-9, dtype=tl.float8e4nv)

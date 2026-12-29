@@ -1,0 +1,746 @@
+import VeriTile.Triton.DSL.Typing.State
+import VeriTile.Triton.DSL.Typing.View
+import VeriTile.Triton.DSL.Typing
+import VeriTile.Triton.DSL.ErrorText
+
+/-
+The type of every expression of a kernel, and of every name after every statement.
+
+`typeExpr` and `visit` go through a kernel as Triton 3.7.1 does and apply the rule of
+`Types` for each form of `View`. The result of `kernelError?` is the reason why Triton
+rejects the kernel for every value of its named constants, if it does. A kernel that
+Triton compiles for some values has none.
+
+Shapes are not a part of this. An argument that needs one, such as an axis, only has to
+be known while Triton compiles.
+-/
+
+open Lean
+
+namespace VeriTile.Triton.DSL.Walk
+open Types View
+open ErrorText (shownName)
+
+/-- What the walk knows of the kernel beside the state. -/
+structure Context where
+  /-- What each `$( … )` holds, by its text. -/
+  terms : Std.HashMap String (Except String (Family Slot)) := {}
+  /-- Why a name of the surrounding Lean context cannot be read. -/
+  unreadable : NameMap String := {}
+  /-- The names that hold a tensor descriptor. -/
+  descriptors : List Name := []
+  /-- The helpers of the kernel: name, parameter and result. -/
+  helpers : List (Name × Name × Node) := []
+  /-- Other names of functions. -/
+  aliases : List (Name × Name) := []
+  /-- The number of `tl.static_range` loops around the statement. -/
+  depth : Nat := 0
+  /-- The statement stands in a `for` over `range` or in a `while`. -/
+  inLoop : Bool := Bool.false
+
+/-! ## Errors -/
+
+/- Lean asks for a value of the type of a function that calls itself. These are only for
+this file: elsewhere a value of a rule comes from the rule. -/
+local instance : Nonempty (Result TTy) := ⟨.one (.ok .none)⟩
+local instance : Nonempty (Typing Unit) := ⟨pure ()⟩
+local instance : Nonempty TypeState := ⟨{}⟩
+
+private def fail {α} (reason : String) (subject : String := "") (kind : RejectKind := .tritonRejects) : Typing α :=
+  fun _ place => .one (.error { error := { kind, subject, reason }, place })
+
+/-- A rule for the operation `subject` that is no more than a condition. -/
+private def require (holds : Bool) (subject reason : String) : Typing Unit :=
+  if holds then pure () else fail reason subject
+
+/-- A sentence of `ErrorText` for a name of Triton's modules. -/
+private def ofModule? (name : Name) : Option String :=
+  if ["tl", "libdevice", "triton", "triton_helpers"].contains name.getRoot.toString then some (ErrorText.languageName (shownName name))
+  else none
+
+/-! ## Names and dtypes -/
+
+/-- What a name holds. A name in the state without a value has one on some path. -/
+private def readName (ctx : Context) (s : TypeState) (name : Name) : Typing TTy := fun facts place =>
+  (s.slot name).bindWith (fun _ _ => Bool.false) facts fun facts slot =>
+    match slot.held? with
+    | some held => .one (.ok held.type)
+    | none =>
+        let text := if s.names.contains name then s!"`{shownName name}` is not defined on every path to this place"
+          else ((ctx.unreadable.find? name).or (ofModule? name)).getD s!"`{shownName name}` is not defined"
+        fail text "" .tritonRejects facts place
+
+private def typeRef (ctx : Context) (s : TypeState) (type : TypeRef) : Typing Elem := do
+  match type with
+  | .elem e => return e
+  | .named n => match ← readName ctx s n with
+      | .dtype e => return e
+      | t => fail s!"it is {t}, and a dtype is needed here" s!"`{shownName n}`"
+  | .ofName n => match ← readName ctx s n with
+      | .tensor e => return e
+      | .py n => fail "it has no members" n.describe
+      | t => fail "it is the type of a pointer, and the type of a number is needed here; write `.dtype.element_ty`" s!"the dtype of {t}"
+  | .elementOf n => match ← readName ctx s n with
+      | .ptr e | .blockPtr e | .descriptor e | .dtype e => return e
+      | t => fail "it has no element type" s!"{t}"
+  | .elementOfType n => match ← readName ctx s n with
+      | .tensor e | .ptr e | .blockPtr e | .descriptor e => return e
+      | t => fail "it has no element type" s!"the type of {t}"
+  -- The pass knows that the integers in memory are not negative, whatever their width is.
+  | .naturalView => return .int32
+
+/-! ## Functions that Triton writes in its own language -/
+
+private def python (n : Int) : TTy := .py (.int (.known n))
+private def pythonFloat (x : Float) : TTy := .py (.float (.known x))
+
+private def op (op : BinaryOp) (a b : TTy) : Rule TTy := Plan.type <$> binary op a b
+
+private def tensorOf (what : String) (t : TTy) : Rule Elem :=
+  match t with
+  | .tensor e => .ok e
+  | _ => .error { kind := .tritonRejects, subject := s!"{what} of {t}", reason := "it needs a tensor" }
+
+/-- `tl.philox` (`random.py`): the counters have the width of the first one. -/
+private def philox (seed first : TTy) (others : List TTy) : Rule Elem := do
+  let (seed, _) ← ownType seed
+  unless seed.isInt do .error { kind := .tritonRejects, subject := "tl.philox", reason := s!"the seed is {seed}, and it must be an integer" }
+  let (first, _) ← ownType first
+  let word : Elem := .int Bool.false (if first.bits == 32 then .w32 else .w64)
+  for counter in .tensor first :: others do discard <| bitcast (.tensor (← ownType counter).1) word
+  return word
+
+/-- `randint4x`: the offsets are a tensor, and their high words are taken by a shift. -/
+private def randomWord (seed offset : TTy) : Rule Elem := do
+  let e ← tensorOf "a random function with offsets" offset
+  discard <| cast offset .uint32
+  if e.bits > 32 then discard <| op .shr offset (python 32)
+  philox seed (.tensor .uint32) []
+
+/-- `uint_to_uniform_float`. -/
+private def uniform (x : TTy) : Rule TTy := do
+  let e ← tensorOf "uint_to_uniform_float" x
+  unless e.isInt && e.bits ≥ 32 do
+    .error { kind := .tritonRejects, subject := s!"uint_to_uniform_float of {x}", reason := "it needs an integer of 32 or 64 bits" }
+  return .tensor .fp32
+
+/-- `pair_uniform_to_normal`. -/
+private def normalPair (a b : TTy) : Rule TTy := do
+  let a ← extremum Bool.true (pythonFloat 1.0e-7) a
+  let r ← math .sqrt (← op .mul (pythonFloat (-2.0)) (.tensor (← math .log (.tensor a.result))))
+  let angle ← math .cos (← op .mul (pythonFloat 6.283185307179586) b)
+  op .mul (.tensor r) (.tensor angle)
+
+/-- `tl.swizzle2d` (L 80-116). -/
+private def swizzle (i j sizeI sizeJ sizeG : TTy) : Rule TTy := do
+  let held (t : Rule TTy) : Rule TTy := do assigned (← t)
+  let ij ← held do op .add (← op .mul i sizeJ) j
+  let block ← held (op .mul sizeG sizeJ)
+  let group ← held (op .floordiv ij block)
+  let above ← held (op .mul group sizeG)
+  let rows := TTy.tensor (← extremum Bool.false (← op .sub sizeI above) sizeG).result
+  let ij ← held (op .mod ij block)
+  return .tuple [← op .add above (← op .mod ij rows), ← op .floordiv ij rows]
+
+private def descriptorAtomics : List (String × AtomicOp) :=
+  [AtomicOp.add, .max, .min, .and, .or, .xor].map fun op => ("atomic_" ++ op.name, op)
+
+/-! ## Lean terms -/
+
+/-- The key of a Lean term in `Context.terms`. -/
+def termText (term : Syntax) : String := ErrorText.shown term
+
+/-- A constant of this kind with its text. -/
+def constantType (kind : ConstantKind) (text : String) : TTy :=
+  let e := PyExpr.name (.mkSimple text) kind
+  match kind with
+  | .bool => .py (.bool (.unknown e))
+  | .natural | .integer => .py (.int (.unknown e))
+  | .float => .py (.float (.unknown e))
+  | .string => .string (.unknown e)
+
+private def typeTerm (ctx : Context) (term : Syntax) : Typing TTy := do
+  let known (kind : ConstantKind) (value : Syntax) : Typing TTy := do
+    match ctx.terms.get? (termText term) with
+    | none => return constantType kind (termText value)
+    | some (.error reason) => fail reason
+    | some (.ok slot) =>
+        let slot ← fun _ _ => slot.map .ok
+        return (slot.held?.map (·.type)).getD (constantType kind (termText value))
+  match leanValue term with
+  | .argument e => return .tensor e
+  -- The width is that of the argument, which only a cast to an unsigned type reads here.
+  | .integerArgument _ => return .tensor .int32
+  | .constant kind value => known kind value
+  | .untyped term => known .natural term
+
+/-- `float(x)` of Python. -/
+private def toPythonFloat (ctx : Context) (value : Syntax) : Typing TTy := do
+  match value.isStrLit? with
+  | some text =>
+      let text := text.trimAscii.toString.toLower
+      let (negative, text) := if text.startsWith "-" then (Bool.true, (text.drop 1).toString) else (Bool.false, text)
+      if text == "nan" then return pythonFloat (0.0 / 0.0)
+      unless ["inf", "infinity"].contains text do fail "write the number without `float`" s!"`float` of a string" .unsupported
+      return pythonFloat (if negative then -1.0 / 0.0 else 1.0 / 0.0)
+  | none =>
+      let number ← match value.isNatLit?, value.isScientificLit? with
+        | some n, _ => pure (python n)
+        | _, some (digits, negative, exponent) => pure (pythonFloat (Float.ofScientific digits negative exponent))
+        | _, _ => typeTerm ctx value
+      match number with
+      | .py (.float x) => return .py (.float x)
+      | .py (.int (.known n)) => return pythonFloat (Float.ofInt n)
+      | .py n => return .py (.float (.unknown (.toFloat n.expr)))
+      | t => fail "it needs a Python number" s!"`float` of {t}"
+
+/-! ## Expressions -/
+
+/-- `x.shape`, also in parentheses. -/
+private partial def shapeOf? (ctx : Context) (e : Node) : Option Name :=
+  match viewExpr e ctx.descriptors with
+  | .ok (.same e) => shapeOf? ctx e
+  | .ok (.member name "shape") => if name == `tl then none else some name
+  | _ => none
+
+/-- A length that the DSL knows only as a shape. -/
+private def length (text : String) : TTy := .py (.int (.unknown (.name (.mkSimple text) .natural)))
+
+private def unpack (t : TTy) (size : Nat) : Typing (List TTy) := do
+  match t with
+  | .tuple parts =>
+      if parts.length < size then fail s!"{size} names take the {parts.length} parts of a tuple" "this assignment"
+      return parts
+  | _ => fail s!"{size} names take the parts of a tuple, and the value is {t}" "this assignment"
+
+/-- `t[K]`. A tuple has the parts `0` to `n - 1`, and `-n` to `-1` from the end. -/
+private def component (t : TTy) (index : TTy) : Typing TTy := do
+  let subject := s!"{t} indexed by {index}"
+  let .tuple parts := t | fail "a tensor takes `:` and `None` only, and only a tuple has parts" subject
+  let some index := (match index with | .py n => n.toInt? | _ => none) | fail "it must be a Python integer" subject
+  let size : Int := parts.length
+  for (part, i) in parts.zipIdx do
+    let is (n : Int) : Typing Bool := liftM (m := Rule) (index.within (some n) (some n) .both)
+    if ← is i then return part
+    if ← is (i - size) then return part
+  fail "the tuple has no such part" subject
+
+partial def typeExpr (ctx : Context) (s : TypeState) (facts : Facts) (e : Node) : Result TTy :=
+  match viewExpr e ctx.descriptors with
+  | .error error => .one (.error { error, place := e.raw })
+  | .ok view => typeView view
+where
+  sub (x : Node) : Result TTy := typeExpr ctx s facts x
+  run (action : Typing TTy) : Result TTy := action.run facts e.raw
+  /-- Each operand is typed once, before the cases of the operation. -/
+  one (x : Node) (f : TTy → Typing TTy) : Result TTy :=
+    let x := sub x
+    run do f (← .of x)
+  two (a b : Node) (f : TTy → TTy → Typing TTy) : Result TTy :=
+    let (a, b) := (sub a, sub b)
+    run do
+      let a ← .of a
+      f a (← .of b)
+  all (xs : List Node) (f : List TTy → Typing TTy) : Result TTy :=
+    let xs := xs.map sub
+    run do f (← xs.mapM .of)
+  three (a b c : Node) (f : TTy → TTy → TTy → Typing TTy) : Result TTy :=
+    all [a, b, c] fun | [a, b, c] => f a b c | _ => return .none
+  /-- A missing argument is `None`. -/
+  option (x : Option Node) : Result TTy := (x.map sub).getD (.one (.ok .none))
+  tensor (e : Rule Elem) : Typing TTy := return .tensor (← e)
+  dtype (type : Option TypeRef) : Typing (Option Elem) := match type with
+    | none => return none
+    | some type => some <$> typeRef ctx s type
+  /-- A list of expressions, or one that holds a tuple. -/
+  list (xs : List Node) : Result TTy :=
+    let parts := xs.map sub
+    run do
+      match ← parts.mapM .of with
+      | [.tuple parts] => return .tuple parts
+      | parts => return .tuple parts
+  parts (t : TTy) : List TTy := match t with | .tuple parts => parts | t => [t]
+  /-- What Triton needs while it compiles is no tensor. -/
+  compileTime (x : Node) : Typing Unit :=
+    match shapeOf? ctx x, viewExpr x ctx.descriptors with
+    | some name, _ => discard <| readName ctx s name
+    | none, .ok (.tuple parts) => parts.forM compileTime
+    | none, _ =>
+        let type := sub x
+        do
+          for t in parts (← .of type) do
+            if pythonTruth t == none then
+              fail s!"`{ErrorText.shown x.raw}` is {t}, and Triton needs this value while it compiles the kernel"
+  typeView (view : ExprView) : Result TTy := match view with
+  | .number n => .one (.ok (.py n))
+  | .string text => .one (.ok (.string (.known text)))
+  | .none => .one (.ok .none)
+  | .dtype (.ofName name) => run do
+      -- The dtype of a pointer is no dtype of numbers.
+      match ← readName ctx s name with
+      | .ptr _ | .blockPtr _ => fail "the DSL reads only its element type, `.dtype.element_ty`" s!"the dtype of a pointer" .unsupported
+      | _ => return .dtype (← typeRef ctx s (.ofName name))
+  | .dtype type => run do return .dtype (← typeRef ctx s type)
+  | .name name => run (readName ctx s name)
+  | .member name field => run do
+      let whole := Name.str name field
+      if let some text := ofModule? whole then fail text
+      -- A field of a Lean structure.
+      if s.names.contains whole then return ← readName ctx s whole
+      match ← readName ctx s name, field with
+      | .py n, "value" => return .py n
+      | .py _, _ => fail s!"a Python number has no members in Triton" s!"`{shownName whole}`"
+      | _, _ =>
+          if field == "shape" then fail "read one length of it, such as `x.shape[0]`" s!"`{shownName whole}`" .unsupported
+          else if Signatures.isTensorMember field then fail "write a call of `tl`" s!"`{shownName whole}`" .unsupported
+          else fail s!"a tensor of Triton 3.7.1 has no member `{field}`"
+  | .lean term => run (typeTerm ctx term)
+  | .pythonFloat negated value => run do
+      let x ← toPythonFloat ctx value
+      if negated then neg x else return x
+  | .same x => one x pure
+  | .compileTime parts view =>
+      let value := typeView view
+      run do
+        for part in parts do compileTime part
+        .of value
+  | .tuple parts => all parts fun parts => return .tuple parts
+  | .component t index =>
+      match shapeOf? ctx t with
+      | some name => one index fun
+          | .py n => do
+              discard <| readName ctx s name
+              return length s!"{shownName name}.shape[{n.expr}]"
+          | index => fail "it must be a Python integer" s!"a shape indexed by {index}"
+      | none => two t index component
+  | .binary o a b => two a b fun a b => op o a b
+  | .compare op a b => two a b fun a b => return (← compare op a b).type
+  | .sameDType name equal type => run do
+      let same (b : Bool) : TTy := .py (.bool (.known (b == equal)))
+      let wanted ← typeRef ctx s type
+      let ofType : Typing TTy := do
+        match (← readName ctx s name) with
+        | .dtype e => return same (e == wanted)
+        | t => return (← compare (if equal then .eq else .ne) t (.dtype wanted)).type
+      match name with
+      | .str (.str base "dtype") "element_ty" => return same ((← typeRef ctx s (.elementOf base)) == wanted)
+      | .str base "dtype" => match ← readName ctx s base with
+          | .ptr _ | .blockPtr _ => return same Bool.false
+          | _ => return same ((← typeRef ctx s (.ofName base)) == wanted)
+      | _ => ofType
+  | .boolOp isAnd first rest =>
+      let (first, rest) := (sub first, rest.map sub)
+      run do
+        match ← boolOp (m := Typing) (α := TTy) Typing.of isAnd first rest with
+        | .operand t => return t
+        | .combine _ => return .tensor .int1
+  | .not x => one x fun x => return (← not_ x).type
+  | .neg x => one x fun x => neg x
+  | .invert x => one x fun x => invert x
+  | .conditional test yes no =>
+      let (test, yes, no) := (sub test, sub yes, sub no)
+      run do
+        match ← conditional (m := Typing) (α := TTy) Typing.of test yes no with
+        | .one _ arm => return arm
+        | .both _ (_, _, t) => return t
+  | .isNone name equal => run do
+      return .py (.bool (.known (((← readName ctx s name) matches .none) == equal)))
+  | .tensorBinary o a b => two a b fun a b => do
+      match a, b with
+      | .py _, .py _ => op o (.tensor (← ownType a).1) (.tensor (← ownType b).1)
+      | _, _ => op o a b
+  | .pythonExtremum largest a b => two a b fun a b => return (← pythonExtremum largest a b).type
+  | .extremum largest a b => two a b fun a b => return .tensor (← extremum largest a b).result
+  | .fdiv a b => two a b fun a b => return .tensor (← fdiv a b).result
+  | .divRn a b => two a b fun a b => return .tensor (← divRn a b).result
+  | .umulhi a b => two a b fun a b => return .tensor (← umulhi a b).result
+  | .cdiv a b => two a b fun a b => return (← cdiv a b).quotient.type
+  | .hostCdiv a b => two a b fun a b => do
+      require (a matches .py _ && b matches .py _) s!"triton.cdiv between {a} and {b}" "it needs two Python integers; use tl.cdiv"
+      return (← cdiv a b).quotient.type
+  | .clamp x low high => three x low high fun x low high => return .tensor (← clamp x low high).compute
+  | .fma x y z => three x y z fun x y z => return .tensor (← fma x y z).compute
+  | .where_ c a b => three c a b fun c a b => return (← where_ c a b).2.type
+  | .libdevicePow a b => two a b fun a b => tensor (libdevicePow a b)
+  | .wordAdd a b type => two a b fun a b => do
+      for t in [a, b] do discard <| (ownType t : Rule _)
+      return .tensor (← typeRef ctx s type)
+  | .math f x => one x fun x => tensor (math f x)
+  | .libdevice f x => one x fun x => tensor (libdevice f x)
+  | .sigmoid x => one x fun x => tensor (sigmoid x)
+  | .abs x => one x fun x => tensor (abs x)
+  | .toTensor x => one x fun x => toTensorCall x
+  | .wordOperand x => one x fun x => do
+      let (e, _) ← (ownType x : Rule _)
+      require (e.isInt && e.bits == 32) s!"the operand {x} of `add.u32`" "it needs an integer of 32 bits"
+      return .tensor e
+  | .cast x type rounding => one x fun x => do
+      let e ← typeRef ctx s type
+      discard <| cast x e rounding
+      return .tensor e
+  | .castMethod x type rounding => one x fun x => do
+      -- The value has to have the method before the type is of interest.
+      if x matches .py _ then discard <| castMethod x .fp32 rounding
+      let e ← typeRef ctx s type
+      discard <| castMethod x e rounding
+      return .tensor e
+  | .bitcast x type => one x fun x => do
+      let e ← typeRef ctx s type
+      discard <| bitcast x e
+      return .tensor e
+  | .storeCast x type | .integerAs x type => one x fun x => do
+      let e ← typeRef ctx s type
+      discard <| cast x e
+      return .tensor e
+  | .launchIndex => .one (.ok (.tensor .int32))
+  | .arange a b => two a b fun a b => do
+      discard <| arange a b
+      return .tensor .int32
+  | .full value type => one value fun value => do
+      let some e ← dtype type | fail "the argument `dtype` is missing" "tl.full and tl.zeros"
+      discard <| full value e
+      return .tensor e
+  | .zerosLike x => one x fun x => tensor (tensorOf "tl.zeros_like" x)
+  | .moved f x => one x fun x => do
+      match x with
+      | .tensor _ | .ptr _ => return x
+      -- `expand_dims` makes a tensor of a number (S 706-713).
+      | .py _ => if f == "tl.expand_dims" || f == "tl.unsqueeze" then tensor (Prod.fst <$> ownType x) else tensor (tensorOf f x)
+      | _ => tensor (tensorOf f x)
+  | .joined f a b => two a b fun a b => tensor (joinBlocks f a b)
+  | .split x => one x fun x => do
+      let e ← tensorOf "tl.split" x
+      return .tuple [.tensor e, .tensor e]
+  | .splitPart x => one x fun x => tensor (tensorOf "tl.split" x)
+  | .broadcast a b => two a b fun a b => do
+      for t in [a, b] do require (t matches .tensor _ | .ptr _) s!"tl.broadcast of {a} and {b}" "it needs two tensors"
+      return .tuple [a, b]
+  | .gather x index => two x index fun x index => do
+      let e ← tensorOf "tl.gather" x
+      gatherIndex (← tensorOf "tl.gather with an index" index)
+      return .tensor e
+  | .swizzle2d i j sizeI sizeJ sizeG => all [i, j, sizeI, sizeJ, sizeG] fun
+      | [i, j, a, b, c] => swizzle i j a b c
+      | _ => return .none
+  | .rank name => run do
+      discard <| readName ctx s name
+      return length s!"len({shownName name}.shape)"
+  | .reduce kind x type => one x fun x => do
+      let result ← reduce kind (← tensorOf kind.name x) (← dtype type)
+      return match kind with
+        | .maxWithIndices | .minWithIndices => .tuple [.tensor result.result, .tensor .int32]
+        | _ => .tensor result.result
+  | .topk x count => two x count fun x count => do
+      let e ← tensorOf "tl.topk" x
+      let .py k := count | fail "the number of elements must be a Python integer" s!"tl.topk with k={count}"
+      -- The length of the block is a shape, so both cases stay open.
+      let partial_ ← liftM (m := Rule) (Cases.truth (.name (.mkSimple s!"tl.topk with k={k.expr} leaves elements out") .bool) .both)
+      return .tensor (← reduce .topk e none partial_).result
+  | .histogram x mask =>
+      let (x, mask) := (sub x, option mask)
+      run do
+        let result ← reduce .histogram (← tensorOf "tl.histogram" (← .of x))
+        let mask ← .of mask
+        require (mask matches .none | .tensor .int1) s!"tl.histogram with mask={mask}" "the mask must be an int1 tensor"
+        return .tensor result.result
+  | .associativeScan x _ => one x fun x => tensor (tensorOf "tl.associative_scan" x)
+  | .dot a b acc type =>
+      let (a, b, acc) := (sub a, sub b, option acc)
+      run do
+        let (a, b) := (← tensorOf "tl.dot" (← .of a), ← tensorOf "tl.dot" (← .of b))
+        let acc ← match ← .of acc with
+          | .none => pure none
+          | t => some <$> tensorOf "tl.dot with acc" t
+        tensor (dot a b ((← dtype type).getD .fp32) acc)
+  | .welford args => all args fun args => do
+      let e ← match args with
+        | x :: mean :: _ => tensorPromote (← tensorOf "the Welford helper" x) (← ownType mean).1
+        | _ => fail "it needs the values and the running mean" "the Welford helper"
+      return .tuple [.tensor e, .tensor e, .tensor e]
+  | .load pointer mask other _ =>
+      let (pointer, mask, other) := (sub pointer, option mask, option other)
+      run do
+        let pointer ← .of pointer
+        let mask ← .of mask
+        return .tensor (← load pointer mask (← .of other)).result
+  | .atomic op pointer value mask =>
+      let (pointer, value, mask) := (sub pointer, sub value, option mask)
+      run do
+        let pointer ← .of pointer
+        let value ← .of value
+        -- Whether the pointer is a scalar is a question of shapes, which the lowering asks.
+        return .tensor (← atomic op Bool.true pointer value (← .of mask)).1
+  | .atomicCas p c v => three p c v fun p c v => return .tensor (← atomicCas p c v).1
+  | .blockPtr base shape strides offsets =>
+      let (base, shape, strides, offsets) := (sub base, list shape, list strides, list offsets)
+      run do
+        let e ← blockBase (← .of base)
+        for t in parts (← .of shape) ++ parts (← .of strides) do discard <| blockExtent t
+        for t in parts (← .of offsets) do discard <| blockOffset t
+        return .blockPtr e
+  | .advance pointer offsets =>
+      let (pointer, offsets) := (sub pointer, list offsets)
+      run do
+        let pointer ← .of pointer
+        require (pointer matches .blockPtr _) s!"tl.advance of {pointer}" "it needs a block pointer"
+        for t in parts (← .of offsets) do discard <| blockOffset t
+        return pointer
+  | .descriptor base shape strides =>
+      let (base, shape, strides) := (sub base, list shape, list strides)
+      run do
+        let .ptr e ← .of base | fail "the base must be a pointer" "tl.make_tensor_descriptor"
+        for t in parts (← .of shape) do discard <| descriptorExtent Bool.false t
+        for t in parts (← .of strides) do discard <| descriptorExtent Bool.true t
+        return .descriptor e
+  | .descriptorRead value rows =>
+      let (value, rows) := (sub value, option rows)
+      run do
+        discard <| .of rows
+        .of value
+  | .descriptorCall name method args =>
+      let args := args.map sub
+      run do
+        let .descriptor memory ← readName ctx s name | fail s!"`{shownName name}` is no tensor descriptor here" s!"`{shownName name}.{method}`"
+        let args ← args.mapM .of
+        let offsets (ts : List TTy) : Typing Unit := do for t in ts.flatMap parts do discard <| blockOffset t
+        let value (t : TTy) : Typing Elem := return (← ownType t).1
+        match method, args with
+        | "load", [at_] => offsets [at_]; tensor (descriptorLoad memory)
+        | "gather", [rows, column] => do
+            discard <| tensorOf "a gather with offsets" rows
+            offsets [column]
+            tensor (descriptorLoad memory)
+        | "store", [at_, x] => do
+            offsets [at_]
+            discard <| descriptorStore memory (← value x)
+            return .none
+        | "scatter", [x, rows, column] => do
+            discard <| tensorOf "a scatter with offsets" rows
+            offsets [column]
+            discard <| descriptorStore memory (← value x)
+            return .none
+        | method, [at_, x] => do
+            let some op := descriptorAtomics.lookup method | fail "a tensor descriptor has no such method" s!"`{shownName name}.{method}`"
+            offsets [at_]
+            descriptorAtomic op memory (← value x)
+            return .none
+        | _, _ => fail "the DSL reads its arguments in order only" s!"`{shownName name}.{method}`" .unsupported
+  | .random f args => all args fun args => do
+      let four (t : TTy) : TTy := .tuple [t, t, t, t]
+      match f, args with
+      | .randint, seed :: offset :: _ => tensor (randomWord seed offset)
+      | .randint4x, seed :: offset :: _ => return four (.tensor (← randomWord seed offset))
+      | .rand, seed :: offset :: _ | .randn, seed :: offset :: _ => uniform (.tensor (← randomWord seed offset))
+      | .rand4x, seed :: offset :: _ | .randn4x, seed :: offset :: _ => return four (← uniform (.tensor (← randomWord seed offset)))
+      | .philox, seed :: a :: b :: c :: d :: _ => return four (.tensor (← philox seed a [b, c, d]))
+      | .philoxWord, seed :: a :: b :: c :: d :: _ => tensor (philox seed a [b, c, d])
+      | .philoxImpl, a :: _ => do
+          let e ← tensorOf "philox_impl" a
+          require (e == .uint32 || e == .uint64) s!"philox_impl of {a}" "it needs uint32 or uint64"
+          return four a
+      | .pairUniformToNormal, [a, b] => do
+          let t ← normalPair a b
+          return .tuple [t, t]
+      | .uniform, [x] => uniform x
+      | _, _ => fail "an argument is missing" "this random function"
+  | .call function args =>
+      let values := (args.positional ++ args.named.map (·.2)).map sub
+      let name := (ctx.aliases.lookup function).getD function
+      let last := match name with | .str _ last => last | _ => ""
+      if (ctx.aliases.lookup function).isSome && ["finitef", "isfinited"].contains last then
+        run do match ← values.mapM .of with
+          | [x] => tensor (libdevice last x)
+          | _ => fail "it takes one argument" s!"`{shownName function}`"
+      else if (ctx.aliases.lookup function).isSome && last == "uint_to_uniform_float" then
+        run do match ← values.mapM .of with
+          | [x] => uniform x
+          | _ => fail "it takes one argument" s!"`{shownName function}`"
+      else match ctx.helpers.lookup function, values with
+      | some (parameter, body), [x] =>
+          let slot : Family Slot := x.map (facts := facts) fun
+            | .ok type => .held { type }
+            | .error _ => .unbound
+          let result := typeExpr ctx (s.set parameter slot) facts body
+          run do
+            discard <| .of x
+            .of result
+      | some _, _ => run (fail "it takes one argument" s!"`{shownName function}`")
+      | none, _ => run (fail (ErrorText.calleeError function))
+  | .isFp64 name => run do return .py (.bool (.known ((← typeRef ctx s (.ofName name)) == .fp64)))
+  | .finiteHelper x => one x fun x => do
+      discard <| (ownType x : Rule _)
+      return .tensor .int1
+
+/-! ## Statements -/
+
+/-- An action whose value does not matter. -/
+private def runUnit (facts : Facts) (place : Syntax) (action : Typing Unit) : Result Unit := action.run facts place
+
+mutual
+/-- The state after a statement. -/
+partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax `tritonStmt) (view : StmtView) : TypeState :=
+  let place := st.raw
+  let expr (e : Node) : Result TTy := typeExpr ctx s facts e
+  let check (action : Typing Unit) : TypeState := s.check facts (runUnit facts place action)
+  let assign (s : TypeState) (name : Name) (value : Typing TTy) : TypeState :=
+    let value : Typing Held := do
+      unless name.isAtomic do fail "Triton does not assign attributes" s!"the assignment to `{shownName name}`"
+      return { type := ← assigned (← value) }
+    s.assign facts name (value.run facts place)
+  match view with
+  | .nothing | .helper .. | .helperAlias .. => s
+  | .compileTime parts view =>
+      let s := parts.foldl (init := s) fun s part => s.check facts <| runUnit facts part.raw (typeExpr.compileTime ctx s facts part)
+      visit ctx facts s st view
+  | .assign (.name name) value =>
+      let index := isPythonIndexLiteral value.raw
+      let value := expr value
+      -- An iteration that a pass wrote out begins with the value of its index.
+      if index then
+        let held := value.map (facts := facts) fun
+          | .ok type => .ok { type, constexpr := Bool.true }
+          | .error e => .error e
+        let write := (s.write name).map fun old => if old == .kept then .index else old
+        let s := s.assign facts name held
+        { s with written := s.written.insert name write }
+      else assign s name (.of value)
+  | .assign (.tuple names) value =>
+      match shapeOf? ctx value with
+      | some x => (names.zipIdx).foldl (init := s) fun s (name, i) => assign s name do
+          discard <| readName ctx s x
+          return length s!"{shownName x}.shape[{i}]"
+      | none =>
+          let value := expr value
+          (names.zipIdx).foldl (init := s) fun s (name, i) => assign s name do
+            return (← unpack (← .of value) names.length)[i]?.getD .none
+  | .assignConstexpr name value =>
+      let value := expr value
+      s.assign facts name <| Typing.run (facts := facts) (place := place) do
+        let old ← fun facts _ => (s.slot name).bindWith (fun _ _ => Bool.false) facts fun _ slot => .one (.ok slot)
+        unless old == .unbound do fail "it has a value already, and a constexpr is defined once" s!"the definition of `{shownName name}`"
+        return { type := ← .of value, constexpr := Bool.true }
+  | .update name o value =>
+      let value := expr value
+      assign s name do
+        let old ← readName ctx s name
+        op o old (← .of value)
+  | .evaluate value => s.check facts (expr value)
+  | .store pointer value mask =>
+      let (pointer, value, mask) := (expr pointer, expr value, typeExpr.option ctx s facts mask)
+      check do
+        let pointer ← .of pointer
+        let value ← .of value
+        discard <| store pointer value (← .of mask)
+  | .descriptorWrite method pointer mask value rows =>
+      let (pointer, mask, value, rows) := (expr pointer, expr mask, expr value, typeExpr.option ctx s facts rows)
+      check do
+        let pointer ← .of pointer
+        discard <| .of mask
+        discard <| .of rows
+        let value ← .of value
+        match pointer with
+        | .ptr memory =>
+            let (e, _) ← (ownType value : Rule _)
+            match descriptorAtomics.lookup method with
+            | some op => descriptorAtomic op memory e
+            | none => discard <| descriptorStore memory e
+        | t => fail "it needs a pointer" s!"a write through {t}"
+  | .branch arms otherwise => branches ctx facts s arms otherwise
+  | .while_ test body =>
+      let after := s.visitLoop facts place none fun s => visitAll { ctx with inLoop := Bool.true } facts s body.toList
+      let test' := typeExpr ctx after facts test
+      after.check facts <| runUnit facts test.raw do whileCondition (← .of test')
+  | .for_ index start stop step body =>
+      let number (x : Option Node) (usual : Int) : Result TTy := (x.map expr).getD (.one (.ok (python usual)))
+      let (start, stop, step) := (number start 0, number stop 0, number step 1)
+      let type : Typing Elem := do
+        let start ← .of start
+        let stop ← .of stop
+        return (← range start stop (← .of step)).index
+      s.visitLoop facts place (some (index, type.run facts place)) fun s =>
+        visitAll { ctx with inLoop := Bool.true } facts s body.toList
+  | .staticFor index start stop step body =>
+      let given := (start.toList ++ stop.toList ++ step.toList).map expr
+      let indices : Typing StaticRange := do
+        match ← given.mapM .of with
+        | [stop] => staticRange stop
+        | [start, stop] => staticRange start (some stop)
+        | [start, stop, step] => staticRange start (some stop) (some step)
+        | _ => fail "it takes one, two or three numbers" "tl.static_range"
+      -- Two loops around each other differ in the depth, others in the place.
+      let number := (place.getPos?.map (·.byteIdx)).getD 0 * 256 + ctx.depth
+      s.visitStatic facts place index number (indices.run facts place) fun facts s =>
+        visitAll { ctx with depth := ctx.depth + 1 } facts s body.toList
+  | .staticAssert test =>
+      let test := expr test
+      check do staticAssert (← .of test)
+  | .deviceAssert test mask =>
+      let (test, mask) := (expr test, typeExpr.option ctx s facts mask)
+      check do
+        let test ← .of test
+        deviceAssert Bool.false test (mask := ← .of mask)
+  | .assume test =>
+      let test := expr test
+      check do assume (← .of test)
+  | .return_ values =>
+      let types := values.map expr
+      check do
+        require (!ctx.inLoop) "a `return` inside a `for` or `while` loop" "the loop has no way out before its end"
+        for t in ← types.mapM .of do
+          require ((pythonTruth t).isSome) s!"a `return` of {t}" "a kernel returns nothing"
+  | .print values => values.foldl (init := s) fun s value =>
+      match shapeOf? ctx value with
+      | some x => s.check facts (runUnit facts value.raw do discard <| readName ctx s x)
+      | none => s.check facts (typeExpr ctx s facts value)
+  | .pointers types => types.foldl (init := s) fun s (name, type) =>
+      s.assign facts name <| Typing.run (facts := facts) (place := place) do return { type := .ptr (← typeRef ctx s type) }
+  | .argument name type =>
+      s.assign facts name <| Typing.run (facts := facts) (place := place) do return { type := .tensor (← typeRef ctx s type) }
+
+/-- `if`, then each `elif`, then `else`. -/
+partial def branches (ctx : Context) (facts : Facts) (s : TypeState) (arms : List (Node × Body)) (otherwise : Body) : TypeState :=
+  match arms with
+  | [] => visitAll ctx facts s otherwise.toList
+  | (test, body) :: rest =>
+      s.visitIf facts test.raw (typeExpr ctx s facts test) fun truth facts s =>
+        if truth then visitAll ctx facts s body.toList else branches ctx facts s rest otherwise
+
+/-- The state after a list of statements. -/
+partial def visitAll (ctx : Context) (facts : Facts) (s : TypeState) (statements : List (TSyntax `tritonStmt)) : TypeState :=
+  let isReturn (st : TSyntax `tritonStmt × Except Reject StmtView) : Bool := st.2 matches .ok (.return_ _)
+  let step (s : TypeState) (st : TSyntax `tritonStmt × Except Reject StmtView) : Id TypeState := match st with
+    | (st, .error error) => s.check (α := Unit) facts (.one (.error { error, place := st.raw }))
+    | (st, .ok view) => visit ctx facts s st view
+  Types.statements isReturn step s (statements.map fun st => (st, viewStmt st ctx.descriptors))
+end
+
+/-! ## Kernels -/
+
+/-- The names that hold a tensor descriptor, and the helpers of the kernel. -/
+private partial def declarations (ctx : Context) (statements : List (TSyntax `tritonStmt)) : Context :=
+  statements.foldl (init := ctx) fun ctx st => match viewStmt st with
+    | .ok view => of ctx view
+    | .error _ => ctx
+where
+  isDescriptor (value : Node) : Bool := match viewExpr value with
+    | .ok (.descriptor ..) => Bool.true
+    | .ok (.compileTime _ (.descriptor ..)) => Bool.true
+    | .ok (.same value) => isDescriptor value
+    | _ => Bool.false
+  of (ctx : Context) : StmtView → Context
+    | .assign (.name name) value =>
+        if isDescriptor value then { ctx with descriptors := name :: ctx.descriptors } else ctx
+    | .helper name parameter value => { ctx with helpers := (name, parameter, value) :: ctx.helpers }
+    | .helperAlias name function => { ctx with aliases := (name, function) :: ctx.aliases }
+    | .branch arms otherwise => declarations (arms.foldl (fun ctx arm => declarations ctx arm.2.toList) ctx) otherwise.toList
+    | .while_ _ body | .for_ _ _ _ _ body | .staticFor _ _ _ _ body => declarations ctx body.toList
+    | .compileTime _ view => of ctx view
+    | _ => ctx
+
+/-- Why Triton rejects the kernel for all values of its named constants. `names` is
+what the names of the surrounding Lean context hold. -/
+def kernelError? (ctx : Context) (names : List (Name × Family Slot)) (statements : List (TSyntax `tritonStmt)) : Option Failure :=
+  let start : TypeState := { names := names.foldl (fun all (name, slot) => all.insert name slot) {} }
+  (visitAll (declarations ctx statements) [] start statements).rejection?
+
+end VeriTile.Triton.DSL.Walk

@@ -63,9 +63,7 @@ def cast (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
 
 example : (cast "I" "L").surfaceBody.length = 5 := rfl
 
-/--
-error: loop: `z` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop
--/
+/-- error: Triton rejects the change of `z` in this loop: it is int32 before the loop and becomes int64 -/
 #guard_msgs (error) in
 def wideCast (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   y = tl.load(I)

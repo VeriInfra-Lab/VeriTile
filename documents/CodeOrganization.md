@@ -334,9 +334,10 @@ functions: promotion, conversions, pointer offsets, memory operations,
 reductions, ranges, conditions, and the types of names after a branch or loop.
 Each rule names its place in the Triton source, and each error names the types
 of the operands. `DSL/PythonNumber.lean` and `DSL/PythonFloat.lean` compute with
-the numbers that Triton knows while it compiles. The expansion uses the rule for the
-mask of an atomic (`Types.atomicMask`, called by `checkAtomicMask` in
-`DSL/Expansion/Statement/Sequence.lean`) and no other rule yet.
+the numbers that Triton knows while it compiles. The walk below applies the rules to
+a kernel. The expansion itself reads only the one for the mask of an atomic
+(`Types.atomicMask`, called by `checkAtomicMask` in
+`DSL/Expansion/Statement/Sequence.lean`).
 
 The value of a named constant and the dtype of a dtype parameter are not known.
 A rule never assumes one: it asks (`DSL/NamedConstant.lean`), and its result
@@ -362,7 +363,19 @@ is a part of the state, and a kernel is rejected if every case has one.
 `DSL/Typing/View.lean` says what an expression or a statement means, with one
 constructor for each meaning and not for each spelling. It covers every form of
 the grammar, also the forms that only the passes in front of the expansion write.
-The expansion uses neither the states nor the views yet.
+
+`DSL/Typing/Walk.lean` goes through a kernel with these parts: `typeExpr` gives the
+type of an expression by the rule for its view, and `visit` the state after a
+statement. `DSL/Typing/Check.lean` reads the types of the names of the Lean context
+and throws the error at its place. `Expansion/Main.lean` calls it before the
+expansion, for `triton` and for every call form, so a kernel that Triton rejects for
+all values of its constants is rejected there and nowhere else. The walk changes
+nothing in the kernel. A kernel that fails for some values only passes, because the
+expansion does not read the types yet. Shapes are not a part of the walk: it asks
+only that a length or an axis is known while Triton compiles, and the expansion
+checks the numbers. A pointer without an element type is an error of the walk where
+Triton reads it in every case, and `requirePointerTypes` finds the others.
+`tests/lean/TypingWalk.lean` tests the walk.
 `tests/lean/TypingFamily.lean` tests the tables and states.
 `tests/lean/TypingView.lean` builds an example of every parser of `tritonExpr` and
 `tritonStmt` and fails if one has no view. A new parser in the form of a call needs

@@ -218,9 +218,8 @@ def pythonComparison? (env : Env) (op : TSyntax `term) (a b : TSyntax `tritonExp
   return some ⟨← `($op ComparableDType.real Broadcast.nil $x $y), .bool, SInfo.scalar, none, none⟩
 
 mutual
-/-- A division by zero and a shift by a negative count have no value here.
-`rejectZeroDivision` rejects the ones that Triton evaluates whatever the
-constexpr names are. -/
+/-- A division by zero and a shift by a negative count have no value here. The walk
+(`Typing/Walk.lean`) rejects a kernel that comes to one for all constants. -/
 private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) :
     MacroM (Option IndexNumber) := do
   let ofBoolean (condition : TSyntax `tritonExpr) (whenTrue whenFalse : TSyntax `term) (natural : Bool) :
@@ -491,6 +490,23 @@ def expandIndexInteger (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option EO
 /-- The most combinations of index values that are checked one by one. -/
 private def maxIndexCombinations : Nat := 4096
 
+/-- Python comes to a quotient by zero or a shift by a negative count in this
+expression, whose names are numbers. -/
+private partial def hasNoValue (stx : Syntax) : Bool :=
+  let visit (e : TSyntax `tritonExpr) : Bool := hasNoValue e.raw
+  match (⟨stx⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+      visit c || (literalTruth? c).any fun first => if first then visit a else visit b
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) => visit a || (literalTruth? a == some Bool.true && visit b)
+  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) => visit a || (literalTruth? a == some Bool.false && visit b)
+  | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) | `(tritonExpr| $a:tritonExpr % $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr / $b:tritonExpr)
+  | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) =>
+      visit a || visit b || ((pythonConstant? a).isSome && (pythonConstant? b).any (·.2.1 == 0))
+  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
+      visit a || visit b || (literalInteger? b).any (· < 0)
+  | _ => stx.getArgs.any hasNoValue
+
 /-- The values `e` takes over the iterations of the loops around it, when their
 counts are numbers and nothing else in it has a name. `none` for an expression
 without an index. -/
@@ -520,9 +536,8 @@ def indexValues? (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option (List In
     | some (Bool.false, value, _) => values := value :: values
     | _ =>
         undefined := Bool.true
-        let folded ← foldPythonLiterals replaced
-        let zero ← try rejectZeroDivision env folded; pure Bool.false catch _ => pure Bool.true
-        if zero then Macro.throwErrorAt e indexRangePrefix
+        -- Where one iteration has no value, each is written out.
+        if hasNoValue (← foldPythonLiterals replaced) then Macro.throwErrorAt e indexRangePrefix
   return if undefined then none else some values
 
 /-- What the message of a loop too long to write out says. -/

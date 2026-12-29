@@ -64,6 +64,7 @@ helpers, and metadata scanning live in sibling `DSL.*` modules.
 -/
 
 import VeriTile.Triton.DSL.Expansion.Statement.Sequence
+import VeriTile.Triton.DSL.Typing.Check
 
 open Lean
 open Lean.Elab
@@ -272,8 +273,6 @@ private def writtenName (method : Ident) (receiver : Name) : String :=
 `tl.cast(x, t, bitcast=True)`, and `x.to(y.dtype)`, where `x.to` is also a legal
 qualified identifier and the call then reads as a call of a function `x.to`. -/
 partial def lowerConversions (stx : Syntax) : TermElabM Syntax := withRef stx do
-  if let `(tritonExpr| tl.__number($number:tritonExpr)) := (⟨stx⟩ : TSyntax `tritonExpr) then
-    return ← lowerConversions number.raw
   if stx.getKind == ``tritonCastBitcast || stx.getKind == ``tritonCastBitcastLower then
     let x : TSyntax `tritonExpr := ⟨← lowerConversions stx[1]⟩
     let dt : TSyntax `tritonDType := ⟨stx[3]⟩
@@ -289,9 +288,20 @@ partial def lowerConversions (stx : Syntax) : TermElabM Syntax := withRef stx do
   | .node info kind args => return .node info kind (← args.mapM lowerConversions)
   | other => return other
 
+/-- The statements without what only the walk of the types reads: the types of the
+arguments whose values stand in the body, and the mark of a number that `tl.cast`
+converts, whose type the reader wrote in the form of a method. -/
+private partial def withoutTypeNotes (stmts : Array (TSyntax `tritonStmt)) : Array (TSyntax `tritonStmt) :=
+  (stmts.filter (!·.raw.isOfKind ``tritonBoundArgument)).map fun st => ⟨plain st.raw⟩
+where
+  plain (stx : Syntax) : Syntax :=
+    if let `(tritonExpr| tl.__number($number:tritonExpr)) := (⟨stx⟩ : TSyntax `tritonExpr) then plain number.raw
+    else match stx with
+      | .node info kind args => .node info kind (args.map plain)
+      | other => other
+
 elab_rules : term
   | `(lowered_triton { $stmts:tritonStmt* }) => withPlainNames stmts fun stmts => do
-      for st in stmts do rejectNumberMembers st.raw
       let stmts ← PythonForms.lower stmts
       let stmts ← liftMacroM <| lowerSplitStatements stmts
       let pointers := (stmts.toList.flatMap fun st => declaredPointerNames st.raw).map (·.getId)
@@ -299,6 +309,8 @@ elab_rules : term
         return (⟨← namePointers pointers (← PythonForms.pointersFirst pointers st.raw)⟩ : TSyntax `tritonStmt)
       let stmts : Array (TSyntax `tritonStmt) ←
         stmts.mapM fun st => do return ⟨← lowerConversions st.raw⟩
+      Walk.rejectKernel stmts
+      let stmts := withoutTypeNotes stmts
       -- Pre-pass: scan the body for identifiers that appear in `.nat`-pinning
       -- positions (offsets of static-ptr-add chains). The `expandStmt` cases
       -- for `name = tl.load(p)` / `name := tl.load(p)` consult this list

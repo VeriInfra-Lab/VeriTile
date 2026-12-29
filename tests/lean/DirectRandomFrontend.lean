@@ -74,7 +74,7 @@ def unknownSeed (seed : Int) : ComputeKernel := triton {
   r0, r1, r2, r3 = tl.philox(seed_arg, 0, 0, 0, 0)
 }
 
-/-- error: tl.philox: every counter requires an int32 or uint32 source profile -/
+/-- error: Triton rejects the bitcast of int32 to uint64: int32 has 32 bits and uint64 has 64 -/
 #guard_msgs in
 def counter64 (counter : Int) : ComputeKernel := triton (counter_arg : i64 := counter) {
   r0, r1, r2, r3 = tl.philox(0, counter_arg, 0, 0, 0)

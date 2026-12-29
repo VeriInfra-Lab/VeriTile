@@ -143,56 +143,56 @@ def scalarPastLastAxis (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   y = s[:, None, None]
 }
 
-/-- error: index: a compile-time constant is not a tensor; Triton rejects this. Assign it to a variable first -/
+/-- error: Triton rejects x[None] of the Python integer 3: it needs a tensor -/
 #guard_msgs in
 def pythonInteger (X : RegionName) (K : Nat) : ComputeKernel := triton (X : *i32) {
   y = (3)[None]
 }
 
-/-- error: index: a compile-time constant is not a tensor; Triton rejects this. Assign it to a variable first -/
+/-- error: Triton rejects x[None] of the Python float 1.5: it needs a tensor -/
 #guard_msgs in
 def pythonFloat (X : RegionName) (K : Nat) : ComputeKernel := triton (X : *i32) {
   y = (1.5)[None]
 }
 
-/-- error: index: a compile-time constant is not a tensor; Triton rejects this. Assign it to a variable first -/
+/-- error: Triton rejects x[None] of the Python integer `K`: it needs a tensor -/
 #guard_msgs in
 def constexprIndex (X : RegionName) (K : Nat) : ComputeKernel := triton (X : *i32) {
   y = K[None]
 }
 
-/-- error: index: a compile-time constant is not a tensor; Triton rejects this. Assign it to a variable first -/
+/-- error: Triton rejects x[None] of the Python integer `K`: it needs a tensor -/
 #guard_msgs in
 def constexprSlice (X : RegionName) (K : Nat) : ComputeKernel := triton (X : *i32) {
   y = K[:]
 }
 
-/-- error: index: a compile-time constant is not a tensor; Triton rejects this. Assign it to a variable first -/
+/-- error: Triton rejects x[None] of the Python integer `K * 2`: it needs a tensor -/
 #guard_msgs in
 def constexprArithmetic (X : RegionName) (K : Nat) : ComputeKernel := triton (X : *i32) {
   y = (K * 2)[None]
 }
 
-/-- error: index: a compile-time constant is not a tensor; Triton rejects this. Assign it to a variable first -/
+/-- error: Triton rejects x[None] of the Python bool `K == 5`: it needs a tensor -/
 #guard_msgs in
 def constexprComparison (X : RegionName) (K : Nat) : ComputeKernel := triton (X : *i32) {
   y = (K == 5)[None]
 }
 
-/-- error: index: a compile-time constant is not a tensor; Triton rejects this. Assign it to a variable first -/
+/-- error: Triton rejects x[None] of the Python integer 0: it needs a tensor -/
 #guard_msgs in
 def staticRangeIndex (X : RegionName) (K : Nat) : ComputeKernel := triton (X : *i32) {
   for i in tl.static_range(0, 3):
     y = i[None]
 }
 
-/-- error: tl.reshape: a compile-time constant is not a tensor; Triton rejects this. Assign it to a variable first -/
+/-- error: Triton rejects tl.reshape of the Python integer `K`: it needs a tensor -/
 #guard_msgs in
 def constexprReshape (X : RegionName) (K : Nat) : ComputeKernel := triton (X : *i32) {
   y = tl.reshape(K, [1])
 }
 
-/-- error: tl.broadcast_to: a compile-time constant is not a tensor; Triton rejects this. Assign it to a variable first -/
+/-- error: Triton rejects tl.broadcast_to of the Python integer `K`: it needs a tensor -/
 #guard_msgs in
 def constexprBroadcast (X : RegionName) (K : Nat) : ComputeKernel := triton (X : *i32) {
   y = tl.broadcast_to(K, [1])

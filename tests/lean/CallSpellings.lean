@@ -249,7 +249,7 @@ def pythonSum (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   tl.store(X, sum(1.0))
 }
 
-/-- error: tl.max: the axis must be an integer constant; the element-wise operation on two tensors is tl.maximum(a, b) -/
+/-- error: `x` is fp32, and Triton needs this value while it compiles the kernel -/
 #guard_msgs in
 def twoTensors (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 4))

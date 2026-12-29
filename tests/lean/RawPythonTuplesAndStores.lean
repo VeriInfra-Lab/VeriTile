@@ -71,7 +71,7 @@ theorem max_returns_indices (X V I : RegionName) (B : Nat) : maxBody X V I B = (
     tl.store(I, imax.to(tl.int64))
   }) := rfl
 
-/-- error: tl.max tuple binding requires `return_indices=True` -/
+/-- error: Triton rejects this assignment: 2 names take the parts of a tuple, and the value is fp32 -/
 #guard_msgs in
 def wrongMaxFlag (X V I : RegionName) (B : Nat) : ComputeKernel :=
   with_triton_signature maxSignature in triton {

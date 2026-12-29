@@ -48,7 +48,7 @@ theorem explicit_half_output_matches_accumulator : halfAccumulator.surfaceBody[3
         (.ref .fp16 [16,16] "a") (.ref .fp16 [16,16] "b")
         (.ref .fp16 [16,16] "acc") { outDType := some .fp16 }))) := rfl
 
-/-- error: tl.dot: out_dtype must match accumulator precision -/
+/-- error: Triton rejects tl.dot of fp16 and fp16 with out_dtype=fp32: acc is fp16, and it must be fp32 -/
 #guard_msgs in
 def conflictingOutput : ComputeKernel := triton {
   a = tl.full([16, 16], 2, dtype=tl.float16)
@@ -57,7 +57,7 @@ def conflictingOutput : ComputeKernel := triton {
   acc = tl.dot(a, b, acc, out_dtype=tl.float32)
 }
 
-/-- error: tl.dot: bfloat16 output requires a float32/float16 dot followed by a cast -/
+/-- error: Triton rejects tl.dot of bf16 and bf16 with out_dtype=bf16: use out_dtype=tl.float32 and cast the result -/
 #guard_msgs in
 def bfloatAccumulator : ComputeKernel := triton {
   a = tl.full([16, 16], 2, dtype=tl.bfloat16)
@@ -66,7 +66,7 @@ def bfloatAccumulator : ComputeKernel := triton {
   acc = tl.dot(a, b, acc, out_dtype=tl.bfloat16)
 }
 
-/-- error: tl.dot: out_dtype must match accumulator precision -/
+/-- error: Triton rejects tl.dot of fp16 and fp16 with out_dtype=fp32: acc is fp16, and it must be fp32 -/
 #guard_msgs in
 def halfAccumulatorWithDefaultOutput : ComputeKernel := triton {
   a = tl.full([16, 16], 2, dtype=tl.float16)

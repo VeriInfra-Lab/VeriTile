@@ -56,7 +56,7 @@ def counted (I : RegionName) : ComputeKernel := triton (I : *i32) {
 example (I : RegionName) : (counted I).surfaceBody[3]? = some (.assign .int [] "total"
     (.alg (.intFit IntType.i32 (.add .int .nil (.ref .int [] "count") (.ref .int [] "i"))))) := rfl
 
-/-- error: loop: `acc` is an integer literal before the loop and the body assigns it a float; Triton makes the literal int32 and rejects that. Write the literal as a float -/
+/-- error: Triton rejects the change of `acc` in this loop: it is int32 before the loop and becomes fp32 -/
 #guard_msgs (error) in
 def integerAccumulator (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
@@ -73,7 +73,7 @@ def floatAccumulator (X : RegionName) : ComputeKernel := triton (X : *fp32) {
     acc += x
 }
 
-/-- error: if: `a` is an integer literal on one path through this `if` and a float on the other; Triton makes the literal int32 and rejects that. Write the literal as a float -/
+/-- error: Triton rejects the values of `a` after this `if`: it was int32 before and becomes fp32 -/
 #guard_msgs (error) in
 def branchFloat (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
@@ -83,7 +83,7 @@ def branchFloat (X : RegionName) : ComputeKernel := triton (X : *fp32) {
     a = x
 }
 
-/-- error: if: `a` is an integer literal on one path through this `if` and a float on the other; Triton makes the literal int32 and rejects that. Write the literal as a float -/
+/-- error: Triton rejects the values of `a` after this `if`: it is int32 in one arm and fp32 in the other -/
 #guard_msgs (error) in
 def branchLiterals : ComputeKernel := triton {
   pid = tl.program_id(0)

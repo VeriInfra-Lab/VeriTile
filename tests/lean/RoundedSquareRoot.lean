@@ -38,7 +38,7 @@ example {α : Type} [Inhabited α] (rest : Algebra α) (f : α → α) (s : Stat
   simp [evalOp_unfold]
   rfl
 
-/-- error: tl.sqrt_rn requires an FP32 operand -/
+/-- error: Triton rejects tl.math.sqrt_rn on bf16: a tensor operand must be fp32 -/
 #guard_msgs in
 def narrowRoot (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)

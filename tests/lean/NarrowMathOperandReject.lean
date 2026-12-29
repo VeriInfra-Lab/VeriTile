@@ -8,21 +8,21 @@ tiles. The Triton behaviour is recorded in
 namespace VeriTile.Tests.NarrowMathOperandReject
 open VeriTile.Triton
 
-/-- error: tl.rsqrt: Triton accepts fp32 or fp64 operands only, got bf16; widen the operand with .to(tl.float32) -/
+/-- error: Triton rejects tl.math.rsqrt on bf16: it needs fp32 or fp64 -/
 #guard_msgs in
 def rsqrtBf16 (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16) {
   x = tl.load(X)
   tl.store(Y, tl.rsqrt(x).to(tl.bfloat16))
 }
 
-/-- error: tl.exp: Triton accepts fp32 or fp64 operands only, got fp16; widen the operand with .to(tl.float32) -/
+/-- error: Triton rejects tl.math.exp on fp16: it needs fp32 or fp64 -/
 #guard_msgs in
 def expFp16 (X Y : RegionName) : ComputeKernel := triton (X : *fp16, Y : *fp16) {
   x = tl.load(X)
   tl.store(Y, tl.exp(x).to(tl.float16))
 }
 
-/-- error: libdevice.exp: Triton accepts fp32 or fp64 operands only, got bf16; widen the operand with .to(tl.float32) -/
+/-- error: Triton rejects libdevice.exp on bf16: it needs fp32 or fp64 -/
 #guard_msgs in
 def libdeviceExpBf16 (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *bf16) {
   x = tl.load(X)

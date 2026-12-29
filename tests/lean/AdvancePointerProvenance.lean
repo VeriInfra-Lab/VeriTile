@@ -49,7 +49,7 @@ example (A B : RegionName) (flag : Bool) :
       yes.getLast? = some (.assign .fp16 s₁ "value" e₁) ∧
       no.getLast? = some (.assign .bf16 s₂ "value" e₂) := ⟨_, _, _, _, _, _, _, rfl, rfl, rfl⟩
 
-/-- error: if: `p` is pointer<fp16> on one path through this `if` and pointer<bf16> on the other; Triton rejects that -/
+/-- error: Triton rejects the values of `p` after this `if`: it is a block pointer to fp16 in one arm and a block pointer to bf16 in the other -/
 #guard_msgs in
 def conflict (A B : RegionName) (N : Int) : ComputeKernel := triton (A : *fp16, B : *bf16, N : i32 := N) {
   a = tl.make_block_ptr(base=A, shape=(4, 4), strides=(4, 1),

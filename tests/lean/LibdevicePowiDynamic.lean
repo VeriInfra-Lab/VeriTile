@@ -34,7 +34,7 @@ def block (X : RegionName) : ComputeKernel := triton (X : *i32) {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), n)
 }
 
-/-- error: tl.extra.cuda.libdevice.pow: the DSL does not model an integer exponent that is known only when the kernel runs; write `.to(tl.float32)` on it -/
+/-- error: Triton rejects libdevice.pow between fp32 and int64: it needs two operands of fp32 or of fp64, or an int32 exponent -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *i64) {
   n = tl.load(X + 0)
@@ -42,7 +42,7 @@ example (X : RegionName) : ComputeKernel := triton (X : *i64) {
 }
 
 /- An int32 source cast to int64 cannot keep its original native dispatch. -/
-/-- error: tl.extra.cuda.libdevice.pow: the DSL does not model an integer exponent that is known only when the kernel runs; write `.to(tl.float32)` on it -/
+/-- error: Triton rejects libdevice.pow between fp32 and int64: it needs two operands of fp32 or of fp64, or an int32 exponent -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *i32) {
   n = tl.load(X + 0)
@@ -50,7 +50,7 @@ example (X : RegionName) : ComputeKernel := triton (X : *i32) {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), wide)
 }
 
-/-- error: tl.extra.cuda.libdevice.pow: the DSL does not model an integer exponent that is known only when the kernel runs; write `.to(tl.float32)` on it -/
+/-- error: Triton rejects libdevice.pow between fp32 and uint32: it needs two operands of fp32 or of fp64, or an int32 exponent -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *u32) {
   n = tl.load(X + 0)
@@ -58,13 +58,13 @@ example (X : RegionName) : ComputeKernel := triton (X : *u32) {
 }
 
 /- Native extern lookup occurs before generic floating promotion. -/
-/-- error: tl.extra.cuda.libdevice.pow: native floating-power overload requires matching fp32 or fp64 operands; cast the source operands explicitly -/
+/-- error: Triton rejects libdevice.pow between fp32 and fp64: it needs two operands of fp32 or of fp64, or an int32 exponent -/
 #guard_msgs in
 example : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), tl.cast(3.0, tl.float64))
 }
 
-/-- error: tl.extra.cuda.libdevice.pow: native floating-power overload requires matching fp32 or fp64 operands; cast the source operands explicitly -/
+/-- error: Triton rejects libdevice.pow between fp32 and fp16: it needs two operands of fp32 or of fp64, or an int32 exponent -/
 #guard_msgs in
 example : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), tl.cast(3.0, tl.float16))

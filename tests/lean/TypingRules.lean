@@ -69,6 +69,7 @@ partial def showType : TTy → String
   | .tensor e => e.name
   | .ptr e => s!"*{e}"
   | .blockPtr e => s!"&{e}"
+  | .descriptor e => s!"desc {e}"
   | .py (.bool (.known b)) => s!"K bool:{if b then 1 else 0}"
   | .py (.int (.known n)) =>
       -- A long number is named by its length and its last 64 bits.
@@ -453,7 +454,7 @@ def answer (table row column : String) : Except String (Rule String) := do
   | "descriptor_store" =>
       let (value, memory) := (← readElem row, ← readElem column)
       return (descriptorStore memory value).map fun use => cell "void" (showUse (.tensor value) use)
-  | "descriptor_atomic_add" => return (descriptorAtomicAdd (← readElem column) (← readElem row)).map fun _ => "void"
+  | "descriptor_atomic_add" => return (descriptorAtomic .add (← readElem column) (← readElem row)).map fun _ => "void"
   | "reduce" =>
       let e ← readElem row
       match column with
@@ -656,7 +657,7 @@ def message {α} : Rule α → String
   "Triton rejects `//` between int32 and uint32: int32 and uint32 differ in signedness; cast one of them"
 #guard message (store (.blockPtr .fp16) (.tensor .fp32)) ==
   "Triton rejects tl.store of fp32 to a block pointer to fp16: the value is fp32 and memory holds fp16; cast the value"
-#guard message (joinBranches "v" (some { type := .tensor .int32 }) (some (.tensor .fp32)) none) ==
+#guard message (joinBranches "`v`" (some { type := .tensor .int32 }) (some (.tensor .fp32)) none) ==
   "Triton rejects the values of `v` after this `if`: it was int32 before and becomes fp32"
 #guard message (conditionalArms (.tensor .fp32) (.py (.float (.known 1e-40)))) ==
   "Triton rejects `... if ... else ...` between fp32 and the Python float 1e-40: the arms are fp32 and fp64; cast one of them"

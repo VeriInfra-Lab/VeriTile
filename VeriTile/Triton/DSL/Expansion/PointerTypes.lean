@@ -98,22 +98,6 @@ macro_rules
       let body := (← argumentTypeStatements arguments) ++ stmts
       `(lowered_triton { $body* })
 
-/-- Two forms that are Python but not Triton 3.7.1: a member of a number,
-`(1.0).to(tl.float32)` (`'float' object has no attribute 'to'`), and the
-assignment to an attribute, `x.y = 1`. -/
-partial def rejectNumberMembers (raw : Syntax) : TermElabM Unit := withRef raw do
-  let args := raw.getArgs
-  if args.size ≥ 3 && args[1]!.isAtom then
-    let head := args[1]!.getAtomVal.trimAscii.toString
-    if head == "." then
-      let receiver : TSyntax `tritonExpr := ⟨args[0]!⟩
-      if !receiver.raw.isIdent &&
-          ((pythonConstant? receiver).isSome || boolLiteralSyntax [] receiver) then
-        throwErrorAt raw "a Python number has no members in Triton; write tl.cast(x, dtype)"
-    if args[0]!.isIdent && head.endsWith "=" && !["==", "!="].contains head && !args[0]!.getId.eraseMacroScopes.isAtomic then
-      throwErrorAt args[0]! "Attribute assignment is not supported in Triton"
-  for arg in args do rejectNumberMembers arg
-
 /-- `a, b = tl.split(x)`: `x` is evaluated once, then its two halves are
 bound. Triton evaluates `x` before it assigns either name. -/
 partial def lowerSplitStatements (stmts : Array (TSyntax `tritonStmt)) :

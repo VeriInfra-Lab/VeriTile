@@ -253,7 +253,7 @@ example (X L : RegionName) (A : Int) :
 
 /-! ## Rejected, as by Triton -/
 
-/-- error: `x` is not a tuple: Triton rejects `x[0]` -/
+/-- error: Triton rejects int32 indexed by the Python integer 0: a tensor takes `:` and `None` only, and only a tuple has parts -/
 #guard_msgs (error) in
 def reboundIndexed (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i32, A : i32 := A) {
   x = (A, 2)
@@ -261,7 +261,7 @@ def reboundIndexed (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i3
   tl.store(L, x[0])
 }
 
-/-- error: `x` is not a tuple: Triton rejects `x[0]` -/
+/-- error: Triton rejects int32 indexed by the Python integer 0: a tensor takes `:` and `None` only, and only a tuple has parts -/
 #guard_msgs (error) in
 def loopIndexIndexed (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i32, A : i32 := A) {
   x = (A, 2)
@@ -269,7 +269,7 @@ def loopIndexIndexed (L : RegionName) (A : Int) : ComputeKernel := triton (L : *
       tl.store(L, x[0])
 }
 
-/-- error: `x` holds a tuple on one path of this statement and another kind of value, or a tuple of another length, on another path; Triton rejects this. Use another name -/
+/-- error: Triton rejects the values of `x` after this `if`: it was (int32, int32) before and becomes int32 -/
 #guard_msgs (error) in
 def tupleOnOnePath (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i32, A : i32 := A) {
   x = (A, 2)
@@ -278,7 +278,7 @@ def tupleOnOnePath (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i3
   tl.store(L, 3)
 }
 
-/-- error: `x` holds a tuple on one path of this statement and another kind of value, or a tuple of another length, on another path; Triton rejects this. Use another name -/
+/-- error: Triton rejects the values of `x` after this `if`: it was (int32, int32) before and becomes int32 -/
 #guard_msgs (error) in
 def tupleBefore (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i32, A : i32 := A) {
   x = (A, 2)
@@ -289,7 +289,7 @@ def tupleBefore (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i32, 
   tl.store(L, x)
 }
 
-/-- error: `x` holds a tuple on one path of this statement and another kind of value, or a tuple of another length, on another path; Triton rejects this. Use another name -/
+/-- error: Triton rejects the change of `x` in this loop: it is (int32, int32) before the loop and becomes int32 -/
 #guard_msgs (error) in
 def tupleLostInLoop (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i32, A : i32 := A) {
   x = (A, 2)
@@ -298,7 +298,7 @@ def tupleLostInLoop (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i
   tl.store(L, 3)
 }
 
-/-- error: index out of range for the tuple `x` of 2 values -/
+/-- error: Triton rejects (int32, int32) indexed by the Python integer 2: the tuple has no such part -/
 #guard_msgs (error) in
 def outOfRange (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i32, A : i32 := A) {
   x = (A, 2)
@@ -306,7 +306,7 @@ def outOfRange (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i32, A
   tl.store(L, x[0])
 }
 
-/-- error: loop: `x[1]` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop -/
+/-- error: Triton rejects the change of `x` in this loop: it is (int32, fp32) before the loop and becomes (fp32, int32) -/
 #guard_msgs (error) in
 def typesSwapInLoop (X L : RegionName) (A : Int) : ComputeKernel := triton (X : *fp32, L : *i32, A : i32 := A) {
   x = (A, tl.load(X))
@@ -315,7 +315,7 @@ def typesSwapInLoop (X L : RegionName) (A : Int) : ComputeKernel := triton (X : 
   tl.store(L, x[0])
 }
 
-/-- error: if: `x[1]` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
+/-- error: Triton rejects the values of `x` after this `if`: it was (int32, fp32) before and becomes (fp32, int32) -/
 #guard_msgs (error) in
 def typesSwapInBranch (X L : RegionName) (A : Int) : ComputeKernel := triton (X : *fp32, L : *i32, A : i32 := A) {
   x = (A, tl.load(X))
@@ -324,7 +324,7 @@ def typesSwapInBranch (X L : RegionName) (A : Int) : ComputeKernel := triton (X 
   tl.store(L, x[0])
 }
 
-/-- error: loop: `p[1]` is pointer<int32> before the loop and pointer<fp32> after its body; Triton rejects that in a `range` or `while` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal -/
+/-- error: Triton rejects the change of `p` in this loop: it is (a pointer to fp32, a pointer to int32) before the loop and becomes (a pointer to int32, a pointer to fp32) -/
 #guard_msgs (error) in
 def pointerTypesSwapInLoop (X L : RegionName) : ComputeKernel := triton (X : *fp32, L : *i32) {
   p = (X, L)

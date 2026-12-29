@@ -15,14 +15,14 @@ def keptOldValue (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   tl.store(X + tl.arange(0, 4), w)
 }
 
-/-- error: `helper` is not defined -/
+/-- error: `helper` is not defined; a helper function is given to the call, `with_triton_call … pure_functions […]` -/
 #guard_msgs in
 def threeTargets : ComputeKernel := triton {
   u = tl.zeros([4], dtype=tl.float32)
   a, b, c = helper(u)
 }
 
-/-- error: `helper` is not defined -/
+/-- error: `helper` is not defined; a helper function is given to the call, `with_triton_call … pure_functions […]` -/
 #guard_msgs in
 def discardedThird : ComputeKernel := triton {
   u = tl.zeros([4], dtype=tl.float32)

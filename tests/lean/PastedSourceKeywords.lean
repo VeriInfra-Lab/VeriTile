@@ -89,9 +89,7 @@ def integerBranches (A I : RegionName) (N : Nat) : ComputeKernel :=
 
 -- Triton 3.7.1: "Ternary expression with dynamic condition has inconsistent
 -- types int32 and uint32".
-/--
-error: conditional expression: under a condition that is a tensor the two branches must have one integer type; Triton rejects this (inconsistent types)
--/
+/-- error: Triton rejects `... if ... else ...` between int32 and the Python integer 3000000000: the arms are int32 and uint32; cast one of them -/
 #guard_msgs in
 def mixedBranches (A I : RegionName) (N : Nat) : ComputeKernel :=
   with_triton_call sig call_args [N := N] in triton {

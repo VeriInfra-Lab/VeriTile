@@ -165,7 +165,7 @@ theorem copy_keeps_value (s : BlockState) :
 
 /-! ## Where two bindings meet -/
 
-/-- error: if: `p` is pointer<int8> on one path through this `if` and pointer<int32> on the other; Triton rejects that -/
+/-- error: Triton rejects the values of `p` after this `if`: it is a pointer to int8 in one arm and a pointer to int32 in the other -/
 #guard_msgs (error) in
 def runtimeIf (I J : RegionName) (N : Int) : ComputeKernel :=
   triton (I : *i8, J : *i32, N : i32 := N) {
@@ -176,7 +176,7 @@ def runtimeIf (I J : RegionName) (N : Int) : ComputeKernel :=
   x = tl.load(p)
 }
 
-/-- error: loop: `p` is pointer<uint8> before the loop and pointer<uint32> after its body; Triton rejects that in a `range` or `while` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal -/
+/-- error: Triton rejects the change of `p` in this loop: it is a pointer to uint8 before the loop and becomes a pointer to uint32 -/
 #guard_msgs (error) in
 def carried (I J : RegionName) (N : Int) : ComputeKernel :=
   triton (I : *u8, J : *u32, N : i32 := N) {

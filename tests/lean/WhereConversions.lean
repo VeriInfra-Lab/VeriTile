@@ -77,7 +77,7 @@ def fmaOperandsWritten (X I U : RegionName) : ComputeKernel :=
 
 example : fmaOperands = fmaOperandsWritten := rfl
 
-/-- error: tl.fma operand: a float is needed here, got a tl.int32 value -/
+/-- error: Triton rejects tl.fma of int32, int32 and int32: it computes in a float type, and the common type is int32 -/
 #guard_msgs (error) in
 def integersOnly (I : RegionName) : ComputeKernel := triton (I : *i32) {
   o = tl.arange(0, 4)

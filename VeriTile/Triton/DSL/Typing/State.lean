@@ -1,5 +1,6 @@
 import VeriTile.Triton.DSL.Types
 import VeriTile.Triton.DSL.Typing.Family
+import VeriTile.Triton.DSL.ErrorText
 import Lean.Data.NameMap
 
 /-
@@ -35,7 +36,8 @@ namespace Types
 
 mutual
 def TTy.same : TTy → TTy → Bool
-  | .tensor a, .tensor b | .ptr a, .ptr b | .blockPtr a, .blockPtr b | .dtype a, .dtype b => a == b
+  | .tensor a, .tensor b | .ptr a, .ptr b | .blockPtr a, .blockPtr b | .descriptor a, .descriptor b
+  | .dtype a, .dtype b => a == b
   | .py a, .py b => a == b
   | .none, .none => true
   | .string a, .string b => a == b
@@ -240,7 +242,7 @@ def visitIf (before : TypeState) (facts : Facts) (place : Lean.Syntax) (test : R
         -- An index that is new in an arm ends with it.
         if write == .kept || (write == .index && old == .unbound) then return none
         return (← get (s.slot name)).held?.map (·.type)
-      let new ← joinBranches (name.toString (escape := false)) old.held? (← assigned yes first) (← assigned no second)
+      let new ← joinBranches (ErrorText.variableText name) old.held? (← assigned yes first) (← assigned no second)
       return (match new with | some held => .held held | none => .unbound, .assigned)
   let later (name : Lean.Name) (new : Family Write) : Family Write :=
     Family.map₂ (fun old new => if new == .kept then old else new) (before.write name) new facts
@@ -283,7 +285,7 @@ def visitLoop (before : TypeState) (facts : Facts) (place : Lean.Syntax) (index 
       let get {α} (x : Family α) : Typing α := Typing.of (x.bindWith (fun _ _ => false) [] fun _ a => .one (.ok a))
       let old ← get (before.slot name)
       if (← get (after.write name)) == .kept then return old
-      match ← loopCarried (name.toString (escape := false)) old.held? ((← get (after.slot name)).held?.map (·.type)) with
+      match ← loopCarried (ErrorText.variableText name) old.held? ((← get (after.slot name)).held?.map (·.type)) with
       | some held => return .held held
       | none => return .unbound
     let slot := kept.map (facts := facts) fun

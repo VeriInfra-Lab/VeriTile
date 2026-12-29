@@ -31,7 +31,7 @@ example (X I : RegionName) : (forms X I).surfaceBody[5]? = some (.assign .real [
     (.compute (.alg .fp32 (.ite (.gt .int .nil (.ref .int [] "i") (.constInt 0))
       (.ref .real [4] "x") (.mul .real .scalarR (.ref .real [4] "x") (.const 2)))))) := rfl
 
-/-- error: `return` inside a `for` or `while` loop: Triton rejects this, unless a constexpr condition leaves the `return` out, which the DSL does not support -/
+/-- error: Triton rejects a `return` inside a `for` or `while` loop: the loop has no way out before its end -/
 #guard_msgs (error) in
 def returnInLoop (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)

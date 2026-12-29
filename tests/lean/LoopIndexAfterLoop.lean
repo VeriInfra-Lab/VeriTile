@@ -101,9 +101,7 @@ example (s : BlockState) (body : List Stmt) :
 /-! A `tl.static_range` loop leaves the indices of the loops inside it too, each
 as a constexpr or a tensor; a runtime `if` or loop cannot change which. -/
 
-/--
-error: `j` is the index of a `tl.static_range` loop, and a path of a runtime `if` makes it a tensor; Triton rejects this. Use another name
--/
+/-- error: Triton rejects the values of `j` after this `if`: it is the Python integer 1, a compile-time constant, and cannot change here -/
 #guard_msgs (error) in
 example (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   for q in tl.static_range(2):
@@ -114,9 +112,7 @@ example (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
       tl.store(X + j, 2.0)
 }
 
-/--
-error: `j` is a tensor before a `for` or `while` loop, which makes it the index of a `tl.static_range` loop; Triton rejects this. Use another name
--/
+/-- error: Triton rejects the change of `j` in this loop: it is int32 before the loop and becomes the Python integer 1 -/
 #guard_msgs (error) in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   for q in tl.static_range(2):

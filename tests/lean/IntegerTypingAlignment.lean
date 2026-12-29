@@ -99,26 +99,26 @@ def pointersAndAtomics (X I : RegionName) : ComputeKernel := triton (X : *fp32, 
   s = tl.atomic_cas(I + o, i, i) + 5
 }
 
-/-- error: Python integer 18446744073709551616 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
+/-- error: Triton rejects the assignment of the Python integer 18446744073709551616: the integer does not fit 64 bits -/
 #guard_msgs (error) in
 def assignedTooLarge : ComputeKernel := triton {
   a = 18446744073709551616
 }
 
-/-- error: Python integer -9223372036854775809 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
+/-- error: Triton rejects tl.store of the Python integer -9223372036854775809 to a pointer to int32: the integer does not fit 64 bits -/
 #guard_msgs (error) in
 def storedTooSmall (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.store(I + tl.arange(0, 4), -9223372036854775809)
 }
 
-/-- error: Python integer 18446744073709551616 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
+/-- error: Triton rejects tl.load from a pointer to uint8 with mask=int1 with other=the Python integer 18446744073709551616: the integer does not fit 64 bits -/
 #guard_msgs (error) in
 def unsignedOtherTooLarge (B : RegionName) : ComputeKernel := triton (B : *u8) {
   o = tl.arange(0, 4)
   b = tl.load(B + o, mask=o < 2, other=18446744073709551616)
 }
 
-/-- error: Python integer 18446744073709551616 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
+/-- error: Triton rejects `<` between int64 and the Python integer 18446744073709551616: the integer does not fit 64 bits -/
 #guard_msgs (error) in
 def comparedTooLarge (L : RegionName) : ComputeKernel := triton (L : *i64) {
   l = tl.load(L + tl.arange(0, 4))
@@ -127,7 +127,7 @@ def comparedTooLarge (L : RegionName) : ComputeKernel := triton (L : *i64) {
 
 -- The index of `tl.static_range` is a Python integer: the sum is formed in
 -- Python and is outside 64 bits from the second iteration on.
-/-- error: Python integer 18446744073709551616 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
+/-- error: Triton rejects the assignment of the Python integer 18446744073709551616: the integer does not fit 64 bits -/
 #guard_msgs (error) in
 def staticIndexTooLarge : ComputeKernel := triton {
   for q in tl.static_range(4):

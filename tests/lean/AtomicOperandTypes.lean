@@ -38,7 +38,7 @@ example (X H I : RegionName) : ∃ e, (converted X H I).surfaceBody[5]? = some (
 example (X H I : RegionName) : (converted X H I).surfaceBody[6]? = some (.atomicAdd .real [4]
     (.region X (.ref .nat [4] "o")) (.compute (.alg .fp32 (.ref .real [4] "x"))) .none) := rfl
 
-/-- error: tl.atomic_add: an 8-bit or 16-bit integer element type: Triton rejects this -/
+/-- error: Triton rejects tl.atomic_add of uint8 at a pointer to uint8: it has no version for uint8 -/
 #guard_msgs (error) in
 def bytes (U : RegionName) : ComputeKernel := triton (U : *u8) {
   o = tl.arange(0, 4)
@@ -46,7 +46,7 @@ def bytes (U : RegionName) : ComputeKernel := triton (U : *u8) {
   tl.atomic_add(U + o, u)
 }
 
-/-- error: tl.atomic_xchg: a bf16 or fp16 element type: Triton rejects this (only tl.atomic_add and tl.atomic_cas accept bf16 and fp16) -/
+/-- error: Triton rejects tl.atomic_xchg of bf16 at a pointer to bf16: it has no version for bf16 -/
 #guard_msgs (error) in
 def narrowExchange (H : RegionName) : ComputeKernel := triton (H : *bf16) {
   o = tl.arange(0, 4)
@@ -54,7 +54,7 @@ def narrowExchange (H : RegionName) : ComputeKernel := triton (H : *bf16) {
   tl.atomic_xchg(H + o, h)
 }
 
-/-- error: tl.atomic_add: an 8-bit or 16-bit integer element type: Triton rejects this -/
+/-- error: Triton rejects tl.atomic_add of int16 at a pointer to int16: it has no version for int16 -/
 #guard_msgs (error) in
 def shorts (S : RegionName) : ComputeKernel := triton (S : *i16) {
   o = tl.arange(0, 4)
@@ -62,7 +62,7 @@ def shorts (S : RegionName) : ComputeKernel := triton (S : *i16) {
   tl.atomic_add(S + o, s)
 }
 
-/-- error: tl.atomic_or: a bf16 or fp16 element type: Triton rejects this (only tl.atomic_add and tl.atomic_cas accept bf16 and fp16) -/
+/-- error: Triton rejects tl.atomic_or of fp16 at a pointer to fp16: it has no version for fp16 -/
 #guard_msgs (error) in
 def halfOr (H : RegionName) : ComputeKernel := triton (H : *fp16) {
   o = tl.arange(0, 4)

@@ -27,28 +27,28 @@ def accepted (U I B C : RegionName) : ComputeKernel :=
   a7 = i + -5
 }
 
-/-- error: Python integer 256 is out of range for uint8: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between uint8 and the Python integer 256: uint8 holds only 0 to 255 -/
 #guard_msgs (error) in
 def byteOverflow (B : RegionName) : ComputeKernel := triton (B : *u8) {
   b = tl.load(B + tl.arange(0, 4))
   a = b + 256
 }
 
-/-- error: a negative Python integer beside a uint32 tensor: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between uint32 and the Python integer -1: a negative number cannot become uint32; cast one of them -/
 #guard_msgs (error) in
 def negativeBesideUnsigned (U : RegionName) : ComputeKernel := triton (U : *u32) {
   u = tl.load(U + tl.arange(0, 4))
   a = u + -1
 }
 
-/-- error: Python integer 2147483648 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between int32 and the Python integer 2147483648: int32 holds only -2147483648 to 2147483647 -/
 #guard_msgs (error) in
 def signedOverflow (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I + tl.arange(0, 4))
   a = i + 2147483648
 }
 
-/-- error: Python integer 256 is out of range for uint8: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects tl.where between uint8 and the Python integer 256: uint8 holds only 0 to 255 -/
 #guard_msgs (error) in
 def branchOverflow (U B : RegionName) : ComputeKernel := triton (U : *u32, B : *u8) {
   offs = tl.arange(0, 4)
@@ -74,48 +74,48 @@ def acceptedTyped (H L I : RegionName) : ComputeKernel :=
   a6 = h == 40000
 }
 
-/-- error: Python integer 32768 is out of range for int16: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between int16 and the Python integer 32768: int16 holds only -32768 to 32767 -/
 #guard_msgs (error) in
 def shortOverflow (H : RegionName) : ComputeKernel := triton (H : *i16) {
   h = tl.load(H + tl.arange(0, 4))
   a = h + 32768
 }
 
-/-- error: Python integer 9223372036854775808 is out of range for int64: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between int64 and the Python integer 9223372036854775808: int64 holds only -9223372036854775808 to 9223372036854775807 -/
 #guard_msgs (error) in
 def longOverflow (L : RegionName) : ComputeKernel := triton (L : *i64) {
   l = tl.load(L + tl.arange(0, 4))
   a = l + 9223372036854775808
 }
 
-/-- error: Python integer 2147483648 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `*` between int32 and the Python integer 2147483648: int32 holds only -2147483648 to 2147483647 -/
 #guard_msgs (error) in
 def sumOverflow (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I + tl.arange(0, 4))
   a = (i + i) * 2147483648
 }
 
-/-- error: Python integer 2147483648 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between int32 and the Python integer 2147483648: int32 holds only -2147483648 to 2147483647 -/
 #guard_msgs (error) in
 def inlineLoadOverflow (I : RegionName) : ComputeKernel := triton (I : *i32) {
   a = tl.load(I + tl.arange(0, 4)) + 2147483648
 }
 
-/-- error: Python integer -129 is out of range for int8: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between int8 and the Python integer -129: int8 holds only -128 to 127 -/
 #guard_msgs (error) in
 def castOverflow (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I + tl.arange(0, 4))
   a = tl.cast(i, tl.int8) + -129
 }
 
-/-- error: Python integer 400 is out of range for uint8: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between uint8 and the Python integer 400: uint8 holds only 0 to 255 -/
 #guard_msgs (error) in
 def foldedOverflow (U : RegionName) : ComputeKernel := triton (U : *u8) {
   u = tl.load(U)
   a = u + (2 * 200)
 }
 
-/-- error: Python integer 300 is out of range for uint8: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between uint8 and the Python integer 300: uint8 holds only 0 to 255 -/
 #guard_msgs (error) in
 def splicedOverflow (U : RegionName) : ComputeKernel := lowered_triton (U : *u8) {
   u = tl.load(U)
@@ -159,13 +159,13 @@ def scalarArgument (n : Int) : ComputeKernel := lowered_triton {
   r = $((VeriTile.Triton.DSL.CallValue.integer32 n : Int)) + 2147483647
 }
 
-/-- error: Python integer 2147483648 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between int32 and the Python integer 2147483648: int32 holds only -2147483648 to 2147483647 -/
 #guard_msgs (error) in
 def scalarArgumentOverflow (n : Int) : ComputeKernel := lowered_triton {
   r = $((VeriTile.Triton.DSL.CallValue.integer32 n : Int)) + 2147483648
 }
 
-/-- error: Python integer 2147483648 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between int32 and the Python integer 2147483648: int32 holds only -2147483648 to 2147483647 -/
 #guard_msgs (error) in
 def loopBoundOverflow : ComputeKernel := triton {
   pid = tl.program_id(0)
@@ -179,14 +179,14 @@ def trueDivision : ComputeKernel := triton {
   r = pid / 2147483647
 }
 
-/-- error: Python integer 2147483648 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `/` between int32 and the Python integer 2147483648: int32 holds only -2147483648 to 2147483647 -/
 #guard_msgs (error) in
 def trueDivisionOverflow : ComputeKernel := triton {
   pid = tl.program_id(0)
   r = pid / 2147483648
 }
 
-/-- error: Python integer 256 is out of range for uint8: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `/` between the Python integer 256 and uint8: uint8 holds only 0 to 255 -/
 #guard_msgs (error) in
 def trueDivisionByteOverflow (B : RegionName) : ComputeKernel := triton (B : *u8) {
   b = tl.load(B + tl.arange(0, 4))
@@ -214,34 +214,34 @@ def acceptedForms (B I X : RegionName) : ComputeKernel :=
   a8 = tl.cdiv(pid, -2147483647)
 }
 
-/-- error: Python integer 2147483648 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between int32 and the Python integer 2147483648: int32 holds only -2147483648 to 2147483647 -/
 #guard_msgs (error) in
 def byteMaximumOverflow (B : RegionName) : ComputeKernel := triton (B : *u8) {
   b = tl.load(B + tl.arange(0, 4))
   a = tl.max(b, axis=0) + 2147483648
 }
 
-/-- error: Python integer 2147483648 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between int32 and the Python integer 2147483648: int32 holds only -2147483648 to 2147483647 -/
 #guard_msgs (error) in
 def positionalFullOverflow : ComputeKernel := triton {
   a = tl.full([4], 3, tl.int32) + 2147483648
 }
 
-/-- error: Python integer 4294967296 is out of range for uint32: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between uint32 and the Python integer 4294967296: uint32 holds only 0 to 4294967295 -/
 #guard_msgs (error) in
 def whereLiteralsOverflow (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 4))
   a = tl.where(x > 0, 3000000000, 0) + 4294967296
 }
 
-/-- error: a negative Python integer beside a uint32 tensor: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between uint32 and the Python integer -1: a negative number cannot become uint32; cast one of them -/
 #guard_msgs (error) in
 def maximumLiteralNegative (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I + tl.arange(0, 4))
   a = tl.maximum(i, 3000000000) + -1
 }
 
-/-- error: Python integer -2147483649 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects tl.cdiv between int32 and the Python integer -2147483648: int32 holds only -2147483648 to 2147483647 -/
 #guard_msgs (error) in
 def cdivDivisorMinusOne : ComputeKernel := triton {
   pid = tl.program_id(0)

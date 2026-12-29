@@ -54,7 +54,7 @@ example (I L : RegionName) : (wide I L).surfaceBody[8]? = some
         (.intToUnsigned 64 (.ref .int [4] "l")) (.intToUnsigned 64 (.ref .int [4] "i"))))))
       .none) := rfl
 
-/-- error: `&`: Triton rejects this operator on a floating operand -/
+/-- error: Triton rejects `&` between int64 and fp32: it needs integers, and the common type is fp32 -/
 #guard_msgs in
 def floating (X L : RegionName) : ComputeKernel := triton (X : *fp32, L : *i64) {
   o = tl.arange(0, 4)

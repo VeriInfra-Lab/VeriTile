@@ -58,7 +58,7 @@ def declaredRebound (R : RegionName) : ComputeKernel := triton (R : *fp16) {
   copied = (value).to(missing.type.element_ty)
 }
 
-/-- error: pointer .type.element_ty cast needs a pointer with a declared element type -/
+/-- error: `missing` is not defined -/
 #guard_msgs in
 example : ComputeKernel := lowered_triton {
   tl.source_alias _finitef = triton.language.extra.cuda.libdevice.finitef

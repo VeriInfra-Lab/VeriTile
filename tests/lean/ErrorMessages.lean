@@ -19,8 +19,8 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 }
 
 /--
-@ +3:22...32
-error: tl.load mask: a Bool is needed here, got a tl.bfloat16 value
+@ +3:6...33
+error: Triton rejects tl.load from a pointer to fp32 with mask=bf16: the mask is bf16, and it must be int1
 -/
 #guard_msgs (positions := true) in
 example (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *bf16) {
@@ -74,7 +74,7 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 
 /--
 @ +3:14...18
-error: `x` is not a tuple: Triton rejects `x[0]`
+error: Triton rejects fp32 indexed by the Python integer 0: a tensor takes `:` and `None` only, and only a tuple has parts
 -/
 #guard_msgs (positions := true) in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
@@ -181,8 +181,8 @@ example (I : RegionName) : ComputeKernel := triton (I : *i32) {
 }
 
 /--
-@ +3:16...17
-error: `n` is a variable of the kernel, and a length, a shape or a count needs a constexpr
+@ +3:6...31
+error: `n` is fp32, and Triton needs this value while it compiles the kernel
 -/
 #guard_msgs (positions := true) in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
@@ -230,7 +230,7 @@ example (X : RegionName) (k : Int) : ComputeKernel := triton (X : *fp32) {
 }
 
 /--
-@ +2:14...18
+@ +2:14...30
 error: `sqrt` is not defined; a helper function is given to the call, `with_triton_call … pure_functions […]`
 -/
 #guard_msgs (positions := true) in
@@ -301,8 +301,8 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32, n : i32 := 1.5) {
 stays. -/
 
 /--
-@ +3:22...25
-error: tl.load mask: a Bool is needed here, got a float
+@ +3:6...26
+error: Triton rejects tl.load from a pointer to fp32 with mask=the Python float 1.0: the mask is the Python float 1.0, and it must be int1
 -/
 #guard_msgs (positions := true) in
 example (X : RegionName) (N : Int) : ComputeKernel := triton (X : *fp32, N : i32 := N) {
@@ -352,8 +352,8 @@ example (X : RegionName) : ComputeKernel := with_triton_call signature call_args
 /-! A pass that writes a statement of a call body anew leaves its places. -/
 
 /--
-@ +3:22...32
-error: tl.load mask: a Bool is needed here, got a float
+@ +3:6...33
+error: Triton rejects tl.load from a pointer to fp32 with mask=fp32: the mask is fp32, and it must be int1
 -/
 #guard_msgs (positions := true) in
 example (X : RegionName) : ComputeKernel := with_triton_signature signature in triton {
@@ -362,8 +362,8 @@ example (X : RegionName) : ComputeKernel := with_triton_signature signature in t
 }
 
 /--
-@ +2:31...41
-error: tl.arange: a loaded value stands here, and both bounds must be constexpr: Triton rejects this
+@ +2:18...42
+error: Triton rejects tl.arange from the Python integer 0 to fp32: both ends must be Python integers
 -/
 #guard_msgs (positions := true) in
 example (X : RegionName) : ComputeKernel := with_triton_signature signature in triton {
@@ -395,8 +395,8 @@ noncomputable example (X : RegionName) : ComputeKernel := with_triton_signature 
 }
 
 /--
-@ +2:11...21
-error: tl.store pointer: a pointer is needed here, got a float
+@ +2:2...27
+error: Triton rejects tl.store of the Python float 1.0 to fp32: it needs a pointer
 -/
 #guard_msgs (positions := true) in
 example (X : RegionName) : ComputeKernel := with_triton_signature signature in triton {
@@ -485,15 +485,15 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 }
 
 /--
-@ +2:22...23
-error: tl.load mask: a Bool is needed here, got an integer
+@ +2:6...24
+error: Triton rejects tl.load from a pointer to fp32 with mask=the Python integer 1: the mask is the Python integer 1, and it must be int1
 -/
 #guard_msgs (positions := true) in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   y = tl.load(X, mask=1)
 }
 
-/-- error: arithmetic: a pointer takes an integer offset, `p + k` or `p - k`, and nothing else -/
+/-- error: Triton rejects `*` between a pointer to fp32 and the Python integer 2: a pointer takes only `p + n`, `n + p` and `p - n` -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   p = X + 1

@@ -232,14 +232,14 @@ example (I : RegionName) (A : Int) : (leastOffset I A).surfaceBody = (leastOffse
 
 /-! Triton rejects these, and so does the DSL. -/
 
-/-- error: arithmetic: a pointer takes an integer offset, `p + k` or `p - k`, and nothing else -/
+/-- error: Triton rejects `-` between uint32 and a pointer to int32: a pointer takes only `p + n`, `n + p` and `p - n` -/
 #guard_msgs in
 example (I : RegionName) (M : Nat) : ComputeKernel := triton (I : *i32, M : u32 := M) {
   q = M & 3
   tl.store(q - I, 1)
 }
 
-/-- error: integer expression: a nonnegative integer is needed here, got a float -/
+/-- error: Triton rejects `-` between a pointer to int32 and fp32: the offset of a pointer must be an integer -/
 #guard_msgs in
 example (I : RegionName) (M : Nat) : ComputeKernel := triton (I : *i32, M : u32 := M) {
   q = M & 3
@@ -248,7 +248,7 @@ example (I : RegionName) (M : Nat) : ComputeKernel := triton (I : *i32, M : u32 
   tl.store(p, 1)
 }
 
-/-- error: `*=`: pointer multiplication is not supported -/
+/-- error: Triton rejects `*` between a pointer to int32 and uint32: a pointer takes only `p + n`, `n + p` and `p - n` -/
 #guard_msgs in
 example (I : RegionName) (M : Nat) : ComputeKernel := triton (I : *i32, M : u32 := M) {
   q = M & 3

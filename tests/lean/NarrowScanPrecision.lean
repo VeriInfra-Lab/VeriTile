@@ -29,7 +29,7 @@ def bf16Scan (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   c = tl.associative_scan(tl.load(X + o), sum, axis = 0)
 }
 
-/-- error: tl.cumsum: Triton 3.7.1 does not compile a scan of an 8-bit floating operand -/
+/-- error: tl.cumsum on fp8e5 is not supported: the backend cannot combine fp8; cast to a wider type. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs in
 def fp8Cumsum (X : RegionName) : ComputeKernel := triton (X : *fp8e5) {
   o = tl.arange(0, 4)

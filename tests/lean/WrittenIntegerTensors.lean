@@ -113,39 +113,39 @@ def wideBranches (L : RegionName) : ComputeKernel := triton (L : *i64) {
   tl.store(L, tl.where(p > 1, 5000000000, -1))
 }
 
-/-- error: tl.where: the other integer makes the result unsigned, and Triton rejects a negative Python integer beside an unsigned one. Convert one of them, for example with tl.full([], x, tl.int64) -/
+/-- error: Triton rejects tl.where between the Python integer 3000000000 and the Python integer -1: a negative number cannot become uint32; cast one of them -/
 #guard_msgs in
 def negativeBranch (L : RegionName) : ComputeKernel := triton (L : *i64) {
   p = tl.load(L)
   tl.store(L, tl.where(p > 1, 3000000000, -1))
 }
 
-/-- error: tl.where: the other integer makes the result unsigned, and Triton rejects a negative Python integer beside an unsigned one. Convert one of them, for example with tl.full([], x, tl.int64) -/
+/-- error: Triton rejects tl.where between the Python integer -5 and the Python integer 3000000000: a negative number cannot become uint32; cast one of them -/
 #guard_msgs in
 def negativeFirstBranch (L : RegionName) : ComputeKernel := triton (L : *i64) {
   p = tl.load(L)
   tl.store(L, tl.where(p > 1, -5, 3000000000))
 }
 
-/-- error: Python integer 18446744073709551616 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
+/-- error: Triton rejects tl.abs on the Python integer 18446744073709551616: the integer does not fit 64 bits -/
 #guard_msgs in
 def tooWide (L : RegionName) : ComputeKernel := triton (L : *i64) {
   tl.store(L, tl.abs(18446744073709551616))
 }
 
-/-- error: tl.umulhi: Triton takes int32, int64, uint32 and uint64 operands -/
+/-- error: Triton rejects tl.math.umulhi between the Python integer 3 and the Python float 5.0: it cannot compute in fp32 -/
 #guard_msgs in
 def floatHighHalf (L : RegionName) : ComputeKernel := triton (L : *i64) {
   tl.store(L, tl.umulhi(3, 5.0))
 }
 
-/-- error: tl.sqrt: Triton takes a floating operand here and rejects an integer. Write a float, or convert with tl.cast(x, tl.float32) -/
+/-- error: Triton rejects tl.math.sqrt on int32: it needs fp32 or fp64 -/
 #guard_msgs in
 def rootOfInteger (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   tl.store(X, tl.sqrt(tl.abs(3)))
 }
 
-/-- error: tl.umulhi: Triton takes int32, int64, uint32 and uint64 operands -/
+/-- error: Triton rejects tl.math.umulhi between int1 and the Python integer 5: a tensor operand must be int32 or int64 or uint32 or uint64 -/
 #guard_msgs in
 def boolTensorHighHalf (L : RegionName) : ComputeKernel := triton (L : *i64) {
   tl.store(L, tl.umulhi(tl.load(L) > 1, 5))
@@ -202,7 +202,6 @@ def quotientOfChoice (G X : RegionName) (b : Bool) : ComputeKernel := triton (G 
   g = tl.load(G)
   x = tl.load(X)
   q = tl.fdiv(g, (g if b else 3.0))
-  r = tl.fdiv((x if b else g), g)
 }
 
 example (G X : RegionName) (b : Bool) : (quotientOfChoice G X b).surfaceBody.drop 2 =
@@ -210,6 +209,18 @@ example (G X : RegionName) (b : Bool) : (quotientOfChoice G X b).surfaceBody.dro
       g = tl.load(G)
       x = tl.load(X)
       q = g / (g if b else tl.cast(tl.__python_integer(-1, tl.uint32), tl.float64))
+    } : ComputeKernel).surfaceBody.drop 2) := rfl
+
+def choiceOfDividend (G X : RegionName) (b : Bool) : ComputeKernel := triton (G : *fp64, X : *fp32) {
+  g = tl.load(G)
+  x = tl.load(X)
+  r = tl.fdiv((x if b else g), g)
+}
+
+example (G X : RegionName) (b : Bool) : (choiceOfDividend G X b).surfaceBody.drop 2 =
+    ((lowered_triton (G : *fp64, X : *fp32) {
+      g = tl.load(G)
+      x = tl.load(X)
       r = (tl.cast(tl.__python_integer(-1, tl.uint32), tl.float64) if b else g) / g
     } : ComputeKernel).surfaceBody.drop 2) := rfl
 
@@ -219,7 +230,7 @@ def quotientOfComputed (X : RegionName) (n : Nat) : ComputeKernel := triton (X :
   b = tl.fdiv(n * 1.0, 3.0)
 }
 
-/-- error: tl.fdiv: operands must both be fp32 or both fp64 (a Python float is fp32, or fp64 outside the normal fp32 range, and has no known type where a constexpr decides that); Triton rejects integer operands and does not compile fp16 or bf16 -/
+/-- error: Triton rejects tl.fdiv between fp32 and fp64: fp32 and fp64 are not the same type; cast one of them -/
 #guard_msgs in
 def mixedQuotient (G X : RegionName) : ComputeKernel := triton (G : *fp64, X : *fp32) {
   q = tl.fdiv(tl.load(X), tl.load(G))
@@ -287,7 +298,7 @@ example (X : RegionName) : (remainders X).surfaceBody[4]? =
         tl.div_rn(x, tl.full([], 1e-39, tl.float32)))), tl.full([], 1e-39, tl.float32), x))
     } : ComputeKernel).surfaceBody[1]? := rfl
 
-/-- error: tl.div_rn requires FP32 operands -/
+/-- error: tl.math.div_rn between fp32 and the Python float 1e+39 is not supported: the backend computes it in fp32, and the common type is fp64. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs in
 def quotientByDouble (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   q = tl.div_rn(tl.load(X), 1e39)
@@ -315,7 +326,7 @@ example (X : RegionName) :
       tl.store(X, tl.floor(tl.full([], 2.5, tl.float32)))
     } : ComputeKernel).surfaceBody := rfl
 
-/-- error: loop: `x` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop -/
+/-- error: Triton rejects the change of `x` in this loop: it is fp32 before the loop and becomes fp64 -/
 #guard_msgs in
 def absoluteInLoop (G : RegionName) : ComputeKernel := triton (G : *fp64) {
   x = tl.abs(3.5)
@@ -323,7 +334,7 @@ def absoluteInLoop (G : RegionName) : ComputeKernel := triton (G : *fp64) {
     x = x + tl.load(G)
 }
 
-/-- error: loop: `x` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop -/
+/-- error: Triton rejects the change of `x` in this loop: it is fp32 before the loop and becomes fp64 -/
 #guard_msgs in
 def rootInLoop (G : RegionName) : ComputeKernel := triton (G : *fp64) {
   x = tl.sqrt(tl.maximum(1, 2.5))

@@ -269,20 +269,20 @@ def catReordered (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.cat(x, x, can_reorder=True)
 }
 
-/-- error: tl.cat: the two tensors have different element types; Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects tl.cat between int32 and int64: the types differ; cast one of them -/
 #guard_msgs in
 def catMixed (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   o = tl.arange(0, 4)
   r = tl.cat(tl.load(I + o), tl.load(L + o))
 }
 
-/-- error: tl.xor_sum: only supported for integers; Triton rejects this -/
+/-- error: Triton rejects tl.xor_sum on fp32: it needs an integer -/
 #guard_msgs in
 def xorFloat (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.xor_sum(tl.load(X + tl.arange(0, 4)))
 }
 
-/-- error: tl.umulhi: Triton takes int32, int64, uint32 and uint64 operands -/
+/-- error: Triton rejects tl.math.umulhi between uint8 and uint8: a tensor operand must be int32 or int64 or uint32 or uint64 -/
 #guard_msgs in
 def umulhiNarrow (U : RegionName) : ComputeKernel := triton (U : *u8) {
   u = tl.load(U + tl.arange(0, 4))
@@ -302,7 +302,7 @@ def topkThree (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.topk(tl.load(X + tl.arange(0, 4)), 3)
 }
 
-/-- error: tl.histogram: histogram only supports integer input -/
+/-- error: Triton rejects tl.histogram on fp32: it needs an integer -/
 #guard_msgs in
 def histogramFloat (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = tl.histogram(tl.load(X + tl.arange(0, 4)), 4)
@@ -370,7 +370,7 @@ def highWritten (X : RegionName) : ComputeKernel := triton (X : *u32) {
 
 example (X : RegionName) : highOfUint32 X = highWritten X := rfl
 
-/-- error: Python integer 18446744073709551616 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
+/-- error: Triton rejects tl.to_tensor of the Python integer 18446744073709551616: the integer does not fit 64 bits -/
 #guard_msgs in
 def tensorOfTooLarge : ComputeKernel := triton { x = tl.to_tensor(18446744073709551616) }
 

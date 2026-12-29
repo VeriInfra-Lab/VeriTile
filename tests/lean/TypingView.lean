@@ -235,13 +235,14 @@ def showType (t : TypeRef) : String := match t with
   | .named n => s!"named {n}"
   | .ofName n => s!"type of {n}"
   | .elementOf n => s!"element of {n}"
+  | .elementOfType n => s!"element of the type of {n}"
   | .naturalView => "natural view"
 def showTypeOption (t : Option TypeRef) : String := (t.map showType).getD "-"
 def list (parts : List String) : String := " | ".intercalate parts
 def nodes (l : List Node) : String := s!"[{", ".intercalate (l.map show_)}]"
 
 /-- The meaning as text. -/
-def describe (view : ExprView) : String := match view with
+partial def describe (view : ExprView) : String := match view with
   | .number n => n.describe
   | .string t => t.quote
   | .none => "None"
@@ -255,6 +256,7 @@ def describe (view : ExprView) : String := match view with
       | .untyped _ => "untyped"
   | .pythonFloat negated x => s!"float {negated} {textOf x}"
   | .same x => s!"same {show_ x}"
+  | .compileTime parts view => s!"{describe view}; compile time {nodes parts}"
   | .tuple parts => s!"tuple {nodes parts}"
   | .component t i => list ["component", show_ t, show_ i]
   | .binary op a b => list [op.symbol, show_ a, show_ b]
@@ -313,7 +315,7 @@ def describe (view : ExprView) : String := match view with
   | .atomicCas p c v => list ["cas", show_ p, show_ c, show_ v]
   | .blockPtr b sh st off => list ["block pointer", show_ b, nodes sh, nodes st, nodes off]
   | .advance p off => list ["advance", show_ p, nodes off]
-  | .descriptor b sh st bl => list ["descriptor", show_ b, nodes sh, nodes st, nodes bl]
+  | .descriptor b sh st => list ["descriptor", show_ b, nodes sh, nodes st]
   | .descriptorRead v r => list ["descriptor read", show_ v, showOption r]
   | .descriptorCall d m args => list ["descriptor call", toString d, m, nodes args]
   | .random f args => list ["random", toString (repr f), nodes args]
@@ -323,8 +325,9 @@ def describe (view : ExprView) : String := match view with
 
 def bodySize (b : Body) : String := s!"{b.size} statements"
 
-def describeStatement (view : StmtView) : String := match view with
+partial def describeStatement (view : StmtView) : String := match view with
   | .nothing => "nothing"
+  | .compileTime parts view => s!"{describeStatement view}; compile time {nodes parts}"
   | .assign (.name n) v => list ["assign", toString n, show_ v]
   | .assign (.tuple l) v => list ["assign", toString l, show_ v]
   | .assignConstexpr n v => list ["constexpr", toString n, show_ v]
@@ -396,7 +399,7 @@ def expressions : List (String × String) := [
   ("tl.dot(a, b, out_dtype=tl.float16)", "dot | a | b | - | fp16"),
   ("tl.associative_scan(x, f, axis=0)", "scan | x | f"), ("tl.reshape(x, [2, 4])", "moved x"), ("x.reshape(2, 4)", "moved x"),
   ("x.trans(1, 0)", "moved x"), ("x[:, None]", "moved x"), ("t[1]", "component | t | 1"), ("t[-1]", "component | t | -1"),
-  ("tl.multiple_of(x, 8)", "same x"), ("tl.cat(a, b, dim=1)", "joined | cat | a | b"), ("tl.gather(x, i, 0)", "gather | x | i"),
+  ("tl.multiple_of(x, 8)", "moved x"), ("tl.cat(a, b, dim=1)", "joined | cat | a | b"), ("tl.gather(x, i, 0)", "gather | x | i"),
   -- Memory
   ("tl.load(p + i)", "load | p+i | - | - | -"), ("tl.load(p, m, 0.0)", "load | p | m | 0.0 | -"),
   ("tl.load(p, mask=m, other=0)", "load | p | m | 0 | -"), ("tl.load(p, mask=None)", "load | p | - | - | -"),

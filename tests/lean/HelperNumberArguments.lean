@@ -121,14 +121,14 @@ def local' (I L : RegionName) (n : Nat) (k : Int) (b : Bool) : ComputeKernel :=
 The reader of a kernel with helper functions rejects the same members as the
 reader without them. -/
 
-/-- error: `k` is a Python number in Triton, which has no members; write tl.cast(k, dtype) -/
+/-- error: Triton rejects `.to` on the Python integer `k`: a Python number has no methods; use tl.cast -/
 #guard_msgs (error) in
 def signatureConstant (I L : RegionName) (n : Nat) (k : Int) (b : Bool) : ComputeKernel :=
   with_triton_call signature call_args [] in triton {
     tl.store(L, k.to(tl.int64))
   }
 
-/-- error: `j` is a Python number in Triton, which has no members; write tl.cast(j, dtype) -/
+/-- error: Triton rejects `.to` on the Python integer 0: a Python number has no methods; use tl.cast -/
 #guard_msgs (error) in
 def staticIndex (I L : RegionName) (n : Nat) (k : Int) (b : Bool) : ComputeKernel :=
   with_triton_call signature call_args [] in triton {
@@ -136,7 +136,7 @@ def staticIndex (I L : RegionName) (n : Nat) (k : Int) (b : Bool) : ComputeKerne
         tl.store(L + j, j.to(tl.int64))
   }
 
-/-- error: `s` is a Python number in Triton, which has no members; write tl.cast(s, dtype) -/
+/-- error: Triton rejects `.to` on the Python integer 3: a Python number has no methods; use tl.cast -/
 #guard_msgs (error) in
 def annotatedConstant (I L : RegionName) (n : Nat) (k : Int) (b : Bool) : ComputeKernel :=
   with_triton_call signature call_args [] in triton {
@@ -144,7 +144,7 @@ def annotatedConstant (I L : RegionName) (n : Nat) (k : Int) (b : Bool) : Comput
     tl.store(L, s.to(tl.int64))
   }
 
-/-- error: `n & 7` is a Python number in Triton, which has no members; write tl.cast(n & 7, dtype) -/
+/-- error: Triton rejects `.to` on the Python integer `n & 7`: a Python number has no methods; use tl.cast -/
 #guard_msgs (error) in
 def bitwise (I L : RegionName) (n : Nat) (k : Int) (b : Bool) : ComputeKernel :=
   with_triton_call signature call_args [] in triton {

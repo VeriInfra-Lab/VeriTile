@@ -33,8 +33,10 @@ inductive TypeRef where
   | named (name : Name)
   /-- `x.dtype`: the type of what the name holds. -/
   | ofName (name : Name)
-  /-- `x.dtype.element_ty`, `x.type.element_ty` and `storage_dtype(x)`. -/
+  /-- `x.dtype.element_ty` and `storage_dtype(x)`. -/
   | elementOf (name : Name)
+  /-- `x.type.element_ty`, which a tensor with dimensions has as well. -/
+  | elementOfType (name : Name)
   /-- The type of the storage, read as natural numbers. A pass writes it. -/
   | naturalView
   deriving BEq, Repr
@@ -69,6 +71,9 @@ inductive ExprView where
   | pythonFloat (negated : Bool) (value : Syntax)
   /-- The same value: parentheses and notes to the compiler. -/
   | same (value : Node)
+  /-- `value`, a call with arguments that Triton needs while it compiles, such as an
+  axis or a shape. Only those are here that read a name. -/
+  | compileTime (parts : List Node) (value : ExprView)
   | tuple (parts : List Node)
   /-- `t[K]` of a tuple. The index is a Python integer. -/
   | component (tuple : Node) (index : Node)
@@ -154,7 +159,7 @@ inductive ExprView where
   | atomicCas (pointer cmp value : Node)
   | blockPtr (base : Node) (shape strides offsets : List Node)
   | advance (pointer : Node) (offsets : List Node)
-  | descriptor (base : Node) (shape strides blockShape : List Node)
+  | descriptor (base : Node) (shape strides : List Node)
   /-- `d.load(...)` and `d.gather(...)` on a descriptor, with the value that a pass
   computes for them. -/
   | descriptorRead (value : Node) (rows : Option Node)
@@ -180,6 +185,8 @@ inductive Target where
 inductive StmtView where
   /-- Triton visits no expression in it, or only text. -/
   | nothing
+  /-- As in `ExprView`. -/
+  | compileTime (parts : List Node) (statement : StmtView)
   | assign (target : Target) (value : Node)
   /-- `x: tl.constexpr = value`: the name keeps the Python number. -/
   | assignConstexpr (name : Name) (value : Node)
@@ -379,15 +386,21 @@ private def elemNames : List (String × Elem) :=
 /-- The dtype that a name with points asks for. -/
 private def dtypeOfName? (name : Name) : Option TypeRef :=
   match name with
-  | .str (.str base "dtype") "element_ty" | .str (.str base "type") "element_ty" => some (.elementOf base)
+  | .str (.str base "dtype") "element_ty" => some (.elementOf base)
+  | .str (.str base "type") "element_ty" => some (.elementOfType base)
   | .str base "dtype" => if base == .anonymous then none else some (.ofName base)
   | _ => (elemNames.lookup (name.toString (escape := Bool.false))).map .elem
 
 /-- A dtype. A name alone stands for a dtype only where one is expected. -/
 private def typeOf (tokens : List Token) : Except Reject TypeRef :=
   match tokens with
-  | [.node stx] => if isDType stx || kindText stx.getKind == "cut" || (openTokens stx).length == 1 then
-      read (openTokens stx) else read tokens
+  | [.node stx] =>
+      let inside := openTokens stx
+      if isDType stx || kindText stx.getKind == "cut" || inside.length == 1 then read inside
+      -- Python reads the dtype of every value.
+      else if (inside.getLast?.bind Token.text?).any ["dtype", "element_ty"].contains then
+        .error { kind := .unsupported, subject := "the dtype of an expression", reason := "give the value a name, and read the dtype of the name" }
+      else read tokens
   | _ => read tokens
 where
   read (tokens : List Token) : Except Reject TypeRef :=
@@ -531,16 +544,19 @@ structure Function where
   names : List String
   params : List String
   private view : String → Bound → Except Reject ExprView
+  /-- The parameters that Triton needs while it compiles and `view` leaves out. -/
+  compileTime : List String := []
 
 private def one (names : List String) (view : Node → ExprView) (params : List String := ["x"]) : Function :=
-  { names, params, view := fun f b => return view (← b.expr f (params.headD "")) }
+  { names, params, view := fun f b => return view (← b.expr f (params.headD "")), compileTime := params.drop 1 }
 
 private def two (names : List String) (view : Node → Node → ExprView) (a b : String) (more : List String := []) : Function :=
-  { names, params := a :: b :: more, view := fun f bound => return view (← bound.expr f a) (← bound.expr f b) }
+  { names, params := a :: b :: more, compileTime := more
+    view := fun f bound => return view (← bound.expr f a) (← bound.expr f b) }
 
 private def three (names : List String) (view : Node → Node → Node → ExprView) (a b c : String) (more : List String := []) :
     Function :=
-  { names, params := a :: b :: c :: more
+  { names, params := a :: b :: c :: more, compileTime := more
     view := fun f bound => return view (← bound.expr f a) (← bound.expr f b) (← bound.expr f c) }
 
 private def moved (name : String) (params : List String) : Function :=
@@ -557,11 +573,12 @@ private def converts (names : List String) (view : Node → TypeRef → ExprView
   { names, params := ["input", "dtype"], view := fun f b => return view (← b.expr f "input") (← b.type f "dtype") }
 
 private def reduction (name : String) (kind : Reduction) (params : List String) : Function :=
-  { names := [name], params
+  { names := [name], params, compileTime := (params.drop 1).filter fun p => p != "dtype" && p != "tree"
     view := fun f b => return .reduce kind (← b.expr f (params.headD "")) (← b.type? "dtype") }
 
 private def withIndices (name : String) (kind indices : Reduction) : Function :=
   { names := [name], params := ["input", "axis", "return_indices", "return_indices_tie_break_left", "keep_dims"]
+    compileTime := ["axis", "keep_dims", "return_indices_tie_break_left"]
     view := fun f b => return .reduce (if ← b.flag f "return_indices" then indices else kind) (← b.expr f "input") none }
 
 private def random (names : List String) (function : RandomFunction) (params : List String) (optional : List String := []) :
@@ -582,7 +599,7 @@ def functions : List Function :=
   libdeviceTable.map (fun (name, _) => one ["libdevice." ++ name] (.libdevice name)) ++
   [("tl.atomic_add", AtomicOp.add), ("tl.atomic_max", .max), ("tl.atomic_min", .min), ("tl.atomic_and", .and),
     ("tl.atomic_or", .or), ("tl.atomic_xor", .xor), ("tl.atomic_xchg", .xchg)].map (fun (name, op) =>
-      { names := [name], params := atomicParams ["val", "mask"]
+      { names := [name], params := atomicParams ["val", "mask"], compileTime := memoryNotes
         view := fun f b => return .atomic op (← b.expr f "pointer") (← b.expr f "val") (b.expr? "mask") }) ++
   [ three ["tl.atomic_cas"] .atomicCas "pointer" "cmp" "val" memoryNotes,
     two ["tl.add"] (.tensorBinary .add) "x" "y" ["sanitize_overflow"],
@@ -610,19 +627,20 @@ def functions : List Function :=
     one ["tl.to_tensor"] .toTensor,
     one ["tl.asm_word32_operand"] .wordOperand,
     one ["tl.__unsanitized", "tl.__number"] .same,
-    one ["tl.multiple_of", "tl.max_contiguous", "tl.max_constancy"] .same ["input", "values"],
+    moved "tl.multiple_of" ["input", "values"], moved "tl.max_contiguous" ["input", "values"],
+    moved "tl.max_constancy" ["input", "values"],
     casts ["tl.cast"] .cast,
     converts ["tl.bitcast"] .bitcast,
     converts ["tl.implicit_store_cast"] .storeCast,
     converts ["tl.__python_integer"] .integerAs,
-    { names := ["tl.program_id", "tl.num_programs"], params := ["axis"], view := fun f b => do
+    { names := ["tl.program_id", "tl.num_programs"], params := ["axis"], compileTime := ["axis"], view := fun f b => do
         discard <| b.expr f "axis"
         return .launchIndex },
     { names := ["tl.arange"], params := ["start", "end"], view := fun f b =>
         return .arange (← b.expr f "start") (← b.expr f "end") },
-    { names := ["tl.full"], params := ["shape", "value", "dtype"], view := fun f b =>
+    { names := ["tl.full"], params := ["shape", "value", "dtype"], compileTime := ["shape"], view := fun f b =>
         return .full (← b.expr f "value") (← b.type? "dtype") },
-    { names := ["tl.zeros"], params := ["shape", "dtype"], view := fun _ b =>
+    { names := ["tl.zeros"], params := ["shape", "dtype"], compileTime := ["shape"], view := fun _ b =>
         return .full (cut [.node (Syntax.mkNumLit "0")]) (← b.type? "dtype") },
     one ["tl.zeros_like"] .zerosLike ["input"],
     moved "tl.expand_dims" ["input", "axis"], moved "tl.unsqueeze" ["x", "dim"], moved "tl.squeeze" ["x", "dim"],
@@ -634,7 +652,7 @@ def functions : List Function :=
     two ["tl.interleave"] (.joined "interleave") "a" "b",
     two ["tl.cat"] (.joined "cat") "input" "other" ["can_reorder", "dim"],
     one ["tl.split"] .split ["a"],
-    one ["tl.__split_part"] .splitPart ["a", "part"],
+    { one ["tl.__split_part"] .splitPart ["a", "part"] with compileTime := [] },
     two ["tl.broadcast"] .broadcast "input" "other",
     two ["tl.gather"] .gather "src" "index" ["axis"],
     { names := ["tl.swizzle2d"], params := ["i", "j", "size_i", "size_j", "size_g"], view := fun f b =>
@@ -653,31 +671,35 @@ def functions : List Function :=
     reduction "tl.softmax" .softmax ["x", "dim", "keep_dims", "ieee_rounding"],
     reduction "tl.sort" .sort ["x", "dim", "descending"],
     two ["tl.topk"] .topk "x" "k" ["dim"],
-    { names := ["tl.histogram"], params := ["input", "num_bins", "mask"], view := fun f b =>
+    { names := ["tl.histogram"], params := ["input", "num_bins", "mask"], compileTime := ["num_bins"], view := fun f b =>
         return .histogram (← b.expr f "input") (b.expr? "mask") },
     -- The DSL reads the function before the axis.
-    { names := ["tl.associative_scan"], params := ["input", "combine_fn", "axis", "reverse"], view := fun f b => do
+    { names := ["tl.associative_scan"], params := ["input", "combine_fn", "axis", "reverse"], compileTime := ["axis", "reverse"], view := fun f b => do
         let x ← b.expr f "input"
         match b.lookup "combine_fn" with
         | some [.name n _] => return .associativeScan x n
         | _ => rejects f "`combine_fn` must be the name of a function" },
-    { names := ["tl.dot"]
+    { names := ["tl.dot"], compileTime := ["input_precision", "allow_tf32", "max_num_imprecise_acc"]
       params := ["input", "other", "acc", "input_precision", "allow_tf32", "max_num_imprecise_acc", "out_dtype"]
       view := fun f b => return .dot (← b.expr f "input") (← b.expr f "other") (b.expr? "acc") (← b.type? "out_dtype") },
     { names := ["triton_helpers.welford", "triton_helpers.welford_reduce"]
       params := ["x", "mean", "m2", "weight", "first", "tree"]
       view := fun _ b => return .welford ((b.filter (·.1 != "tree")).map fun (_, x) => cut x) },
     { names := ["tl.load"]
+      compileTime := ["boundary_check", "padding_option", "cache_modifier", "eviction_policy", "volatile"]
       params := ["pointer", "mask", "other", "boundary_check", "padding_option", "cache_modifier", "eviction_policy",
         "volatile", "tl.__element_type"]
       view := fun f b => return .load (← b.expr f "pointer") (b.expr? "mask") (b.expr? "other") (← b.type? "tl.__element_type") },
     { names := ["tl.make_block_ptr"], params := ["base", "shape", "strides", "offsets", "block_shape", "order"]
+      compileTime := ["block_shape", "order"]
       view := fun f b => return .blockPtr (← b.expr f "base") (← b.list f "shape") (← b.list f "strides") (← b.list f "offsets") },
     { names := ["tl.advance"], params := ["base", "offsets"], view := fun f b =>
         return .advance (← b.expr f "base") (← b.list f "offsets") },
     { names := ["tl.make_tensor_descriptor"], params := ["base", "shape", "strides", "block_shape", "padding_option"]
-      view := fun f b =>
-        return .descriptor (← b.expr f "base") (← b.list f "shape") (← b.list f "strides") (← b.list f "block_shape") },
+      compileTime := ["block_shape", "padding_option"]
+      view := fun f b => do
+        discard <| b.expr f "block_shape"
+        return .descriptor (← b.expr f "base") (← b.list f "shape") (← b.list f "strides") },
     { names := ["tl.__descriptor_read"], params := ["block", "value", "rows"], view := fun f b =>
         return .descriptorRead (← b.expr f "value") (b.expr? "rows") },
     { names := ["tl.load_tensor_descriptor"], params := ["desc", "offsets"], view := fun f b =>
@@ -722,24 +744,42 @@ def tensorMethods : List String :=
 
 private def function? (name : String) : Option Function := functions.find? (·.names.contains name)
 
+private partial def readsName (stx : Syntax) : Bool := stx.isIdent || stx.getArgs.any readsName
+
+/-- The arguments that read a name. -/
+private def namesIn (args : List (List Token)) : List Node :=
+  -- A list that is written as a Lean term holds numbers.
+  ((args.filter (!·.any (·.is ":"))).map cut).filter (readsName ·.raw)
+
 private def callFunction (name : String) (args : List (List Token)) : Except Reject (Option ExprView) := do
   let some f := function? name | return none
-  return some (← f.view name (← bind name f.params args))
+  let bound ← bind name f.params args
+  let view ← f.view name bound
+  let parts := namesIn (f.compileTime.filterMap (bound.lookup ·))
+  return some (if parts.isEmpty then view else .compileTime parts view)
 
 /-- `x.trans(1, 0)` passes the axes one by one. -/
 private def isVariadic (method : String) : Bool := ["trans", "permute", "reshape", "view", "broadcast_to"].contains method
+
+/-- `tl.__number(5)`, also in parentheses. -/
+private partial def isMarkedNumber (tokens : List Token) : Bool :=
+  match tokens.filter fun token => !token.is "(" && !token.is ")" with
+  | [.node stx] => !isLiteral stx && !stx.isIdent && isMarkedNumber (openTokens stx)
+  | first :: _ => first.is "tl.__number"
+  | [] => Bool.false
 
 /-- `receiver.method(args)` on a tensor or pointer. -/
 private def callMethod (receiver : List Token) (method : String) (args : List (List Token)) : Except Reject ExprView := do
   let subject := s!"`.{method}`"
   if method == "to" then
-    let f := casts [subject] .castMethod
+    -- The reader writes `tl.cast(5, x.dtype)` in this form and marks the number.
+    let f := casts [subject] (bif isMarkedNumber receiver then .cast else .castMethod)
     return ← f.view subject (← bind subject f.params (receiver :: args))
   if method == "item" && args.isEmpty then return .moved "item" (cut receiver)
   unless tensorMethods.contains method do rejects subject "a tensor has no such method"
-  let args := if isVariadic method then args.filter (argument · |>.1.isSome) else args
+  let (args, sizes) := if isVariadic method then args.partition (argument · |>.1.isSome) else (args, [])
   match ← callFunction ("tl." ++ method) (receiver :: args) with
-  | some view => return view
+  | some view => return if (namesIn sizes).isEmpty then view else .compileTime (namesIn sizes) view
   | none => missing s!"the method `{method}`"
 
 private def callArgs (args : List (List Token)) : CallArgs :=
@@ -880,8 +920,8 @@ def leanValue (term : Syntax) : LeanValue :=
     else none
   match marked with
   | some "fp32" => .argument .fp32
-  | some "natural32" => .argument .uint32
-  | some "natural64" => .argument .uint64
+  | some "natural32" => .argument .int32
+  | some "natural64" => .argument .int64
   | some "integer32" => .argument .int32
   | some "integer64" => .argument .int64
   | some "natural" => .integerArgument Bool.true
@@ -927,6 +967,9 @@ private def armsOf (fuel : Nat) (tokens : List Token) (arms : List (Node × Body
       | _ => missing s!"`{shown tokens}`"
   | _, _ => missing s!"`{shown tokens}`"
 
+private def withParts (args : List (List Token)) (view : StmtView) : Except Reject StmtView :=
+  .ok (if (namesIn args).isEmpty then view else .compileTime (namesIn args) view)
+
 private def loopOf (tokens : List Token) (body : Body) : Except Reject StmtView := do
   let form := shown tokens
   let (.word first _ :: index :: .word "in" _ :: range) := tokens | missing s!"`{form}`"
@@ -952,7 +995,7 @@ private def loopOf (tokens : List Token) (body : Body) : Except Reject StmtView 
   | some "range" | some "tl.range" =>
       let notes := ["num_stages", "loop_unroll_factor", "disallow_acc_multi_buffer", "flatten", "warp_specialize", "disable_licm"]
       let bound ← bind "tl.range" (["arg1", "arg2", "step"] ++ notes) args
-      view Bool.false (["arg1", "arg2", "step"].filterMap fun name => bound.lookup name)
+      withParts (notes.filterMap (bound.lookup ·)) (← view Bool.false (["arg1", "arg2", "step"].filterMap (bound.lookup ·)))
   | some "tl.static_range" => view Bool.true args
   | _ => missing s!"`{form}`"
 
@@ -962,7 +1005,8 @@ private def callStatement (name : String) (args : List (List Token)) : Except Re
   match name with
   | "tl.store" =>
       let b ← bound ["pointer", "value", "mask", "boundary_check", "cache_modifier", "eviction_policy"]
-      return some (.store (← b.expr name "pointer") (← b.expr name "value") (b.expr? "mask"))
+      some <$> withParts (["boundary_check", "cache_modifier", "eviction_policy"].filterMap (b.lookup ·))
+        (.store (← b.expr name "pointer") (← b.expr name "value") (b.expr? "mask"))
   | "tl.__descriptor_write" =>
       let b ← bound ["method", "block", "pointer", "mask", "value", "rows"]
       let method := match b.lookup "method" with
@@ -994,6 +1038,7 @@ def viewStmt (s : TSyntax `tritonStmt) (descriptors : List Name := []) : Except 
         | .name n _ :: .word "=" _ :: type => return (n, ← typeOf type)
         | part => missing s!"`{shown part}`")
   | .word "tl.param" _ :: .name n _ :: .word ":" _ :: type
+  | .word "tl.bound_argument" _ :: .name n _ :: .word ":" _ :: type
   | .word "tl.source_integer" _ :: .name n _ :: .word "=" _ :: type => return .argument n (← typeOf type)
   | [.word "tl.source_alias" _, .name n _, .word "=" _, .name f _] => return .helperAlias n f
   | [.word "tl.source_helper" _, .name n _, .word "=" _, .word f _] => return .helperAlias n f.toName

@@ -89,19 +89,19 @@ theorem bits_are_read (X I : RegionName) : (bits X I).surfaceBody =
      .store .int [] (.region (Region.cast I) (.constNat 1)) (.alg (.intFit IntType.i32
        (.add .int .nil (.ref .int [] "__held_value_0") (.constInt 1)))) .none] := rfl
 
-/-- error: tl.extra.cuda.libdevice.llrint: Triton takes a floating operand here and rejects an integer. Write a float, or convert with tl.cast(x, tl.float32) -/
+/-- error: Triton rejects libdevice.llrint on int32: it needs fp32 or fp64 -/
 #guard_msgs in
 def integerOperand (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   tl.store(L, tl.extra.cuda.libdevice.llrint(tl.load(I)))
 }
 
-/-- error: `&`: a signed integer does not combine with a float -/
+/-- error: Triton rejects `&` between int64 and the Python float 1.0: it needs integers, and the common type is fp32 -/
 #guard_msgs in
 def bitwiseWithFloat (X L : RegionName) : ComputeKernel := triton (X : *fp32, L : *i64) {
   tl.store(L, tl.extra.cuda.libdevice.llrint(tl.load(X)) & 1.0)
 }
 
-/-- error: a negative Python integer beside a uint32 tensor: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `*` between uint32 and the Python integer -1: a negative number cannot become uint32; cast one of them -/
 #guard_msgs in
 def negativeBesideUnsigned (X L : RegionName) : ComputeKernel := triton (X : *fp32, L : *i64) {
   tl.store(L, tl.load(X).to(tl.uint32, bitcast=True) * -1)

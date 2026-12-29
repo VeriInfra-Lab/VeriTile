@@ -75,10 +75,25 @@ def authorText (text : String) : String := Id.run do
       word := ""
   return out ++ (if word.isEmpty then "" else authorWord word)
 
+/-- The text of a name. A pass renames a constexpr that the kernel assigns. -/
+def nameText (name : Name) : String := ((name.toString (escape := Bool.false)).splitOn " (argument)").headD ""
+
+/-- A name as the author wrote it. -/
+def shownName (name : Name) : String := authorText (nameText name)
+
+/-- A variable in an error. `PythonReader` makes one for a value that runs an atomic. -/
+def variableText (name : Name) : String :=
+  if (name.toString (escape := Bool.false)).startsWith "__atomic_value_" then
+    "a conditional expression or an `and` or `or` with an atomic"
+  else s!"`{shownName name}`"
+
 private partial def tokens (raw : Syntax) : List String :=
   if raw.getKind == choiceKind then tokens raw[0]
   -- `(n : Int)` around a constexpr is not written by the author.
   else if raw.isOfKind ``Lean.Parser.Term.typeAscription then tokens raw[1]
+  -- Nor is the function that a pass puts around the value of a run-time argument.
+  else if raw.isOfKind ``Lean.Parser.Term.app && raw[0].isIdent &&
+      raw[0].getId.eraseMacroScopes.getPrefix == `VeriTile.Triton.DSL.CallValue then tokens raw[1]
   else if raw.isOfKind ``Lean.Parser.Term.paren then
     match raw[1].getKind with
     | ``Lean.Parser.Term.typeAscription | ``Lean.Parser.Term.paren => tokens raw[1]

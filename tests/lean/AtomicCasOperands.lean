@@ -13,7 +13,7 @@ def sameType (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.atomic_cas(I + o, i, i)
 }
 
-/-- error: tl.atomic_cas: an operand whose type differs from the pointer's element type: Triton neither broadcasts nor converts the operands of tl.atomic_cas -/
+/-- error: Triton rejects tl.atomic_cas of fp32 and int32 at a pointer to int32: the values are fp32 and int32, and memory holds int32 -/
 #guard_msgs in
 def floatComparand (A I : RegionName) : ComputeKernel := triton (A : *fp32, I : *i32) {
   o = tl.arange(0, 8)
@@ -22,7 +22,7 @@ def floatComparand (A I : RegionName) : ComputeKernel := triton (A : *fp32, I : 
   tl.atomic_cas(I + o, x, i)
 }
 
-/-- error: tl.atomic_cas: an operand whose type differs from the pointer's element type: Triton neither broadcasts nor converts the operands of tl.atomic_cas -/
+/-- error: Triton rejects tl.atomic_cas of int32 and int32 at a pointer to int64: the values are int32 and int32, and memory holds int64 -/
 #guard_msgs in
 def narrowIntoWide (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   o = tl.arange(0, 8)
@@ -30,7 +30,7 @@ def narrowIntoWide (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *
   tl.atomic_cas(L + o, i, i)
 }
 
-/-- error: tl.atomic_cas: an operand whose type differs from the pointer's element type: Triton neither broadcasts nor converts the operands of tl.atomic_cas -/
+/-- error: Triton rejects tl.atomic_cas of int32 and int64 at a pointer to int32: the values are int32 and int64, and memory holds int32 -/
 #guard_msgs in
 def wideIntoNarrow (I J : RegionName) : ComputeKernel := triton (I : *i32, J : *i64) {
   o = tl.arange(0, 8)
@@ -59,25 +59,25 @@ def writtenWide (L : RegionName) : ComputeKernel := triton (L : *i64) {
   tl.atomic_cas(L + 2, 5000000000, 5000000000)
 }
 
-/-- error: tl.atomic_cas: an operand whose type differs from the pointer's element type: Triton neither broadcasts nor converts the operands of tl.atomic_cas -/
+/-- error: Triton rejects tl.atomic_cas of the Python integer 3 and the Python integer 5 at a pointer to int64: the values are int32 and int32, and memory holds int64 -/
 #guard_msgs in
 def writtenIntoWide (L : RegionName) : ComputeKernel := triton (L : *i64) {
   tl.atomic_cas(L + 2, 3, 5)
 }
 
-/-- error: tl.atomic_cas: an operand whose type differs from the pointer's element type: Triton neither broadcasts nor converts the operands of tl.atomic_cas -/
+/-- error: Triton rejects tl.atomic_cas of the Python integer 3 and the Python integer 5000000000 at a pointer to int32: the values are int32 and int64, and memory holds int32 -/
 #guard_msgs in
 def writtenTooWide (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.atomic_cas(I + 2, 3, 5000000000)
 }
 
-/-- error: tl.atomic_cas: an operand whose type differs from the pointer's element type: Triton neither broadcasts nor converts the operands of tl.atomic_cas -/
+/-- error: Triton rejects tl.atomic_cas of the Python integer 3 and the Python integer 5 at a pointer to fp32: the values are int32 and int32, and memory holds fp32 -/
 #guard_msgs in
 def writtenIntegerIntoFloat (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   tl.atomic_cas(X + 2, 3, 5)
 }
 
-/-- error: tl.atomic_cas: an operand whose type differs from the pointer's element type: Triton neither broadcasts nor converts the operands of tl.atomic_cas -/
+/-- error: Triton rejects tl.atomic_cas of the Python float 3.0 and the Python integer 5 at a pointer to int32: the values are fp32 and int32, and memory holds int32 -/
 #guard_msgs in
 def writtenFloatIntoInteger (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.atomic_cas(I + 2, 3.0, 5)
@@ -125,13 +125,13 @@ def otherSign (I U L Q : RegionName) : ComputeKernel := triton (I : *i32, U : *u
   tl.atomic_cas(Q + 8, l, q)
 }
 
-/-- error: tl.atomic_cas: an operand whose type differs from the pointer's element type: Triton neither broadcasts nor converts the operands of tl.atomic_cas -/
+/-- error: Triton rejects tl.atomic_cas of the Python integer 3 and the Python integer 4 at a pointer to int16: the values are int32 and int32, and memory holds int16 -/
 #guard_msgs in
 def writtenIntoShort (D : RegionName) : ComputeKernel := triton (D : *i16) {
   tl.atomic_cas(D + 8, 3, 4)
 }
 
-/-- error: tl.atomic_cas: an 8-bit element type: Triton rejects this -/
+/-- error: Triton rejects tl.atomic_cas of uint8 and uint8 at a pointer to uint8: it needs elements of 16, 32 or 64 bits -/
 #guard_msgs in
 def bytes (C : RegionName) : ComputeKernel := triton (C : *u8) {
   c = tl.load(C)

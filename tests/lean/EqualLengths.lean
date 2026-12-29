@@ -232,7 +232,7 @@ def fewerThanNone (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp3
   tl.store(X + tl.arange(n + 8, n), 1.0)
 }
 
-/-- error: tl.arange: the length 3 is not a power of 2: Triton rejects this -/
+/-- error: Triton rejects tl.arange from the Python integer 0 to the Python integer 3: the length is not a power of two -/
 #guard_msgs (error) in
 def threeLanesOfIndex (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   for i in tl.static_range(2):
@@ -242,7 +242,7 @@ def threeLanesOfIndex (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 /-! ## The names of `tl.arange` are known when Triton compiles -/
 
 /- `i` is a tensor, although it cancels from the length. -/
-/-- error: tl.arange: `i` is a variable of the kernel, and both bounds must be constexpr: Triton rejects this -/
+/-- error: Triton rejects tl.arange from int32 to int32: both ends must be Python integers -/
 #guard_msgs (error) in
 def rangeIndex (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   for i in range(3):
@@ -250,7 +250,7 @@ def rangeIndex (X : RegionName) : ComputeKernel := triton (X : *fp32) {
           tl.store(X + tl.arange(i * 4 + j, i * 4 + j + 4), 1.0)
 }
 
-/-- error: tl.arange: `x` is a variable of the kernel, and both bounds must be constexpr: Triton rejects this -/
+/-- error: Triton rejects tl.arange from int32 to int32: both ends must be Python integers -/
 #guard_msgs (error) in
 def assignedName (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   for i in range(3):

@@ -143,7 +143,7 @@ example (A O : RegionName) : ∃ e, (sameWidth A O).surfaceBody[3]? =
     some (.store .int [8] (.region (.cast O) (.ref .nat [8] "o")) (.alg (.ref .int [8] "m")) .none) ∧ e = 0 :=
   ⟨0, rfl, rfl⟩
 
-/-- error: if: `y` is an integer of one width on one path through this `if` and of another width on the other; Triton rejects that. Convert one of them explicitly -/
+/-- error: Triton rejects the values of `y` after this `if`: it is int64 in one arm and int32 in the other -/
 #guard_msgs (error) in
 def joinWidths (A B C : RegionName) : ComputeKernel := triton (A : *i64, B : *i32, C : *i32) {
   o = tl.arange(0, 8)

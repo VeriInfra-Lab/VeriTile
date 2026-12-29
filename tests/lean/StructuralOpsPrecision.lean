@@ -80,7 +80,7 @@ example (H : RegionName) : ComputeKernel := triton (H : *fp16) {
   c = tl.cumsum(h, axis=0)
 }
 
-/-- error: tl.cumprod: Triton 3.7.1 does not compile a scan of an 8-bit floating operand -/
+/-- error: tl.cumprod on fp8e5 is not supported: the backend cannot combine fp8; cast to a wider type. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs (error) in
 example (H : RegionName) : ComputeKernel := triton (H : *fp8e5) {
   h = tl.load(H + tl.arange(0, 4))

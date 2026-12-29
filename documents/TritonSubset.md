@@ -2658,8 +2658,9 @@ is a reason to support it.
 | A read of a block pointer that one path of an `if` moved, when the other path returns and the path that goes on has, after its last `if` with a `return`, no store and no assignment of the pointer | Triton compiles it when that path has some other statement that its intermediate code keeps, and fails otherwise. | assign the moved pointer to another name |
 | A load through a block pointer that cannot be read after an `if` or a `while` loop, when nothing uses its result | Triton removes the load before the pass that fails on it. The DSL keeps every load that the kernel writes. | leave the load out |
 | A pointer variable that one path of an `if` assigns, when a loop inside that path or around the `if` assigns it too | The element type of a pointer that a loop assigns is not carried to the end of the `if`. | another name for the pointer in the loop |
+| A variable that has one type before a run-time `if`, when both paths assign it the very same value of another type, as in `if A > 0: x = y`, `else: x = y` | Triton compares the two values before the types and finds nothing that the `if` changes. The DSL knows the types of the values and not that they are one. | `x = y` without the `if`, or another name |
+| A kernel that Triton compiles only if a named integer is outside int32, as `3000000000 * tl.where(c, 2, N)`, which needs an int64 `N` | The DSL reads a named integer as int32, and such a kernel has no value for a larger one. | `tl.cast(N, tl.int64)` |
 | `if n > 5:` on a constexpr name `n`, when only one of the two paths assigns a variable that is read after the `if` | Triton compiles the path that the value of `n` selects. One Lean definition covers every value of `n`. | assign the variable before the `if` too |
-| `if n > 5 and 5 // 0:` on a constexpr name `n`: a written division by zero in an operand of `and` or `or` after one that the name decides, or in an `and` or `or` of known value on a path of such an `if` | Triton reads the operand for some values of the name only. One Lean definition holds every operand of the first and none of the second. | an `if` inside the `if` |
 | `if n > 5 and 1.5:` on a constexpr name `n`: a condition that is a Python float for some values of the names in it | Triton rejects the kernel for these values only. One Lean definition covers every value. | a comparison in place of the float |
 | `&`, `\|` and `^` of a Python integer that may be negative and is computed from the index of a `tl.static_range` loop with a named count or more than 64 iterations | The core language has these operations on natural numbers. The DSL computes them on written numbers and constexpr names, and in a loop that it writes out. | a number as the count |
 | A read of a block pointer after a runtime `if`, when a constexpr condition inside the `if` decides whether it is made there | Triton rejects the kernel for the values of the constant that make it there and compiles it for the others. One Lean definition covers both. | read the pointer inside the `if` |
@@ -2815,13 +2816,20 @@ rejected, not ignored.
   `strides=(b == True,)` and `shape=((n > 3),)` are Python Bools, which Triton
   rejects. The DSL reads them as 0 or 1.
   *Why:* a comparison of constants is not told from an integer there.
-- **A variable whose type changes, in some forms.** Triton rejects a variable
-  that a loop, or one path of an `if`, gives another type. The DSL finds this
-  where it knows both types, and accepts: a constexpr float that becomes fp64
-  in a `range` loop (`v = r`, then `v = v * tl.load(D)`); a Bool variable
-  that both paths of an `if` make an integer; the index of a finished loop
-  that a later nested loop uses again with another integer type.
-  *Why:* the DSL records the type of a register, and not of every expression.
+- **A kernel that Triton rejects for some values of its constexprs only.** One
+  Lean definition covers every value, and Triton compiles one kernel for each.
+  The DSL types the kernel as Triton does for all values together
+  (`DSL/Typing/Walk.lean`) and rejects it if every value fails. If only some
+  fail, it accepts the text, also for these values. Examples with a constexpr
+  Bool `b` and a natural number `n`:
+  - `if b: x = 1`, then a read of `x`. For `b = False` Triton says that `x` is
+    not defined.
+  - `for i in tl.static_range(n): x = tl.load(I + i)`, then a run-time `if` that
+    makes `x` a float. For `n = 0` the loop is empty and Triton compiles it.
+  - `if n > 5 and 5 // 0:`. Python does not read the division for `n ≤ 5`.
+
+  *Why:* the text cannot say for which values it stands. A later version gives
+  such a kernel no value where Triton rejects it.
 
 ### What a theorem does not cover
 

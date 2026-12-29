@@ -33,7 +33,7 @@ theorem natural_program (N BLOCK : Nat) (FLAG : Bool) :
       [.forLoop "k" N [.assign .nat [] "marker" (.alg (.ref .nat [] "k"))]] := by rfl
 
 
-/-- error: integer expression: a signed integer is needed here, got a float -/
+/-- error: Triton rejects range from the Python integer 0 to fp32 with step the Python integer 1: it needs integers, and one of them is fp32 -/
 #guard_msgs in
 def floating_rebinding (N : Int) (BLOCK : Nat) (FLAG : Bool) : ComputeKernel :=
   with_triton_call signature call_args [N := N] in triton {

@@ -149,7 +149,7 @@ theorem closed_half_safety {α : Type} [Inhabited α] (M : Algebra α) (bounds :
     TraceSafe M bounds (closedHalfDot X Y N B) entry ↔ TraceSafe M bounds (directHalfDot X Y N B) entry := by
   rw [closed_half_program]
 
-/-- error: tl.dot: bfloat16 output requires a float32/float16 dot followed by a cast -/
+/-- error: Triton rejects tl.dot of fp16 and fp16 with out_dtype=bf16: use out_dtype=tl.float32 and cast the result -/
 #guard_msgs in
 def invalidClosedDot (X Y : RegionName) (N B : Nat) : ComputeKernel :=
   let «OUT_DTYPE» : FloatDType := .bf16

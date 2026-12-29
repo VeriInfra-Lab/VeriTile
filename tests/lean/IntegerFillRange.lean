@@ -30,7 +30,7 @@ example : fills.surfaceBody[1]? = some (.assign .nat [4] "word"
 example : fills.surfaceBody[3]? = some (.assign .nat [] "sum" (.alg
     (.natFit IntType.u8 (.add .nat .nil (.ref .nat [] "top") (.constNat 10))))) := rfl
 
-/-- error: tl.full: a negative fill value with an unsigned type: Triton rejects this -/
+/-- error: Triton rejects tl.full with the Python integer -1 as uint8: the number must lie between 0 and 18446744073709551615 -/
 #guard_msgs (error) in
 def negative : ComputeKernel := triton {
   byte = tl.full([], -1, dtype=tl.uint8)
@@ -54,13 +54,13 @@ example : signedFills.surfaceBody[1]? =
 example : signedFills.surfaceBody[3]? =
     some (.assign .int [] "wrapped" (.alg (.full [] (.constInt (-56))))) := rfl
 
-/-- error: tl.full: a fill value outside the int64 range: Triton rejects this for a signed type -/
+/-- error: Triton rejects tl.full with the Python integer 9223372036854775808 as int32: the number must lie between -9223372036854775808 and 9223372036854775807 -/
 #guard_msgs (error) in
 def wideSigned : ComputeKernel := triton {
   word = tl.full([], 9223372036854775808, dtype=tl.int32)
 }
 
-/-- error: Python integer 18446744073709551616 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
+/-- error: Triton rejects tl.full with the Python integer 18446744073709551616 as uint8: the number must lie between 0 and 18446744073709551615 -/
 #guard_msgs (error) in
 def wideUnsigned : ComputeKernel := triton {
   byte = tl.full([], 18446744073709551616, dtype=tl.uint8)

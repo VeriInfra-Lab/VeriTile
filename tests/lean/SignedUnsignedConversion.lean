@@ -44,7 +44,7 @@ example (S U V : RegionName) : (mixed S U V).surfaceBody[7]? = some (.assign .na
     (.where (.gt .int .nil (.ref .int [] "s") (.constInt 0))
       (.intToUnsigned 64 (.ref .int [] "s")) (.ref .nat [] "v")))) := rfl
 
-/-- error: runtime integer division: Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly -/
+/-- error: Triton rejects `//` between int32 and uint64: int32 and uint64 differ in signedness; cast one of them -/
 #guard_msgs (error) in
 def floorDivision (S V : RegionName) : ComputeKernel := triton (S : *i32, V : *u64) {
   s = tl.load(S)
@@ -52,7 +52,7 @@ def floorDivision (S V : RegionName) : ComputeKernel := triton (S : *i32, V : *u
   q = s // v
 }
 
-/-- error: true division: Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly -/
+/-- error: Triton rejects `/` between int32 and uint8: int32 and uint8 differ in signedness; cast one of them -/
 #guard_msgs (error) in
 def trueDivision (S B : RegionName) : ComputeKernel := triton (S : *i32, B : *u8) {
   s = tl.load(S)
@@ -77,14 +77,14 @@ example (S U : RegionName) : (recordedWidth S U).surfaceBody[3]? = some (.assign
 integer or a Python integer. (Beside an unsigned integer Triton accepts it;
 that division is not modelled here.) -/
 
-/-- error: true division: Triton rejects `/`, `//` and `%` between a Bool, which is unsigned, and a signed integer. Convert one of them explicitly -/
+/-- error: Triton rejects `/` between int32 and int1: int32 and int1 differ in signedness; cast one of them -/
 #guard_msgs (error) in
 def signedByBool (S : RegionName) : ComputeKernel := triton (S : *i32) {
   s = tl.load(S)
   q = s / (s > 0)
 }
 
-/-- error: true division: Triton rejects `/`, `//` and `%` between a Bool, which is unsigned, and a signed integer. Convert one of them explicitly -/
+/-- error: Triton rejects `/` between int1 and the Python integer 2: int1 and int32 differ in signedness; cast one of them -/
 #guard_msgs (error) in
 def boolByLiteral (S : RegionName) : ComputeKernel := triton (S : *i32) {
   s = tl.load(S)

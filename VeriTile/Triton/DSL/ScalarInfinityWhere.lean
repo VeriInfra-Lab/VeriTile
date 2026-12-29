@@ -113,7 +113,7 @@ private partial def expression (types : Types) (raw : Syntax) : MacroM Syntax :=
       if dtype == .fp16 || dtype == .bf16 then
         let dt ← dtypeSyntax dtype
         let weak := if isYes then yes else no
-        let converted ← `(tritonExpr| ($weak:tritonExpr).to($dt:tritonDType))
+        let converted ← `(tritonExpr| (tl.__number($weak:tritonExpr)).to($dt:tritonDType))
         if isYes then return (← `(tritonExpr| tl.where($condition, $converted, $no))).raw
         else return (← `(tritonExpr| tl.where($condition, $yes, $converted))).raw
   return raw

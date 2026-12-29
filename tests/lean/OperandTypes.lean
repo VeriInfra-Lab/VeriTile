@@ -9,28 +9,28 @@ open VeriTile.Triton
 
 noncomputable section
 
-/-- error: tl.exp: Triton takes a floating operand here and rejects an integer. Write a float, or convert with tl.cast(x, tl.float32) -/
+/-- error: Triton rejects tl.math.exp on the Python integer 1: it needs fp32 or fp64 -/
 #guard_msgs in
 def expOfInteger : ComputeKernel := triton { y = tl.exp(1) }
 
 def expOfFloat : ComputeKernel := triton { y = tl.exp(1.0) }
 
-/-- error: tl.sqrt: Triton takes a floating operand here and rejects an integer. Write a float, or convert with tl.cast(x, tl.float32) -/
+/-- error: Triton rejects tl.math.sqrt on the Python integer `K`: it needs fp32 or fp64; Triton rejects the kernel in every other case too -/
 #guard_msgs in
 def sqrtOfConstant (K : Nat) : ComputeKernel := triton { y = tl.sqrt(K) }
 
-/-- error: libdevice.tanh: Triton takes a floating operand here and rejects an integer. Write a float, or convert with tl.cast(x, tl.float32) -/
+/-- error: Triton rejects libdevice.tanh on the Python integer 2: it needs fp32 or fp64 -/
 #guard_msgs in
 def tanhOfInteger : ComputeKernel := triton { y = libdevice.tanh(2) }
 
-/-- error: tl.div_rn: Triton takes fp32 operands only and rejects an integer tensor; convert it with .to(tl.float32) -/
+/-- error: Triton rejects tl.math.div_rn between fp32 and int32: a tensor operand must be fp32 -/
 #guard_msgs in
 def divRnInteger (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   p = tl.program_id(0)
   y = tl.div_rn(tl.load(X), p)
 }
 
-/-- error: tl.join: the two tensors have different element types; Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects tl.join between fp32 and fp64: the types differ; cast one of them -/
 #guard_msgs in
 def joinPrecisions (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp64) {
   a = tl.load(X)
@@ -38,7 +38,7 @@ def joinPrecisions (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : 
   y = tl.join(a, b)
 }
 
-/-- error: true division: Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly -/
+/-- error: Triton rejects `/` between uint32 and int32: uint32 and int32 differ in signedness; cast one of them -/
 #guard_msgs in
 def unsignedByProgramId (U : RegionName) : ComputeKernel := triton (U : *u32) {
   p = tl.program_id(0)
@@ -46,14 +46,14 @@ def unsignedByProgramId (U : RegionName) : ComputeKernel := triton (U : *u32) {
   y = u / p
 }
 
-/-- error: a bitcast from a type of 64 bits to one of 32 bits; Triton rejects this -/
+/-- error: Triton rejects the bitcast of fp64 to int32: fp64 has 64 bits and int32 has 32 -/
 #guard_msgs in
 def bitcastSize (Y : RegionName) : ComputeKernel := triton (Y : *fp64) {
   b = tl.load(Y)
   y = b.to(tl.int32, bitcast=True)
 }
 
-/-- error: tl.multiple_of: the value must be an integer known when the kernel is compiled; Triton rejects this -/
+/-- error: `p` is int32, and Triton needs this value while it compiles the kernel -/
 #guard_msgs in
 def runtimeHint (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   p = tl.program_id(0)
@@ -75,11 +75,11 @@ def reduceOrAxis : ComputeKernel := triton {
   y = tl.reduce_or(o)
 }
 
-/-- error: `1.0` is a Python number in Triton, which has no members; write tl.cast(1.0, dtype) -/
+/-- error: Triton rejects `.to` on the Python float 1.0: a Python number has no methods; use tl.cast -/
 #guard_msgs in
 def numberMember : ComputeKernel := triton { y = (1.0).to(tl.float32) }
 
-/-- error: `K` is a Python number in Triton, which has no members; write tl.cast(K, dtype) -/
+/-- error: Triton rejects `.to` on the Python integer `K`: a Python number has no methods; use tl.cast -/
 #guard_msgs in
 def constantMember (K : Nat) : ComputeKernel := triton { y = K.to(tl.float32) }
 
@@ -91,7 +91,7 @@ def attributeAssignment : ComputeKernel := triton { x.y = 1 }
 #guard_msgs in
 def lowerCaseTrue : ComputeKernel := triton { y = true }
 
-/-- error: a Python float is not a condition in Triton: `if` takes an integer, a Bool or a tensor -/
+/-- error: Triton rejects the Python float 1.5 as a condition: a Python float cannot decide a branch -/
 #guard_msgs in
 def floatCondition : ComputeKernel := triton {
   if 1.5:
@@ -106,7 +106,7 @@ def asserted (K : Nat) : ComputeKernel := triton {
   y = 1.0
 }
 
-/-- error: tl.static_assert: `p` has no value when the kernel is compiled; Triton rejects this -/
+/-- error: Triton rejects tl.static_assert of int1: the test must be a Python bool -/
 #guard_msgs in
 def assertedRuntime : ComputeKernel := triton {
   p = tl.program_id(0)
@@ -115,7 +115,7 @@ def assertedRuntime : ComputeKernel := triton {
 
 /-! One integer type for a variable. -/
 
-/-- error: if: `r` is an integer of one type on one path through this `if` and of another type on the other; Triton rejects that. Convert one of them explicitly -/
+/-- error: Triton rejects the values of `r` after this `if`: it was int32 before and becomes uint32 -/
 #guard_msgs in
 def branchTypes (I U : RegionName) : ComputeKernel := triton (I : *i32, U : *u32) {
   p = tl.program_id(0)
@@ -126,7 +126,7 @@ def branchTypes (I U : RegionName) : ComputeKernel := triton (I : *i32, U : *u32
     r = u
 }
 
-/-- error: loop: `r` enters the loop as an integer of one type and the body assigns it another; Triton rejects that. Convert it explicitly -/
+/-- error: Triton rejects the change of `r` in this loop: it is int32 before the loop and becomes uint32 -/
 #guard_msgs in
 def loopTypes (I U : RegionName) : ComputeKernel := triton (I : *i32, U : *u32) {
   i = tl.load(I)

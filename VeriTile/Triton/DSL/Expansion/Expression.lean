@@ -307,9 +307,6 @@ Register bindings shadow these parameters, so facts are only consulted while
 the corresponding name is absent from the register environment. -/
 abbrev StaticBoolFacts := List ((Name × Option String) × Bool)
 
-/-- The fact of a path that Triton may not visit. -/
-def unvisitedPath : Name × Option String := (.mkSimple "a path that Triton may not visit", none)
-
 /-- The name of a variable that holds the operand of a returning atomic. -/
 def atomicOperandPrefix : String := "__atomic_operand_"
 
@@ -1526,7 +1523,6 @@ partial def knownStaticBool? (env : Env) (facts : StaticBoolFacts)
 
 partial def withStaticBool (env : Env) (facts : StaticBoolFacts)
     (cond : TSyntax `tritonExpr) (value : Bool) : StaticBoolFacts :=
-  let facts := if mayBeKnown env cond then (unvisitedPath, Bool.true) :: facts else facts
   match staticBoolAtom? env cond with
   | some (atom, positive) => (atom, value == positive) :: facts
   | none => facts
@@ -2959,7 +2955,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
   rejectIntegerFunctionArgument env stx
   rejectConstantMember env stx
   if dividesByZero env stx then
-    -- Python has no quotient there. `rejectZeroDivision` rejects the ones on every path.
+    -- Python has no quotient there. The walk (`Typing/Walk.lean`) rejects a kernel that comes to it for all constants.
     return ⟨← `(Op.intToReal (Op.intRequire (Op.constBool Bool.false) (Op.constInt 0))), .real, SInfo.scalar, none, none⟩
   if let some typed ← doubleNumbers? env stx then return ← expandExprCore env typed
   if let some typed ← typedNumberOperand? env stx then return ← expandExprCore env typed

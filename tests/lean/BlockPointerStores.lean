@@ -66,27 +66,21 @@ def checkedLiteral (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.store(q, -1, boundary_check=(0,))
 }
 
-/--
-error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly
--/
+/-- error: Triton rejects tl.store of the Python integer 3000000000 to a block pointer to int32: the value is uint32 and memory holds int32; cast the value -/
 #guard_msgs in
 example (I : RegionName) : ComputeKernel := triton (I : *i32) {
   q = tl.make_block_ptr(I, (4,), (1,), (0,), (4,), (0,))
   tl.store(q, 3000000000)
 }
 
-/--
-error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly
--/
+/-- error: Triton rejects tl.store of the Python integer 300 to a block pointer to int8: the value is int32 and memory holds int8; cast the value -/
 #guard_msgs in
 example (C : RegionName) : ComputeKernel := triton (C : *i8) {
   q = tl.make_block_ptr(C, (4,), (1,), (0,), (4,), (0,))
   tl.store(q, 300)
 }
 
-/--
-error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly
--/
+/-- error: Triton rejects tl.store of the Python integer 5 to a block pointer to int64: the value is int32 and memory holds int64; cast the value -/
 #guard_msgs in
 example (L : RegionName) : ComputeKernel := triton (L : *i64) {
   q = tl.make_block_ptr(L, (4,), (1,), (0,), (4,), (0,))
@@ -101,9 +95,7 @@ def fp64Literal (D : RegionName) : ComputeKernel := triton (D : *fp64) {
   tl.store(q, 1e300)
 }
 
-/--
-error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly
--/
+/-- error: Triton rejects tl.store of the Python float 1e+300 to a block pointer to fp32: the value is fp64 and memory holds fp32; cast the value -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   q = tl.make_block_ptr(X, (4,), (1,), (0,), (4,), (0,))
@@ -121,9 +113,7 @@ def fp64Zeros (D : RegionName) : ComputeKernel := triton (D : *fp64) {
   tl.store(q, acc)
 }
 
-/--
-error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly
--/
+/-- error: Triton rejects tl.store of fp64 to a block pointer to fp32: the value is fp64 and memory holds fp32; cast the value -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   q = tl.make_block_ptr(X, (4,), (1,), (0,), (4,), (0,))
@@ -132,9 +122,7 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 
 /-! ## A block pointer into Bool memory -/
 
-/--
-error: tl.make_block_ptr: a block pointer into tl.int1 memory reads and writes int8 values in Triton, which the DSL does not support; use tl.load and tl.store with an offset, or declare the argument *i8
--/
+/-- error: Triton rejects tl.store of True to a block pointer to int8: the value is int1 and memory holds int8; cast the value -/
 #guard_msgs in
 example (T : RegionName) : ComputeKernel := triton (T : *i1) {
   q = tl.make_block_ptr(T, (4,), (1,), (0,), (4,), (0,))
@@ -231,9 +219,7 @@ example (O : RegionName) (b : Bool) : ComputeKernel := triton (O : *i32) {
   tl.store(O, min(b, 1))
 }
 
-/--
-error: a Python float is not a condition in Triton: `if` takes an integer, a Bool or a tensor
--/
+/-- error: Triton rejects the Python float `b / 2` as a condition: a Python float cannot decide a branch -/
 #guard_msgs in
 example (O : RegionName) (b : Bool) : ComputeKernel := triton (O : *i32) {
   if b / 2:
@@ -247,9 +233,7 @@ def boolBesideBool (I O : RegionName) (b : Bool) : ComputeKernel := triton (I : 
   tl.store(O + 1, c + True)
 }
 
-/--
-error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly
--/
+/-- error: Triton rejects tl.store of int1 to a block pointer to int32: the value is int1 and memory holds int32; cast the value -/
 #guard_msgs in
 example (I O : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32, O : *i32) {
   x = tl.load(I)
@@ -302,9 +286,7 @@ def atomicLoop (U L : RegionName) (n : Nat) : ComputeKernel := triton (U : *u32,
 
 /-! A pointer variable of the author keeps the check. -/
 
-/--
-error: if: `p` is pointer<uint64> on one path through this `if` and pointer<int64> on the other; Triton rejects that
--/
+/-- error: Triton rejects the values of `p` after this `if`: it is a pointer to uint64 in one arm and a pointer to int64 in the other -/
 #guard_msgs in
 example (I Q L : RegionName) : ComputeKernel := triton (I : *i32, Q : *u64, L : *i64) {
   if tl.load(I) > 1:

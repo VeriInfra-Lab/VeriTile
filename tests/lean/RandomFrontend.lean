@@ -278,7 +278,7 @@ def runtimeRounds (seed : Int) (rounds : Nat) : ComputeKernel := triton (seed_ar
   random = tl.rand(seed_arg, offsets, runtime_rounds)
 }
 
-/-- error: tl.rand: the integer type of the offsets is not known; for `tl.arange(0, B)` with a symbolic `B` give a proof `h` that `B` is a legal size: `with_triton_call … arange_args [B := h] in triton { … }` -/
+/-- error: Triton rejects tl.arange from the Python integer 0 to the Python integer 33: the length is not a power of two -/
 #guard_msgs in
 def invalidRange (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   offsets = tl.arange(0, 33)

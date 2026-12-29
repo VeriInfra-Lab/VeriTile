@@ -70,14 +70,14 @@ theorem source64_not_real (input : RegionName) :
     (source64 input).toAlgorithm? =
       .error (.requiresComputeSemantics "libdevice finite classification") := rfl
 
-/-- error: finite classification requires its explicit fp32/fp64 operand precision -/
+/-- error: Triton rejects libdevice.finitef on fp64: it needs fp32 -/
 #guard_msgs in
 example : ComputeKernel := triton {
   value = tl.cast(1.0, tl.float64)
   finite = tl.extra.cuda.libdevice.finitef(value)
 }
 
-/-- error: finite classification requires its explicit fp32/fp64 operand precision -/
+/-- error: Triton rejects libdevice.isfinited on fp32: it needs fp64 -/
 #guard_msgs in
 example : ComputeKernel := triton {
   value = tl.cast(1.0, tl.float32)
@@ -85,7 +85,7 @@ example : ComputeKernel := triton {
 }
 
 -- A mathematical Real operand supplies no fp64 storage evidence.
-/-- error: finite classification requires its explicit fp32/fp64 operand precision -/
+/-- error: Triton rejects libdevice.isfinited on fp32: it needs fp64 -/
 #guard_msgs in
 example : ComputeKernel := triton {
   value = 1.0

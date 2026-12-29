@@ -83,14 +83,14 @@ def address (L : RegionName) : ComputeKernel := triton (L : *i64) {
 /-! ## The check where the number meets a tensor -/
 
 /- The last iterations give numbers outside int32. -/
-/-- error: Python integer 3000000000 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `-` between int32 and the Python integer 3000000000: int32 holds only -2147483648 to 2147483647 -/
 #guard_msgs (error) in
 def outsideInt32 (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for i in tl.static_range(4):
       tl.store(L, A - (i * 1000000 * 1000))
 }
 
-/-- error: Python integer 3000000000 is out of range for int32: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `-` between int32 and the Python integer 3000000000: int32 holds only -2147483648 to 2147483647 -/
 #guard_msgs (error) in
 def outsideInt32Unrolled (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for i in tl.static_range(4):
@@ -101,7 +101,7 @@ def outsideInt32Unrolled (L : RegionName) (a : Int) : ComputeKernel := triton (L
 
 /- The loop has more iterations than the DSL writes out; Triton compiles this one
 up to iteration 21. -/
-/-- error: a number computed from the index of this `tl.static_range` loop does not fit the type of the tensor beside it in every iteration. Triton checks each iteration; the DSL writes out at most 64 iterations and cannot check a longer loop or one with a named count -/
+/-- error: Triton rejects `-` between int32 and the Python integer 2200000000: int32 holds only -2147483648 to 2147483647 -/
 #guard_msgs (error) in
 def manyIterations (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for i in tl.static_range(100):
@@ -109,7 +109,7 @@ def manyIterations (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i6
 }
 
 /- The first iteration gives -1. -/
-/-- error: a negative Python integer beside a uint32 tensor: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between uint32 and the Python integer -1: a negative number cannot become uint32; cast one of them -/
 #guard_msgs (error) in
 def negativeBesideUnsigned (U : RegionName) (a : Int) : ComputeKernel := triton (U : *u32, A : i32 := a) {
   x = tl.load(U)
@@ -120,7 +120,7 @@ def negativeBesideUnsigned (U : RegionName) (a : Int) : ComputeKernel := triton 
   tl.store(U, x)
 }
 
-/-- error: a negative Python integer beside a uint32 tensor: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between uint32 and the Python integer -1: a negative number cannot become uint32; cast one of them -/
 #guard_msgs (error) in
 def negativeBesideUnsignedKept (U : RegionName) : ComputeKernel := triton (U : *u32) {
   x = tl.load(U)
@@ -129,7 +129,7 @@ def negativeBesideUnsignedKept (U : RegionName) : ComputeKernel := triton (U : *
   tl.store(U, x)
 }
 
-/-- error: a negative Python integer beside a uint64 tensor: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `+` between uint64 and the Python integer -1: a negative number cannot become uint64; cast one of them -/
 #guard_msgs (error) in
 def negativeBesideUInt64 (V : RegionName) (a : Int) : ComputeKernel := triton (V : *u64, A : i32 := a) {
   x = tl.load(V)
@@ -150,14 +150,14 @@ def naturalBesideUnsigned (U : RegionName) (a : Int) : ComputeKernel := triton (
   tl.store(U, x)
 }
 
-/-- error: division by zero: Python raises ZeroDivisionError when Triton compiles this -/
+/-- error: Triton rejects `//` between the Python integer 4 and the Python integer 0: division by zero -/
 #guard_msgs (error) in
 def divisionByZero (L : RegionName) : ComputeKernel := triton (L : *i64) {
   for i in tl.static_range(4):
       tl.store(L, 4 // (i - 2))
 }
 
-/-- error: division by zero: Python raises ZeroDivisionError when Triton compiles this -/
+/-- error: Triton rejects `%` between the Python integer 2 and the Python integer 0: division by zero -/
 #guard_msgs (error) in
 def remainderByZero (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for i in tl.static_range(2, 5):
@@ -168,14 +168,14 @@ def remainderByZero (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i
 /-! ## What the index is in other places -/
 
 /- An offset of `tl.rand` must be a tensor. -/
-/-- error: tl.rand: the offset is a Python integer; Triton rejects this (the offset must be a tensor) -/
+/-- error: Triton rejects a random function with offsets of the Python integer 0: it needs a tensor -/
 #guard_msgs (error) in
 def randomOffset (X : RegionName) (a : Int) : ComputeKernel := triton (X : *fp32, A : i32 := a) {
   for i in tl.static_range(2):
       tl.store(X, tl.rand(A, i))
 }
 
-/-- error: `i` is the index of a `tl.static_range` loop, and a `for` or `while` loop makes it a tensor; Triton rejects this. Use another name -/
+/-- error: Triton rejects the change of `i` in this loop: it is the Python integer 0 before the loop and cannot change in it -/
 #guard_msgs (error) in
 def indexAssignedInLoop (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for i in tl.static_range(2):

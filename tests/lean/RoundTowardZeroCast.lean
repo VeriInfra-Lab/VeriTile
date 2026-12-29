@@ -83,35 +83,35 @@ example (R : RoundingModel) (a : Op FloatDType.real.toTileDType [16]) (s : Block
       some ⟨fun i => R.castTowardZero .real .fp16 (va.data i)⟩) :=
   evalOpR_castFloatTowardZero R .real .fp16 a s
 
-/-- error: fp_downcast_rounding="rtz": Triton 3.7.1 does not compile this conversion for sm_90; only fp32 to fp16, bf16 or float8e5 is supported -/
+/-- error: the cast of fp64 to fp32 is not supported: the backend cannot round this cast toward zero. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs in
 def fromFP64 (X : RegionName) : ComputeKernel := triton (X : *fp64) {
   x = tl.load(X + tl.arange(0, 16))
   a = x.to(tl.float32, fp_downcast_rounding="rtz")
 }
 
-/-- error: fp_downcast_rounding="rtz": Triton 3.7.1 does not compile this conversion for sm_90; only fp32 to fp16, bf16 or float8e5 is supported -/
+/-- error: the cast of fp32 to fp8e4nv is not supported: the backend cannot round this cast toward zero. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs in
 def toE4 (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 16))
   a = x.to(tl.float8e4nv, fp_downcast_rounding="rtz")
 }
 
-/-- error: fp_downcast_rounding: Triton 3.7.1 accepts this option only on a narrowing floating conversion -/
+/-- error: Triton rejects the cast of fp16 to fp32: a rounding mode needs a cast to a narrower float -/
 #guard_msgs in
 def widening (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   x = tl.load(X + tl.arange(0, 16))
   a = x.to(tl.float32, fp_downcast_rounding="rtne")
 }
 
-/-- error: fp_downcast_rounding: Triton 3.7.1 accepts this option only on a narrowing floating conversion -/
+/-- error: Triton rejects the cast of fp16 to bf16: a rounding mode needs a cast to a narrower float -/
 #guard_msgs in
 def sameWidth (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   x = tl.load(X + tl.arange(0, 16))
   a = x.to(tl.bfloat16, fp_downcast_rounding="rtz")
 }
 
-/-- error: fp_downcast_rounding: Triton 3.7.1 accepts only "rtne" and "rtz", not "rd" -/
+/-- error: Triton rejects `.to`: there is no rounding mode "rd" -/
 #guard_msgs in
 def otherMode (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 16))
@@ -127,25 +127,25 @@ example (X : RegionName) : (loadInPlace X).surfaceBody = (triton (X : *fp32) {
     a = tl.cast(tl.load(X), tl.float16, fp_downcast_rounding="rtz")
   }).surfaceBody := rfl
 
-/-- error: fp_downcast_rounding="rtz": Triton 3.7.1 does not compile this conversion for sm_90; only fp32 to fp16, bf16 or float8e5 is supported -/
+/-- error: the cast of fp64 to fp32 is not supported: the backend cannot round this cast toward zero. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs in
 def doubleInPlace (D X : RegionName) : ComputeKernel := triton (D : *fp64, X : *fp32) {
   tl.store(X, tl.load(D).to(tl.float32, fp_downcast_rounding="rtz"))
 }
 
-/-- error: fp_downcast_rounding="rtz": Triton 3.7.1 does not compile this conversion for sm_90; only fp32 to fp16, bf16 or float8e5 is supported -/
+/-- error: the cast of fp64 to fp16 is not supported: the backend cannot round this cast toward zero. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs in
 def doubleToHalfInPlace (D H : RegionName) : ComputeKernel := triton (D : *fp64, H : *fp16) {
   h = tl.load(D).to(tl.float16, fp_downcast_rounding="rtz")
 }
 
-/-- error: fp_downcast_rounding: Triton 3.7.1 accepts this option only on a narrowing floating conversion -/
+/-- error: Triton rejects the cast of fp16 to fp32: a rounding mode needs a cast to a narrower float -/
 #guard_msgs in
 def halfInPlace (H X : RegionName) : ComputeKernel := triton (H : *fp16, X : *fp32) {
   tl.store(X, tl.load(H).to(tl.float32, fp_downcast_rounding="rtz"))
 }
 
-/-- error: fp_downcast_rounding: the operand must be a floating value of known precision -/
+/-- error: Triton rejects the cast of int32 to fp32: a rounding mode needs a cast to a narrower float -/
 #guard_msgs in
 def integerInPlace (I X : RegionName) : ComputeKernel := triton (I : *i32, X : *fp32) {
   tl.store(X, tl.load(I).to(tl.float32, fp_downcast_rounding="rtz"))

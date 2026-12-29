@@ -7,21 +7,21 @@ the forms Triton compiles. The Triton behaviour is recorded in
 namespace VeriTile.Tests.Float8ArithmeticReject
 open VeriTile.Triton
 
-/-- error: arithmetic: Triton cannot compile this operation on fp8 operands; widen them with .to(tl.float16) or .to(tl.float32) -/
+/-- error: `+` between fp8e5 and fp8e5 is not supported: the backend has no arithmetic on fp8e5; cast to a wider type. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs in
 def add (X : RegionName) : ComputeKernel := triton (X : *fp8e5) {
   x = tl.load(X)
   r = x + x
 }
 
-/-- error: unary -: Triton cannot compile this operation on fp8 operands; widen them with .to(tl.float16) or .to(tl.float32) -/
+/-- error: `-` on fp8e4nv is not supported: the backend has no arithmetic on fp8e4nv; cast to a wider type. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs in
 def negate (X : RegionName) : ComputeKernel := triton (X : *fp8e4nv) {
   x = tl.load(X)
   r = -x
 }
 
-/-- error: comparison: Triton cannot compile this operation on fp8 operands; widen them with .to(tl.float16) or .to(tl.float32) -/
+/-- error: `<` between fp8e5 and fp8e5 is not supported: the backend cannot compare fp8e5; cast to a wider type. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs in
 def compare (X : RegionName) : ComputeKernel := triton (X : *fp8e5) {
   x = tl.load(X)

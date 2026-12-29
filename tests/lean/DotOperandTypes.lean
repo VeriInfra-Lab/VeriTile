@@ -19,7 +19,7 @@ example (H : RegionName) : (halfDot H).surfaceBody[1]? = some (.assign .fp32 [16
     (.alg (.dotTyped .bf16 .bf16 .fp32 (batch := []) (M := 16) (K := 16) (N := 16)
       (.ref .bf16 [16, 16] "a") (.ref .bf16 [16, 16] "a")))) := rfl
 
-/-- error: tl.dot: operands of two floating types: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects tl.dot of bf16 and fp32 with out_dtype=fp32: both operands must have the same type -/
 #guard_msgs (error) in
 def mixedDot (X H : RegionName) : ComputeKernel := triton (X : *fp32, H : *bf16) {
   a = tl.load(H + tl.arange(0, 16)[:, None] * 16 + tl.arange(0, 16)[None, :])
@@ -27,7 +27,7 @@ def mixedDot (X H : RegionName) : ComputeKernel := triton (X : *fp32, H : *bf16)
   r = tl.dot(a, b)
 }
 
-/-- error: tl.dot: an operand that is neither int8 nor floating: Triton rejects this -/
+/-- error: Triton rejects tl.dot of int32 and int32 with out_dtype=fp32: it cannot multiply int32 -/
 #guard_msgs (error) in
 def wordDot (I : RegionName) : ComputeKernel := triton (I : *i32) {
   a = tl.load(I + tl.arange(0, 16)[:, None] * 16 + tl.arange(0, 16)[None, :])

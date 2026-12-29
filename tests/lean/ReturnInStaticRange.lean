@@ -145,7 +145,7 @@ example (L : RegionName) : (noIteration L).surfaceBody =
 
 /- The statements after the loop never run here, and Triton compiles them all
 the same. -/
-/-- error: tl.arange: the length 3 is not a power of 2: Triton rejects this -/
+/-- error: Triton rejects tl.arange from the Python integer 0 to the Python integer 3: the length is not a power of two -/
 #guard_msgs (error) in
 def deadCode (L : RegionName) : ComputeKernel := triton (L : *i64) {
   for i in tl.static_range(3):
@@ -153,7 +153,7 @@ def deadCode (L : RegionName) : ComputeKernel := triton (L : *i64) {
   tl.store(L + tl.arange(0, 3), 1)
 }
 
-/-- error: tl.arange: the length 3 is not a power of 2: Triton rejects this -/
+/-- error: Triton rejects tl.arange from the Python integer 0 to the Python integer 3: the length is not a power of two -/
 #guard_msgs (error) in
 def deadCodeAfterStart (L : RegionName) : ComputeKernel := triton (L : *i64) {
   for i in tl.static_range(1, 3):
@@ -182,7 +182,7 @@ def manyIterations (L I : RegionName) : ComputeKernel := triton (L : *i64, I : *
 }
 
 /- The `return` stands inside a loop that is not unrolled. -/
-/-- error: `return` inside a `for` or `while` loop: Triton rejects this, unless a constexpr condition leaves the `return` out, which the DSL does not support -/
+/-- error: Triton rejects a `return` inside a `for` or `while` loop: the loop has no way out before its end -/
 #guard_msgs (error) in
 def insideFor (L I : RegionName) : ComputeKernel := triton (L : *i64, I : *i32) {
   a = tl.load(I)

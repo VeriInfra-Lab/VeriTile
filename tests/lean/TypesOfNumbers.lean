@@ -133,18 +133,14 @@ example (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.store(q, 1)
 }
 
-/--
-error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly
--/
+/-- error: Triton rejects tl.store of the Python integer 1 to a block pointer to int64: the value is int32 and memory holds int64; cast the value -/
 #guard_msgs in
 example (L : RegionName) : ComputeKernel := triton (L : *i64) {
   q = tl.make_block_ptr(L, shape=(32,), strides=(1,), offsets=(0,), block_shape=(4,), order=(0,))
   tl.store(q, 1)
 }
 
-/--
-error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly
--/
+/-- error: Triton rejects tl.store of int1 to a block pointer to int32: the value is int1 and memory holds int32; cast the value -/
 #guard_msgs in
 example (I : RegionName) : ComputeKernel := triton (I : *i32) {
   q = tl.make_block_ptr(I, shape=(32,), strides=(1,), offsets=(0,), block_shape=(4,), order=(0,))
@@ -208,7 +204,7 @@ example (L : RegionName) : ComputeKernel := triton (L : *i64) {
 
 /-! ## Numbers and tensors of a call -/
 
-/-- error: `j` is a Python number in Triton, which has no members; write tl.cast(j, dtype) -/
+/-- error: Triton rejects `.to` on the Python integer 0: a Python number has no methods; use tl.cast -/
 #guard_msgs in
 example (I : RegionName) : ComputeKernel := triton (I : *i32) {
   for j in tl.static_range(2):
@@ -245,9 +241,7 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 
 /-! ## A literal before an `if` -/
 
-/--
-error: if: `v` is an integer literal before this `if` and a float after it; Triton makes the literal int32 and rejects that. Write the literal as a float
--/
+/-- error: Triton rejects the values of `v` after this `if`: it was int32 before and becomes fp32 -/
 #guard_msgs in
 example (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
   v = 0
@@ -278,7 +272,7 @@ example (X L : RegionName) : (triton (X : *fp32, L : *i64) {
 
 /-! ## Operands of `tl.dot` -/
 
-/-- error: tl.dot: an operand that is neither int8 nor floating: Triton rejects this -/
+/-- error: Triton rejects tl.dot of int32 and int32 with out_dtype=fp32: it cannot multiply int32 -/
 #guard_msgs in
 example (I : RegionName) : ComputeKernel := triton (I : *i32) {
   x = tl.load(I + tl.arange(0, 256)).reshape(16, 16)
@@ -299,7 +293,7 @@ example (I : RegionName) : ComputeKernel := with_triton_call signature call_args
 
 /-! ## Division in the assignment of a signed variable -/
 
-/-- error: integer expression: Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly -/
+/-- error: Triton rejects `//` between int32 and uint8: int32 and uint8 differ in signedness; cast one of them -/
 #guard_msgs in
 example (E L : RegionName) (A : Int) : ComputeKernel := triton (E : *u8, L : *i64, A : i32 := A) {
   z = A + 1
@@ -307,7 +301,7 @@ example (E L : RegionName) (A : Int) : ComputeKernel := triton (E : *u8, L : *i6
   tl.store(L, z)
 }
 
-/-- error: integer expression: Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly -/
+/-- error: Triton rejects `%` between int32 and uint16: int32 and uint16 differ in signedness; cast one of them -/
 #guard_msgs in
 example (E L : RegionName) (A : Int) : ComputeKernel := triton (E : *u16, L : *i64, A : i32 := A) {
   u = tl.load(E)
@@ -367,7 +361,7 @@ example (I : RegionName) : (triton (I : *i32) {
     tl.store(I + tl.arange(0, 2), tl.full([2], 0, tl.int32))
   } := rfl
 
-/-- error: a floating-point type is needed here, got a signed integer -/
+/-- error: Triton rejects tl.full with the Python float 0.5 as int32: a float cannot be written as a signed integer -/
 #guard_msgs in
 example (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.store(I + tl.arange(0, 2), tl.full([2], 0.5, tl.int32))
@@ -452,7 +446,7 @@ example (X I : RegionName) : (triton (X : *fp32, I : *i32) {
     tl.store(X + 8, e)
   }).body[1]? := rfl
 
-/-- error: `j & 3` is a Python number in Triton, which has no members; write tl.cast(j & 3, dtype) -/
+/-- error: Triton rejects `.to` on the Python integer 0: a Python number has no methods; use tl.cast -/
 #guard_msgs in
 example (I : RegionName) : ComputeKernel := triton (I : *i32) {
   for j in tl.static_range(3):

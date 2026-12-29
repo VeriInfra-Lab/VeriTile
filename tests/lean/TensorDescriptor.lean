@@ -114,7 +114,7 @@ def narrowBlock (X : RegionName) (M : Nat) : ComputeKernel := triton (X : *fp32)
   r = d.load([0])
 }
 
-/-- error: tensor descriptor load: a Bool tensor descriptor is not supported; Triton rejects this -/
+/-- error: Triton rejects a tensor descriptor of int1: it cannot hold int1 -/
 #guard_msgs in
 def boolDescriptor (B : RegionName) (M N : Nat) : ComputeKernel := triton (B : *i1) {
   d = tl.make_tensor_descriptor(B, shape=[M, N], strides=[N, 1], block_shape=[4, 16])
@@ -135,21 +135,21 @@ def storeScalar (X : RegionName) (M N : Nat) : ComputeKernel := triton (X : *fp3
   d.store([0, 0], 1.0)
 }
 
-/-- error: tensor descriptor atomic_min: Unsupported dtype; Triton rejects this element type -/
+/-- error: Triton rejects an atomic_min of fp32 through a tensor descriptor of fp32: it has no version for fp32 -/
 #guard_msgs in
 def atomicMinFloat (X : RegionName) (M N : Nat) : ComputeKernel := triton (X : *fp32) {
   d = tl.make_tensor_descriptor(X, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
   d.atomic_min([0, 0], d.load([0, 0]))
 }
 
-/-- error: tensor descriptor atomic_add: Unsupported dtype; Triton rejects this element type -/
+/-- error: Triton rejects an atomic_add of int64 through a tensor descriptor of int64: it has no version for int64 -/
 #guard_msgs in
 def atomicAddInt64 (L : RegionName) (M N : Nat) : ComputeKernel := triton (L : *i64) {
   d = tl.make_tensor_descriptor(L, shape=[M, N], strides=[N, 1], block_shape=[4, 4])
   d.atomic_add([0, 0], d.load([0, 0]))
 }
 
-/-- error: tensor descriptor atomic_add: the value must have the descriptor's element type; Triton rejects another -/
+/-- error: Triton rejects an atomic_add of fp32 through a tensor descriptor of int32: the value must have the type of memory; cast it -/
 #guard_msgs in
 def atomicOtherType (X I : RegionName) (M N : Nat) : ComputeKernel :=
     triton (X : *fp32, I : *i32) {
@@ -201,14 +201,14 @@ def rowByFunctions (X : RegionName) (M : Nat) : ComputeKernel := triton (X : *fp
 theorem function_spellings_are_the_methods (X : RegionName) (M : Nat) :
     rowByFunctions X M = row X M := rfl
 
-/-- error: tl.load_tensor_descriptor: the first argument must be the name of a tensor descriptor bound by `d = tl.make_tensor_descriptor(…)` -/
+/-- error: Triton rejects tl.load_tensor_descriptor: `desc` must be a name -/
 #guard_msgs in
 def loadWithoutDescriptor (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   v = tl.load_tensor_descriptor(X + 1, [0])
 }
 
 /- Triton needs the block when it compiles the kernel. -/
-/-- error: tl.make_tensor_descriptor: a block dimension must be known when the kernel is compiled; Triton rejects this -/
+/-- error: `B` is int32, and Triton needs this value while it compiles the kernel -/
 #guard_msgs in
 def blockOfVariable (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   B = 4
