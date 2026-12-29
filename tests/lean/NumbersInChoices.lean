@@ -227,7 +227,7 @@ example (X : RegionName) (b : Bool) : (triton (X : *fp32) {
     .assign .real [] "r" (.compute (.alg .fp32
       (.mul .real .nil (.ref .real [] "x") (.ite (.constBool b) (.ref .real [] "x") (.const 0.1)))))] := rfl
 
-/-! ### An integer that fp32 does not hold is converted once -/
+/-! ### An integer that fp32 does not hold stays exact beside fp64 -/
 
 example (G : RegionName) (b : Bool) : (triton (G : *fp64) {
     g = tl.load(G)
@@ -237,7 +237,7 @@ example (G : RegionName) (b : Bool) : (triton (G : *fp64) {
     if b:
         r = tl.maximum(g, 0.1)
     else:
-        r = tl.maximum(g, tl.cast(16777217, tl.float64))
+        r = tl.maximum(g, 16777217)
   }).surfaceBody := rfl
 
 /-! ### Beside fp16, `tl.maximum` keeps the type for an integer and not for a float -/
