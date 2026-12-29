@@ -128,7 +128,7 @@ def wrappedDifference (L Q : RegionName) (a : Int) : ComputeKernel := triton (L 
 
 example (L Q : RegionName) (a : Int) : ∃ rest, (wrappedDifference L Q a).surfaceBody[2]? =
     some (.store .int [] (.region (Region.cast L) (.constNat 0)) (.alg (.intToSigned 64 (.castNatToInt
-      (.intToUnsigned 64 (.mul .int .nil (.constInt 2) (.castNatToInt (.mod .nat .nil rest (.constNat (2 ^ 64))))))))) .none) :=
+      (.mod .nat .nil (.mul .nat .nil (.constNat 2) (.mod .nat .nil rest (.constNat (2 ^ 64)))) (.constNat (2 ^ 64)))))) .none) :=
   ⟨_, rfl⟩
 
 /-- `~` and unary `-` keep the width of the tensor. -/

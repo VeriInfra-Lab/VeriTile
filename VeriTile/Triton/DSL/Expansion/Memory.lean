@@ -252,12 +252,14 @@ def pythonNumberThroughFP32 (env : Env) (source : TSyntax `tritonExpr) (e : EOut
         (Op.constFloat FloatDType.fp32 $v)) }
   | _ => return e
 
+/-- `elementType` is the element type of the pointer. A load whose `dtype=` is
+written has it there already. -/
 partial def expandLoad (expandExpr : ExprExpander)
     (expandStaticPtrExpr : StaticPtrExpander) (env : Env)
     (p : TSyntax `tritonExpr) (kwargs : TSyntaxArray `tritonMemKwarg)
     (defaultDType : Option DInfo := none)
     (positionalMask : Option (TSyntax `tritonExpr) := none)
-    (fp64Storage : Bool := Bool.false) :
+    (fp64Storage : Bool := Bool.false) (elementType : Option (TSyntax `tritonDType) := none) :
     MacroM EOut := do
   let mut maskTerm : Option (TSyntax `term × SInfo) := none
   let mut maskRef : Syntax := .missing
@@ -408,6 +410,9 @@ partial def expandLoad (expandExpr : ExprExpander)
     else
       expandStaticPtrExpr env p
   let outDType := loadDType (staticPtr?.bind (fun sp => sp.regionDType?))
+  -- Signed storage read through the natural carrier is not the type of its values.
+  storage? := storage? <|> elementType.filter fun type =>
+    outDType != .nat || (dtypeIntegerType? type matches some (.tensor Bool.false _))
   let mkLoadOut (mem mask : TSyntax `term) (shape : SInfo) (block : Bool := Bool.false) : MacroM EOut := do
     mkLoadOutWithDType outDType mem mask shape block
   if let some boundaryCheck := boundaryCheck? then
@@ -458,16 +463,42 @@ partial def expandLoad (expandExpr : ExprExpander)
               | _ => pure other
             else if outDType == .bool then pure other
             else pure ((← namedRealNumber? env other).getD other)
+          -- An int1 element is a byte in memory, compared with zero when read:
+          -- an integer that is no literal is converted to that byte.
+          let other ←
+            if outDType == .bool && (writtenIntegerValue? other).isNone &&
+                (operandInteger? env other matches some (.tensor _ _) | some .python) then
+              `(tritonExpr| tl.cast($other, tl.int8) != 0)
+            else pure other
           let other' ←
             match ← expandLoadOtherAs? outDType other (storage?.bind storageBounds?) with
             | some out => pure out
             | none => expandExpr env other
+          -- Any other value of another type is converted as `tl.cast` does it.
+          let integral (dtype : DInfo) : Bool := [DInfo.nat, .int, .int8, .int32, .bool].contains dtype
+          let narrow (dtype : DInfo) : Bool := [DInfo.fp16, .bf16, .f8e4, .f8e5].contains dtype
+          let other' ← match storage? with
+            | none => pure other'
+            | some type =>
+                let differs : Bool := match outDType with
+                  | .int | .nat => integral other'.dtype && other'.dtype != outDType
+                  | .bool | .int8 | .int32 => Bool.false
+                  | .fp32 => other'.dtype == .bool
+                  | .real => integral other'.dtype || narrow other'.dtype
+                  | _ => integral other'.dtype
+                if differs then expandExpr env (← `(tritonExpr| tl.cast($other, $type:tritonDType)))
+                else pure other'
           -- A float tensor `other` on an integer load is converted to the
           -- element type as a cast converts it (`fptosi`); on an int1 load it
           -- becomes a byte that is compared with zero.
           let other' ←
             if ![DInfo.real, .fp32, .fp16, .bf16].contains other'.dtype then pure other'
             else match outDType with
+              | .real =>
+                  -- The parts computed in fp32 and in fp64 keep their precision.
+                  if dtype? == some .real || fp64Storage then
+                    pure { other' with term := ← other'.ownPrecisionTerm }
+                  else pure other'
               | .int8 => expandExpr env (← `(tritonExpr| tl.cast($other, tl.int8)))
               | .int32 => expandExpr env (← `(tritonExpr| tl.cast($other, tl.int32)))
               | .bool => expandExpr env (← `(tritonExpr| tl.cast($other, tl.int8) != 0))
@@ -481,11 +512,6 @@ partial def expandLoad (expandExpr : ExprExpander)
                       else pure other'
                   | none => pure other'
               | _ => pure other'
-          -- A signed or Bool `other` of an unsigned load, in the element type.
-          let other' ← match outDType, other'.dtype, storage? with
-            | .nat, .int, some dt | .nat, .int32, some dt | .nat, .int8, some dt | .nat, .bool, some dt =>
-                expandExpr env (← `(tritonExpr| tl.cast($other, $dt:tritonDType)))
-            | _, _, _ => pure other'
           -- `other=0.1` for fp64 storage is the fp32 value of 0.1 widened.
           -- (Narrow storage already takes the fp32 value where rounding
           -- through fp32 differs.)

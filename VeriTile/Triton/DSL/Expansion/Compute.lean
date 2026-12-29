@@ -265,7 +265,7 @@ def pythonIndexArith (env : Env) (op : TSyntax `term) (a : TSyntax `tritonExpr) 
 
 /-- Whether `stx` is a runtime integer value in Triton rather than a Python
 number: a variable the kernel binds (an assigned integer literal is an int32
-tensor), a load, a program id, a conversion, or arithmetic with such a value.
+tensor), an integer argument of a call, a load, a program id, a conversion, or arithmetic with such a value.
 A literal, a name the kernel does not bind (a constexpr), the index of a
 `tl.static_range` loop, and arithmetic on these are Python numbers.
 Parentheses do not change the classification. Any other form is not taken to
@@ -285,7 +285,7 @@ partial def integerTensorSyntax (env : Env) : TSyntax `tritonExpr → Bool
   | stx =>
       -- Every spelling of a load, a program id and a conversion.
       let raw := stx.raw
-      (raw.getNumArgs ≥ 1 && raw[0].isAtom &&
+      (declaredCallWidth? stx).isSome || (raw.getNumArgs ≥ 1 && raw[0].isAtom &&
         ["tl.load(", "tl.program_id(", "tl.program_id(axis=", "tl.num_programs(",
           "tl.num_programs(axis=", "tl.cast("].contains raw[0].getAtomVal.trimAscii.toString) ||
       raw.getArgs.any (fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString == "to")
@@ -1226,7 +1226,7 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
     | _ => Bool.false
   -- An untyped real constant here is a literal or a Lean value.
   let fp32Side (stx : TSyntax `tritonExpr) (e : EOut) : Bool :=
-    e.dtype == .real && (floatLiteral stx || e.computeDType? == some .fp32 ||
+    e.dtype == .fp32 || e.dtype == .real && (floatLiteral stx || e.computeDType? == some .fp32 ||
       (e.computeDType?.isNone && ((pythonDoubleMarker? e.term).isSome ||
         (match e.term with | `(Op.const $_) => Bool.true | _ => Bool.false))))
   if ← integerBesideFP32 a a' b b' then
@@ -1275,6 +1275,13 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
       pure a'
   let a' ← fp32ComparisonConstant b' a'
   let b' ← fp32ComparisonConstant a' b'
+  -- An fp32 value that is stored as one is compared with a computed value
+  -- through its exact real value.
+  let asComputed (other e : EOut) : MacroM EOut := do
+    unless e.dtype == .fp32 && other.dtype == .real do return e
+    return { ← coerceFloatOperand .real e with computeDType? := some .fp32 }
+  let a' ← asComputed b' a'
+  let b' ← asComputed a' b'
   if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' (minWidth := 8) then
     return ← expandCmp expandExpr env ctx op a2 b2
   let (a', b') ← coerceNatIntOperands ctx a' b'
@@ -1286,19 +1293,8 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
   -- The result is Bool and carries no precision, so an operand computed in
   -- fp32 or fp64 keeps its own: Triton compares the rounded values.
-  let ownPrecision (e : EOut) : MacroM (TSyntax `term) := do
-    unless e.dtype == .real && (e.computeDType? == some .fp32 || e.computeDType? == some .real) do
-      return e.term
-    match e.term with
-    | `(Op.ref $_ $_ $_) | `(Op.load $_ $_ $_) | `(Op.load $_ $_ $_ $_) | `(Op.const $_)
-    | `(Op.constFloat $_ $_) | `(Op.withPrecision $_ $_ $_) => return e.term
-    -- Widening a typed narrow value is exact and its operations are typed.
-    | `(Op.castFloat FloatDType.bf16 FloatDType.real $_)
-    | `(Op.castFloat FloatDType.fp16 FloatDType.real $_)
-    | `(Op.castFloat FloatDType.fp32 FloatDType.real $_) => return e.term
-    | _ => e.scopedFloatingTerm
-  let aTerm ← ownPrecision a'
-  let bTerm ← ownPrecision b'
+  let aTerm ← a'.ownPrecisionTerm
+  let bTerm ← b'.ownPrecisionTerm
   pure ⟨← `($op $cp $bc $aTerm $bTerm), .bool, outShape, none, none⟩
 
 partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) (cmp : TSyntax `term)
@@ -1735,11 +1731,14 @@ partial def expandArgReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
   if ctx != "tl.argmax" then
     -- The least integer is where the negated values are largest, the first of
     -- equal ones in both readings.
-    if [DInfo.nat, .int, .int32, .int8].contains original.dtype then
+    if [DInfo.nat, .int, .int32, .int8, .bool].contains original.dtype then
       let dims := match original.shape with | .dims ds => ds
       let axisIdx ← parseAxisOnlyKwargs ctx dims kwargs
       let axisAt ← axisTerm axisIdx dims.length
-      let signed ← if original.dtype == .nat then `(Op.castNatToInt $original.term) else pure original.term
+      let signed ← match original.dtype with
+        | .nat => `(Op.castNatToInt $original.term)
+        | .bool => `(Op.boolToInt $original.term)
+        | _ => pure original.term
       return ⟨← `(Op.argMaxInt $axisAt
           (Op.sub NumericDType.int Broadcast.scalarL (Op.constInt 0) $signed)),
         .nat, .dims (← eraseNth dims axisIdx), none, none⟩
@@ -2119,6 +2118,9 @@ partial def expandReduceMinInteger? (expandExpr : ExprExpander) (env : Env)
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM (Option EOut) := do
   let e' ← expandExpr env e
+  -- Triton widens a Bool tensor to int32 before the reduction.
+  if e'.dtype == .bool then
+    return ← expandReduceMinInteger? expandExpr env (← `(tritonExpr| ($e).to(tl.int32))) kwargs
   let integer := match e'.dtype with
     | .nat | .int | .int32 | .int8 => Bool.true
     | _ => Bool.false
@@ -2563,15 +2565,8 @@ partial def expandFull (expandExpr : ExprExpander) (env : Env)
         match ← expandLeanAntiquoteAs? targetDType v with
         | some out => pure out
         | none => expandExpr env v
-  -- A Python float from a `tl.static_range` index fills an fp64 tensor with
-  -- the double itself; under a pointer's element type the fill type is open.
-  let v'' ←
-    match pythonDoubleMarker? v''.term, dtypeHint with
-    | some d, some .real =>
-        pure { v'' with term := ← `(Op.withPrecision FloatDType.real IndexComputePrecision.fp64 $d) }
-    | some _, none =>
-        Macro.throwError "tl.full: a Python float computed from a tl.static_range index needs an explicit floating dtype"
-    | _, _ => pure v''
+  if dtypeHint.isNone && (pythonDoubleMarker? v''.term).isSome then
+    Macro.throwError "tl.full: a Python float computed from a tl.static_range index needs an explicit floating dtype"
   let v' ←
     if let some hint := dtypeHint then
       if v''.dtype == .real && hint != .real then
@@ -2612,12 +2607,37 @@ partial def boolFillValue (expandExpr : ExprExpander) (env : Env) (v : TSyntax `
       if (← expandExpr env v).dtype == .bool then return v
       `(tritonExpr| ($v) != 0)
 
+/-- The fill value of `tl.full`. Triton 3.7.1 converts a tensor to the element
+type with `tl.cast`; a value that has the type already, and a number, stay as
+they are written. A Bool is 0 or 1, also one that the compiler knows. -/
+def convertedFill (expandExpr : ExprExpander) (env : Env) (v : TSyntax `tritonExpr)
+    (dt : TSyntax `tritonDType) : MacroM (TSyntax `tritonExpr) := do
+  let converted : MacroM (TSyntax `tritonExpr) := `(tritonExpr| tl.cast($v:tritonExpr, $dt:tritonDType))
+  if boolLiteralSyntax env v || operandInteger? env v == some .bool || (withoutParens v matches `(tritonExpr| not $_)) then
+    if (← expandDType dt) == .bool then return v else return ← converted
+  if isPythonNumber env v || compileTimeConstant env v then return v
+  if let some type := operandInteger? env v then
+    if dtypeIntegerType? dt == some type then return v else return ← converted
+  let value ← expandExpr env v
+  let type? : Option DInfo := match value.dtype with
+    | .fp32 | .fp16 | .bf16 | .f8e4 | .f8e5 => some value.dtype
+    | .real => match value.computeDType? with
+      | some .fp32 => some .fp32
+      | some .real => some .real
+      | _ => none
+    | _ => none
+  match type? with
+  | some type => if type == (← expandDType dt) then return v else converted
+  | none => return v
+
 partial def expandComputeFull (expandExpr : ExprExpander) (env : Env)
     (dims : Array (TSyntax `tritonExpr)) (v : TSyntax `tritonExpr)
     (dt : TSyntax `tritonDType) : MacroM EOut := do
+  let v ← convertedFill expandExpr env v dt
   if (← expandDType dt) == .bool then
     return ← expandFull expandExpr env dims (← boolFillValue expandExpr env v) (dtypeHint := some .bool)
-  if (← expandDType dt) != .fp32 then
+  let double := (← expandDType dt) == .real
+  if (← expandDType dt) != .fp32 && !double then
     let unsigned? ← match dt with
       | `(tritonDType| tl.uint8) => pure (some (← `(IntType.u8)))
       | `(tritonDType| tl.uint16) => pure (some (← `(IntType.u16)))
@@ -2658,10 +2678,16 @@ partial def expandComputeFull (expandExpr : ExprExpander) (env : Env)
   match value.shape with
   | .dims [] => pure ()
   | _ => Macro.throwError "tl.full: value must be a scalar (rank-0)"
-  let cdtype ← expandComputeDType dt
-  unless cdtype == .fp32 do
-    Macro.throwError "tl.full: compute-preserving full currently supports `dtype=tl.float32`"
   let (shape, shapeInfo) ← expandShapeDims "tensor shape" dims
+  if double then
+    -- A Python float from a `tl.static_range` index is the double itself.
+    let fill ← match pythonDoubleMarker? value.term with
+      | some d => pure d
+      | none => value.floatingTerm
+    return ⟨← `(Op.full $shape $value.term), .real, shapeInfo,
+      some (← `(ComputeExpr.compute (ComputeOp.full $shape (ComputeOp.alg ComputeDType.fp64 $fill)))),
+      some .real⟩
+  let cdtype ← expandComputeDType dt
   let cdt ← cdtype.term
   let algDType := cdtype.algDType
   let algFull ← `(Op.full $shape $value.term)

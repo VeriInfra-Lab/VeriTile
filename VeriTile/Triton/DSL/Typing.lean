@@ -635,8 +635,7 @@ def entryIsFloating (entry : String × DInfo × SInfo × Option DInfo) : Bool :=
 and for a `.real` register no conflicting floating precision. fp32 and fp64 values share the `.real`
 register and differ in their recorded precision, so two recorded precisions
 must be equal. A `.real` value with no recorded precision agrees with either:
-it is the default floating type beside an fp32 value, and some fp64 values
-(`tl.zeros` and `tl.full` with `dtype=tl.float64`) carry no record either. -/
+it is the default floating type beside an fp32 value. -/
 def bindingTypesAgree (a b : String × DInfo × SInfo × Option DInfo) : Bool :=
   let (_, ad, ash, ac) := a
   let (_, bd, bsh, bc) := b

@@ -1740,13 +1740,17 @@ Supported stores:
   the DSL rejects the same programs.
   The index of a `tl.static_range` loop is different: it is a Python
   integer, and each use is the literal.
+- **`tl.full` converts a tensor to its type.** As in Triton 3.7.1, a fill value
+  that is a tensor is converted as `tl.cast` converts it: with an fp16 `u`,
+  `tl.full([4], u, tl.int32)` is filled with `tl.cast(u, tl.int32)`.
 - **`tl.full` with an integer type keeps the low bits of its fill value.**
   As in Triton 3.7.1, `tl.full([], 300, dtype=tl.uint8)` is 44. A negative
   fill value with an unsigned type is rejected, as Triton rejects it. A
   signed type takes negative fill values (`tl.full([4], -1, dtype=tl.int32)`)
   and wraps to its width: `tl.full([], 200, dtype=tl.int8)` is -56. Triton
   passes the fill value through an int64 for a signed type and a uint64 for
-  an unsigned one, so a value outside that range is rejected.
+  an unsigned one, so a value outside that range is rejected. A float fills
+  such a tensor only when it is zero.
   A constexpr name gives the same tensor as the number it stands for.
 - **An integer literal on one path through `if` joins a program index on
   the other.** After `a = 1`, a branch that assigns `tl.program_id(0)` or
@@ -1761,8 +1765,10 @@ Supported stores:
   integer type is converted to fp32. Beside unsigned storage, an integer
   literal `other` keeps its low bits. A Python float `other` in the normal
   fp32 range is an fp32 constant first: beside fp64 storage `other=0.1` is
-  the fp32 value of 0.1 widened, when the load is assigned directly to a
-  name.
+  the fp32 value of 0.1 widened. The type read is that of the pointer in
+  every position of a statement (a value, an address, a mask, `other=`, a
+  condition, an atomic operation), for a pointer argument and for a variable
+  that holds an address.
 - **`other=` of another type is converted to the element type**, as in
   Triton 3.7.1. An int1 element is stored as a byte: an integer literal is
   truncated to that byte and the loaded byte is compared with zero, so
@@ -1770,8 +1776,10 @@ Supported stores:
   beside an integer element type is an fp32 constant truncated toward zero
   (`fptosi`, `fptoui`): 2.5 is 2, -7.9 is -7, -0.5 is 0. A float the element
   type does not hold has no defined conversion (LLVM poison) and is rejected,
-  by the bounds of the storage type of the load. A float tensor `other` is
-  converted as `tl.cast` to that storage type converts it.
+  by the bounds of the storage type of the load. A tensor `other` is
+  converted as `tl.cast` to that storage type converts it: an integer to the
+  low bits that the type holds or to the nearest float, a Bool to 0 or 1, and
+  an fp32 value beside fp64 storage is computed in fp32 before it is widened.
 - **`tl.arange` with literal bounds must have a power-of-two length.**
   Triton 3.7.1 rejects other lengths and an end not above the start; so does
   the DSL when both bounds are literals. A symbolic length is not checked.
@@ -1970,8 +1978,9 @@ Supported stores:
   `False` are Bool constants and follow the same rules, so `i + True` adds 1
   and `c & True` is `c`. `tl.maximum` of two Bool values is disjunction and
   `tl.minimum` conjunction. `tl.max` of a Bool tensor is the int32 maximum of
-  its 0 and 1 values. Bool floor division and remainder, and `tl.min` of a
-  Bool tensor, are rejected.
+  its 0 and 1 values, and `tl.min` the minimum. `tl.argmax` and `tl.argmin`
+  compare the same values, and `tl.abs` of a Bool is the Bool. Bool floor
+  division and remainder are rejected.
 - **`tl.static_range` is unrolled in Triton.** The DSL keeps a
   `tl.static_range` loop as a loop over typed registers when every variable
   keeps its type and nothing first assigned in the body, nor the index, is
@@ -2540,7 +2549,6 @@ is a reason to support it.
 | More than 1024 `if` statements with a `return`, counted along every path | The statements after such an `if` are written once for each path that goes on. | |
 | A variable whose type, or the type it points to, changes in a `tl.static_range` loop with a named count. One that starts as a number the kernel writes (`x = 0`) and becomes fp32 is accepted where the number is at most 8 | Triton unrolls the loop; with an unknown count it cannot be unrolled here, and one register has one type. | a number as the count, or a start value of the final type (`x = 9.0`) |
 | An int64 or uint64 value converted to bf16 | Triton rounds it once on sm_90 and later, and twice, through fp32, before. The conversions of the model start from fp64, which does not hold every 64-bit integer. | `x.to(tl.float32).to(tl.bfloat16)` |
-| `tl.abs` of a Bool tensor | The operation is defined on numbers. | convert it with `.to(tl.int32)` |
 | `tl.associative_scan`, `tl.map_elementwise` | They take a function the user writes, as `tl.reduce` does. | |
 | `tl.dot_scaled` | Needs the 4-bit format `e2m1`, decoding by bits with an `e8m0` scale, and one definition of the arithmetic: Triton documents the conversion before the product as backend-dependent and experimental. | |
 | `tl.float8e4b15` | It has its own exponent bias, so its own set of representable values. A float type is a case of every definition and lemma of the library that splits on types; `tl.float8e4nv` and `tl.float8e5` were added that way, this one has not been. Triton itself rejects `tl.float8e4b8` and `tl.float8e5b16` on NVIDIA GPUs. | |
@@ -2572,11 +2580,11 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `tl.uint_to_uniform_float` | An internal part of `tl.rand`, which is modeled as a whole. | `tl.rand`, `tl.rand4x` |
 | `tl.cast(x, dtype, bitcast=True)` between two 16-bit or two 64-bit types, and between two 8-bit types | The bit patterns are written down for the 32-bit types, and for int8 to `float8e5`. | |
 | `%` on fp64 | The remainder is defined at fp32. | |
-| Arithmetic whose operands are all Python constants, written with a function or `**`: `tl.add(1, 1)`, `2 ** 3`, `max(True, 1)`, which is `True`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, `//`, `%` and `tl.cdiv` of integers, and `&`, `\|`, `^`, `~`, `<<` and `>>` of integers; `True` is 1 in them. | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
+| Arithmetic whose operands are all Python constants, written with a function or `**`: `tl.add(1, 1)`, `2 ** 3`, `max(True, 1)`, which is `True`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, `//` and `%` of numbers (a float quotient below 2^51), `tl.cdiv` of integers, and `&`, `\|`, `^`, `~`, `<<` and `>>` of integers; `True` is 1 in them. | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
 | `-c`, `~c`, `c + 1` and other arithmetic of integers on a constexpr Bool `c` that is a comparison of floats | In Python it is the integer 0 or 1. The DSL computes it for Bool constexprs, `True`, `False`, comparisons of integers and strings, and `not`, `and`, `or`, `&`, `\|`, `^` of these. | `(1 if c else 0)` for `c` |
 | `-` and `~` of `c or t` and of `c and t`, for a constexpr Bool `c` and a Bool tensor `t` | Where `c` decides, the value is a Python Bool, whose negation is an integer; elsewhere it is a Bool tensor, whose negation is a Bool. One Lean definition covers both. | `v = c or t`, then `-v`; `-(True and t)` is accepted |
 | `<<`, `>>` of a Bool by a Bool | The shifts are defined on the integer types, and a Bool count of `True` is the full width, for which the result is undefined. | the value `.to(tl.int32)` |
-| `//` and `%` of two Bools, `tl.min` of a Bool tensor, a Bool `other=` for a load of floats | Arithmetic with a Bool as a number. | `.to(tl.int32)` first; the number `1` for `other=True` |
+| `//` and `%` of two Bools, `tl.min` of a Bool tensor | Arithmetic with a Bool as a number. | `.to(tl.int32)` first |
 | A Bool as a bound of `range` | A range counts with an integer. | `.to(tl.int32)` first |
 | A function of three operands with only Python numbers (`tl.fma(1, 1.5, 1.5)`) | No operand states a type. | `tl.full([], v, dtype)` for one operand |
 | `x if c else 3` for a constexpr `c` and a tensor `x` of an integer type other than int32 | Triton visits the chosen branch only, so the type of the result is the tensor's or that of a Python integer, depending on `c`; one Lean definition covers both values. | `tl.full([], 3, tl.int64)`, in the type of `x`, for the integer |

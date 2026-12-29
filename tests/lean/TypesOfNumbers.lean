@@ -30,6 +30,72 @@ example (X : RegionName) : (triton (X : *fp32) {
     tl.store(X + 1, z)
   } := by rfl
 
+/-- An integer that fp32 does not hold is rounded, as the float is. -/
+example (X : RegionName) : (triton (X : *fp32) { tl.store(X, tl.load(X) % 16777217) }) =
+    triton (X : *fp32) { tl.store(X, tl.load(X) % 16777217.0) } := by rfl
+
+/-- Python computes `%` and `//` of two numbers in doubles, rounding down. -/
+example (X : RegionName) : (triton (X : *fp32) {
+    x = tl.load(X)
+    if 7 % 2.5 > 1.5:
+        tl.store(X, x + 7 % 2.5)
+        tl.store(X + 1, x + -7 % 2.5)
+        tl.store(X + 2, x * (7 // 2.5))
+        tl.store(X + 3, x * (-7.5 // 2))
+        tl.store(X + 4, x * (7.5 % -2))
+  }) = triton (X : *fp32) {
+    x = tl.load(X)
+    if True:
+        tl.store(X, x + 2.0)
+        tl.store(X + 1, x + 0.5)
+        tl.store(X + 2, x * 2.0)
+        tl.store(X + 3, x * -4.0)
+        tl.store(X + 4, x * -0.5)
+  } := by rfl
+
+/-! ## The cast of a number
+
+A number becomes a tensor of its own type and is then converted: an integer
+keeps its low bits, a float is an fp32 value first. A type that a name gives is
+the type itself. -/
+
+example (U C G : RegionName) (k : Int) : (triton (U : *u8, C : *i8, G : *fp64) {
+    c = tl.load(C)
+    g = tl.load(G)
+    tl.store(U, tl.cast(300, U.dtype.element_ty))
+    tl.store(U + 1, tl.cast(-1, U.dtype.element_ty))
+    tl.store(C, tl.cast(300, c.dtype))
+    tl.store(C + 1, tl.cast(k, c.dtype))
+    tl.store(G, tl.cast(0.1, g.dtype))
+  }) = triton (U : *u8, C : *i8, G : *fp64) {
+    c = tl.load(C)
+    g = tl.load(G)
+    tl.store(U, tl.cast(300, tl.uint8))
+    tl.store(U + 1, tl.cast(-1, tl.uint8))
+    tl.store(C, tl.cast(300, tl.int8))
+    tl.store(C + 1, tl.cast(k, tl.int8))
+    tl.store(G, tl.cast(0.1, tl.float64))
+  } := by rfl
+
+/-- A constant that is no int64 is a uint64. -/
+example (Q : RegionName) : ComputeKernel := with_triton_call
+    ({ pointers := [("Q", .u64)], scalars := [] } : CallSignature) call_args [] in triton {
+  tl.store(Q, tl.cast(9223372036854775808, tl.uint64))
+  tl.store(Q + 1, tl.cast(18446744073709551615, tl.uint64))
+}
+
+/-! ## An int32 operand of an int64 `&` keeps the check of its type -/
+
+example (L : RegionName) : (triton (L : *i64) {
+    l = tl.load(L)
+    p = tl.program_id(0)
+    tl.store(L, l & (p + 2147483647))
+  }) = with_triton_call ({ pointers := [("L", .i64)], scalars := [] } : CallSignature) call_args [] in triton {
+    l = tl.load(L)
+    p = tl.program_id(0)
+    tl.store(L, l & (p + 2147483647))
+  } := by rfl
+
 /-! ## A pointer in a loop with a named count -/
 
 example (I : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32) {
@@ -97,6 +163,25 @@ example (U I : RegionName) : (triton (U : *u8, I : *i32) {
   }) = triton (U : *u8, I : *i32) {
     o = tl.arange(0, 4)
     tl.store(I + o, tl.load(U + o, mask=o < 2, other=44))
+  } := by rfl
+
+/-- `other` of another type is converted to the element type. -/
+example (X H L B : RegionName) (A : Int) : (triton (X : *fp32, H : *fp16, L : *i64, B : *i1, A : i32 := A) {
+    l = tl.load(L)
+    q = H + 1
+    b = B + 1
+    tl.store(X, tl.load(q, mask=A > 0, other=l))
+    tl.store(X + 1, tl.load(X, mask=A > 0, other=A > 3))
+    tl.store(B, tl.load(b, mask=A > 0, other=l))
+    tl.store(L, tl.load(L, mask=A > 0, other=A > 3))
+  }) = triton (X : *fp32, H : *fp16, L : *i64, B : *i1, A : i32 := A) {
+    l = tl.load(L)
+    q = H + 1
+    b = B + 1
+    tl.store(X, tl.load(q, mask=A > 0, other=tl.cast(l, tl.float16)))
+    tl.store(X + 1, tl.load(X, mask=A > 0, other=tl.cast(A > 3, tl.float32)))
+    tl.store(B, tl.load(b, mask=A > 0, other=tl.cast(l, tl.int8) != 0))
+    tl.store(L, tl.load(L, mask=A > 0, other=tl.cast(A > 3, tl.int64)))
   } := by rfl
 
 /-! ## The index of a `range` loop -/
@@ -210,6 +295,129 @@ example (I : RegionName) : ComputeKernel := with_triton_call signature call_args
           tl.store(I, 1)
       else:
           tl.store(I, 2)
+}
+
+/-! ## Division in the assignment of a signed variable -/
+
+/-- error: integer expression: Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly -/
+#guard_msgs in
+example (E L : RegionName) (A : Int) : ComputeKernel := triton (E : *u8, L : *i64, A : i32 := A) {
+  z = A + 1
+  z //= tl.load(E)
+  tl.store(L, z)
+}
+
+/-- error: integer expression: Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly -/
+#guard_msgs in
+example (E L : RegionName) (A : Int) : ComputeKernel := triton (E : *u16, L : *i64, A : i32 := A) {
+  u = tl.load(E)
+  z = A + 1
+  z %= u + 1
+  tl.store(L, z)
+}
+
+/-- A divisor that is loaded must not be zero, and the least int32 value divided
+by -1 has no value. -/
+example (I L : RegionName) (A : Int) : (triton (I : *i32, L : *i64, A : i32 := A) {
+    z = A
+    z //= tl.load(I)
+    z %= tl.load(I)
+    tl.store(L, z)
+  }).surfaceBody.drop 2 =
+    let divisor : Op .int [] := .load .int (.region (.cast I) (.constNat 0)) .none
+    let nonzero : Op .int [] := .intRequire (.ne .int .nil divisor (.constInt 0)) divisor
+    let quotient : Op .int [] := Op.truncDiv .nil (.ref .int [] "z") divisor
+    [.assign .int [] "z" (.alg (.intFit ⟨IntType.i32, FitKind.undefined⟩
+       (Op.truncDiv .nil (.ref .int [] "z") nonzero))),
+     .assign .int [] "z" (.alg (.intRequire
+       (.ge .int .nil (.intFit ⟨IntType.i32, FitKind.undefined⟩ quotient) quotient)
+       (Op.truncMod .nil (.ref .int [] "z") nonzero))),
+     .store .int [] (.region (.cast L) (.constNat 0)) (.alg (.ref .int [] "z")) .none] := rfl
+
+/-! ## The fill value of `tl.full` has the type of the tile -/
+
+/-- A kernel that fills a tile with `v` is the kernel that converts `v` first. -/
+local macro "same_fill" "(" value:tritonExpr "," type:tritonDType ")" : command =>
+  `(example (H I T G : RegionName) (A : Int) :
+      (lowered_triton (H : *fp16, I : *i32, T : *i1, G : *fp64, A : i32 := A) {
+        z = tl.full([2], $value:tritonExpr, dtype=$type:tritonDType)
+        tl.store(G + tl.arange(0, 2), z.to(tl.float64))
+      }) =
+      lowered_triton (H : *fp16, I : *i32, T : *i1, G : *fp64, A : i32 := A) {
+        z = tl.full([2], tl.cast($value:tritonExpr, $type:tritonDType), dtype=$type:tritonDType)
+        tl.store(G + tl.arange(0, 2), z.to(tl.float64))
+      } := rfl)
+
+same_fill (tl.load(H), tl.int32)
+same_fill (tl.load(H), tl.uint8)
+same_fill (tl.load(H), tl.float32)
+same_fill (tl.load(I), tl.uint8)
+same_fill (tl.load(I), tl.int64)
+same_fill (tl.load(I), tl.float32)
+same_fill (tl.load(I), tl.float16)
+same_fill (tl.load(T), tl.int32)
+same_fill (tl.program_id(0), tl.int8)
+same_fill (True, tl.float64)
+same_fill (not True, tl.float64)
+
+/-- A zero of either sign fills an integer tile, and no other float does. -/
+example (I : RegionName) : (triton (I : *i32) {
+    tl.store(I + tl.arange(0, 2), tl.full([2], -0.0, tl.int32))
+  }) = triton (I : *i32) {
+    tl.store(I + tl.arange(0, 2), tl.full([2], 0, tl.int32))
+  } := rfl
+
+/-- error: a floating-point type is needed here, got a signed integer -/
+#guard_msgs in
+example (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  tl.store(I + tl.arange(0, 2), tl.full([2], 0.5, tl.int32))
+}
+
+/-- A tile of type fp64 is computed in fp64. -/
+example (G : RegionName) : (triton (G : *fp64) {
+    z = tl.full([2], 0.1, tl.float64)
+    tl.store(G + tl.arange(0, 2), z * 0.1 + tl.zeros([2], tl.float64))
+  }).surfaceBody = [
+    .assign .real [2] "z" (.compute (.full [2] (.alg .fp64 (.const 0.1)))),
+    .store .real [2] (.region G (.arange 2)) (.compute (.alg .fp64
+      (.add .real (.consEq rfl .nil) (.mul .real .scalarR (.ref .real [2] "z") (.const 0.1))
+        (.full [2] (.const 0))))) .none] := rfl
+
+/-- An integer argument is a tensor in a call too, and the type may be named by
+an integer variable. -/
+example (H G : RegionName) (A : Int) : ComputeKernel := with_triton_call
+    ({ pointers := [("H", .fp16), ("G", .fp64)], scalars := [("A", .i32)] } : CallSignature)
+    call_args [A := A] in triton {
+  w = A + 1
+  z = tl.full([2], A, tl.int32) + tl.full([2], 3, w.dtype) + tl.zeros([2], dtype=w.dtype)
+  u = tl.load(H)
+  x = (u + A) / A - tl.maximum(u, A)
+  if u > A:
+      tl.store(G + tl.arange(0, 2), z.to(tl.float64) + x.to(tl.float64))
+}
+
+/-! ## A Bool tensor in `tl.abs`, `tl.min` and `tl.argmin` -/
+
+example (T L : RegionName) : ComputeKernel := triton (T : *i1, L : *i64) {
+  t = tl.load(T + tl.arange(0, 4))
+  if tl.abs(tl.load(T)):
+      tl.store(L, tl.min(t, axis=0) + tl.argmin(t, axis=0))
+}
+
+example (T L : RegionName) : (triton (T : *i1, L : *i64) {
+    tl.store(L, tl.min(tl.load(T + tl.arange(0, 4)), axis=0))
+  }) = triton (T : *i1, L : *i64) {
+    tl.store(L, tl.min(tl.load(T + tl.arange(0, 4)).to(tl.int32), axis=0))
+  } := rfl
+
+/-! ## The fp32 result of an extremum compared with a number -/
+
+example (B L : RegionName) : ComputeKernel := triton (B : *bf16, L : *i64) {
+  u = tl.load(B)
+  if tl.minimum(u, 3) > 1:
+      tl.store(L, 1)
+  if tl.minimum(u, 0.3) > u:
+      tl.store(L, 2)
 }
 
 end VeriTile.Tests.TypesOfNumbers

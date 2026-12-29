@@ -75,6 +75,20 @@ def EOut.scopedFloatingTerm (e : EOut) : MacroM (TSyntax `term) := do
     `(IndexComputePrecision.fp64) else `(IndexComputePrecision.fp32)
   `(Op.withPrecision $dtype $precision $op)
 
+/-- The term of an operand inside an operation of another type: one computed in
+fp32 or fp64 keeps its own precision, and a value that is only read has none. -/
+def EOut.ownPrecisionTerm (e : EOut) : MacroM (TSyntax `term) := do
+  unless e.dtype == .real && (e.computeDType? == some .fp32 || e.computeDType? == some .real) do
+    return e.term
+  match e.term with
+  | `(Op.ref $_ $_ $_) | `(Op.load $_ $_ $_) | `(Op.load $_ $_ $_ $_) | `(Op.const $_)
+  | `(Op.constFloat $_ $_) | `(Op.withPrecision $_ $_ $_) => return e.term
+  -- Widening a typed narrow value is exact and its operations are typed.
+  | `(Op.castFloat FloatDType.bf16 FloatDType.real $_)
+  | `(Op.castFloat FloatDType.fp16 FloatDType.real $_)
+  | `(Op.castFloat FloatDType.fp32 FloatDType.real $_) => return e.term
+  | _ => e.scopedFloatingTerm
+
 /-- Remove only precision scopes equal to the enclosing explicit context.
 The normalization also runs over the final emitted compute statement tree. -/
 partial def normalizePrecisionScopes (precision : Option DInfo) (raw : Syntax) : MacroM Syntax := withRef raw do
@@ -397,15 +411,16 @@ partial def pythonConstant? : TSyntax `tritonExpr → Option (Bool × Int × Nat
       binary a b Bool.true fun n₁ d₁ n₂ d₂ =>
         if n₂ == 0 then none
         else some (if n₂ < 0 then -(n₁ * d₂) else n₁ * d₂, d₁ * n₂.natAbs)
-  -- Python's `//` and `%` on two integers round toward minus infinity.
+  -- Python's `//` and `%` round toward minus infinity, on floats too: the
+  -- remainder is exact up to one rounding, and a quotient below `2^51` is the
+  -- integer itself.
   | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => do
-      let (floatA, n₁, _) ← pythonConstant? a
-      let (floatB, n₂, _) ← pythonConstant? b
-      if floatA || floatB || n₂ == 0 then none else some (Bool.false, Int.fdiv n₁ n₂, 1)
-  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => do
-      let (floatA, n₁, _) ← pythonConstant? a
-      let (floatB, n₂, _) ← pythonConstant? b
-      if floatA || floatB || n₂ == 0 then none else some (Bool.false, Int.fmod n₁ n₂, 1)
+      let (isFloat, q, d) ← binary a b Bool.false fun n₁ d₁ n₂ d₂ =>
+        if n₂ == 0 then none else some (Int.fdiv (n₁ * d₂) (n₂ * d₁), 1)
+      if isFloat && q.natAbs ≥ 2 ^ 51 * d then none else some (isFloat, q, d)
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) =>
+      binary a b Bool.false fun n₁ d₁ n₂ d₂ =>
+        if n₂ == 0 then none else some (Int.fmod (n₁ * d₂) (n₂ * d₁), d₁ * d₂)
   -- `triton.cdiv(x, div)` is `(x + (div - 1)) // div`.
   | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| triton.cdiv($a:tritonExpr, $b:tritonExpr)) => do
@@ -1396,9 +1411,6 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType) :
   | `(tritonExpr| tl.__python_integer($_:tritonExpr, $dt:tritonDType))
   | `(tritonExpr| tl.bitcast($_:tritonExpr, $dt:tritonDType)) => dtypeIntegerType? dt
   -- The integer operations of the random-number functions name their type.
-  | `(tritonExpr| tl.__unsigned_add_profiled($n:num, $_:term, $_:term, $_:tritonExpr, $_:tritonExpr))
-  | `(tritonExpr| tl.__unsigned_mul_profiled($n:num, $_:term, $_:term, $_:tritonExpr, $_:tritonExpr)) =>
-      some (.tensor Bool.false n.getNat)
   | `(tritonExpr| tl.__unsigned_shift64_profiled($_:tritonExpr, $_:num)) => some (.tensor Bool.false 64)
   | `(tritonExpr| tl.__signed_and64_profiled($_:term, $_:tritonExpr, $_:tritonExpr))
   | `(tritonExpr| tl.__signed_shift64_profiled($_:tritonExpr, $_:num)) => some (.tensor Bool.true 64)
@@ -1838,7 +1850,7 @@ nonzero. A nonzero literal needs no condition, and neither does a division
 whose operands Python computes before compilation, where a zero divisor is a
 Python error and no kernel exists. -/
 def requireNonzeroDivisor (ctx : String) (dividend divisor : EOut) : MacroM EOut := do
-  unless divisor.dtype == .nat || divisor.dtype == .int do return divisor
+  unless divisor.dtype == .nat || divisor.forgetStorageWidth.dtype == .int do return divisor
   if divisor.computeTerm.isSome then return divisor
   let rec nonzeroLiteral (raw : Syntax) (fuel : Nat) : Bool :=
     match fuel with
@@ -2102,6 +2114,17 @@ def floatConstantSyntax (e : TSyntax `tritonExpr) : Bool :=
 def writtenConstant (env : Env) (e : TSyntax `tritonExpr) : Bool :=
   boolLiteralSyntax env e || (pythonConstant? e).isSome || certainPythonInteger env e
 
+/-- A number that is no tensor: a written or computed constant, or a constexpr
+name. -/
+partial def isPythonNumber (env : Env) (e : TSyntax `tritonExpr) : Bool :=
+  writtenConstant env e || (namedPythonFloat? e).isSome ||
+    match e with
+    | `(tritonExpr| ($inner:tritonExpr)) | `(tritonExpr| -$inner:tritonExpr) => isPythonNumber env inner
+    | `(tritonExpr| $i:ident) =>
+        let name := i.getId.toString
+        !env.any (·.1 == name) && env.any (·.1 == realConstantKey name)
+    | _ => Bool.false
+
 /-- Triton 3.7.1 rejects `/`, `//` and `%` of a signed and an unsigned
 operand. A Bool tensor is unsigned there, and a Python integer beside it is
 int32; beside an integer tensor a Python integer takes that tensor's type. -/
@@ -2111,6 +2134,18 @@ def dividesSignedByUnsigned (env : Env) (a b : TSyntax `tritonExpr) : Bool :=
   | some .bool, some (.tensor signed _) | some (.tensor signed _), some .bool => signed
   | some .bool, some .python | some .python, some .bool => Bool.true
   | _, _ => Bool.false
+
+/-- The error for `/`, `//` and `%` of operands of different signedness. -/
+def mixedSignDivision {α : Type} (ctx : String) : MacroM α :=
+  Macro.throwError (ctx ++ ": Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly")
+
+/-- Reject `a // b` and `a % b` of a signed and an unsigned operand where both
+are read as integers of one carrier, which does not show their types. -/
+def rejectMixedSignDivision (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
+  match stx with
+  | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) =>
+      if dividesSignedByUnsigned env a b then mixedSignDivision "integer expression"
+  | _ => pure ()
 
 /-- The functions of a floating operand whose first argument Triton 3.7.1
 does not convert: an integer or a Bool tensor, and a Python integer, which is
@@ -2599,9 +2634,12 @@ partial def replaceUnfitted (target replacement : Syntax) (stx : Syntax) : Synta
 /-- The fill value of `tl.full` with an integer type, as Triton 3.7.1 builds
 the constant: an integer literal outside the type's range keeps its low bits
 (`tl.full((), 300, tl.uint8)` is 44, `tl.full((), 200, tl.int8)` is -56). A
-negative literal with an unsigned type is rejected, as Triton rejects it. -/
+negative literal with an unsigned type is rejected, as Triton rejects it. A
+zero is the null value of every type, also when it is written as a float. -/
 def wrapIntegerFill (dt : TSyntax `tritonDType) (v : TSyntax `tritonExpr) :
     MacroM (TSyntax `tritonExpr) := do
+  if (dtypeIntegerType? dt matches some (.tensor _ _)) && (pythonConstant? v matches some (Bool.true, 0, _)) then
+    return ← `(tritonExpr| 0)
   let some value := pythonIntegerLiteralValue? v | return v
   let signedWidth : Option Nat := match dt with
     | `(tritonDType| tl.int8) => some 8
@@ -2787,7 +2825,7 @@ def rejectSignedUnsignedDivision (env : Env) (ctx : String)
     (a b : TSyntax `tritonExpr) (a' b' : EOut) : MacroM Unit := do
   if (signedBesideUnsigned? env a b a' b' (minWidth := 8)).isSome ||
       (a'.dtype != .bool && b'.dtype != .bool && dividesSignedByUnsigned env a b) then
-    Macro.throwError (ctx ++ ": Triton rejects `/`, `//` and `%` between a signed and an unsigned integer. Convert one of them explicitly")
+    mixedSignDivision ctx
   -- A Bool is unsigned there: beside a signed integer, or a Python integer
   -- (which is int32), the division is rejected.
   let signed (out : EOut) (stx : TSyntax `tritonExpr) : Bool :=
