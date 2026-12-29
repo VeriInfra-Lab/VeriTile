@@ -145,8 +145,9 @@ private partial def isPythonNumber (scope : Scope) (raw : Syntax) : Bool := Id.r
       (scope.indices.contains name || !scope.runtime.contains name && !scope.pointers.contains name)
   if raw.isAtom then
     let text := atomText raw
-    return ["(", ")", ",", "+", "-", "*", "/", "//", "%", "<", "<=", ">", ">=", "==", "!=", "and", "or", "not",
-        "&", "|", "^", "<<", ">>", "~", "if", "else", "True", "False", "min(", "max(", "tl.cdiv(", "triton.cdiv(", "float("].contains text ||
+    return ["(", ")", ",", "+", "-", "*", "/", "//", "%", "**", "&", "|", "^", "~", "<<", ">>",
+        "if", "else", "<", "<=", ">", ">=", "==", "!=", "and", "or", "not",
+        "True", "False", "min(", "max(", "tl.cdiv(", "triton.cdiv(", "float("].contains text ||
       (text.front.isDigit || text.front == '"')
   let args := raw.getArgs
   if raw.getKind == choiceKind then return isPythonNumber scope args[0]!

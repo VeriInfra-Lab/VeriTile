@@ -1710,8 +1710,9 @@ Supported stores:
   without a returned value, and do not change a value.
 - **A bf16 or fp16 tensor beside an integer tensor follows Triton 3.7.1.**
   An integer tensor is a value with a shape, or a zero-dimensional runtime
-  integer: a variable, a load, `tl.program_id`, a conversion, or arithmetic
-  on one of them, in parentheses or not and on either side. A literal,
+  integer: a variable, a load, `tl.program_id`, a conversion, arithmetic
+  on one of them, or another expression of an integer type, such as
+  `tl.minimum(2, 3)`, in parentheses or not and on either side. A literal,
   literal arithmetic, a named constant and a `tl.static_range` index are
   Python numbers and keep the literal rules, so `a = 3; h * a` and
   `h * tl.load(I)` are fp32 while `h * 3` and `h * (1 + 2)` stay bf16. With bf16, both operands are converted
