@@ -523,6 +523,42 @@ where
     -- An unrolled loop gives its index a number.
     else (Constants.assignedNames st).map (·, st.getNumArgs == 3 && isPythonIndexLiteral st[2])
 
+/-- The loop indices that a statement leaves behind, and whether Triton holds
+each as a constexpr. A `tl.static_range` loop and an `if` that Triton decides
+leave the indices of the loops inside them too, a runtime `if` those that are
+tensors on both paths, and a `range` or `while` loop none of its body. -/
+partial def loopIndicesAfter (env : Env) (st : Syntax) : List (Name × Bool) :=
+  after st
+where
+  own : List Name := Constants.assignedNames st
+  word (st : Syntax) : String :=
+    if st.getNumArgs ≥ 1 && st[0].isAtom then st[0].getAtomVal.trimAscii.toString else ""
+  suites (st : Syntax) : List (List Syntax) := (List.range st.getNumArgs).filterMap fun i =>
+    if i > 0 && st[i-1].isAtom && st[i-1].getAtomVal.trimAscii.toString == "{" then
+      some (st[i].getArgs.toList) else none
+  afterSuite (suite : List Syntax) : List (Name × Bool) :=
+    suite.foldl (init := []) fun known st =>
+      let assigned := Constants.assignedNames st
+      after st ++ known.filter fun (name, _) => !assigned.contains name
+  after (st : Syntax) : List (Name × Bool) :=
+    if st.isOfKind nullKind then afterSuite st.getArgs.toList
+    else if ["for", "tl.for", "tl.static_range"].contains (word st) then
+      let index := st[1].getId
+      let static := isStaticLoop st
+      (index, static) :: (if static then ((suites st).flatMap afterSuite).filter (·.1 != index) else [])
+    else if ["if", "tl.if"].contains (word st) then
+      let paths := (suites st).map afterSuite
+      -- What the statement itself assigns is not in the environment.
+      let reads := st[1].find? fun part => part.isIdent && own.contains part.getId
+      let decided := reads.isNone && (compileTimeConstant env ⟨st[1]⟩ || staticConditionSyntax env ⟨st[1]⟩)
+      if decided then
+        paths.flatten.filter fun (name, constexpr) =>
+          paths.all fun path => (path.lookup name).all (· == constexpr)
+      else match paths with
+        | [yes, no] => yes.filter fun (name, constexpr) => !constexpr && no.lookup name == some Bool.false
+        | _ => []
+    else []
+
 /-- Triton 3.7.1 lets no path of a runtime `if`, and no `for` or `while` loop,
 turn a constexpr into a tensor or a tensor into a constexpr
 (`visit_then_else_blocks`, `visit_For`, `visit_While`), except that an `if` may
@@ -5101,10 +5137,9 @@ partial def annotateWideFloatingLoadStorage (regions : Inference.RegionDTypes) (
           | .f8e4 => `(tritonDType| tl.float8e4nv)
           | .f8e5 => `(tritonDType| tl.float8e5)
           | .int32 => `(tritonDType| tl.int32)
-          | .int8 => `(tritonDType| tl.int8)
-          | .int => `(tritonDType| tl.int64)
-          | .nat => `(tritonDType| tl.uint64)
           | .bool => `(tritonDType| tl.int1)
+          -- The other integer carriers hold several element types, and
+          -- `annotateIntegerLoads` names the one of the pointer.
           | .floatVar name =>
               let name := mkIdent (Name.mkSimple name)
               `(tritonDType| storage_dtype($name:ident))
@@ -9272,14 +9307,8 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                 !(raw.find? (fun n => n.isAtom && n.getAtomVal.trimAscii.toString == "tl.static_range")).isSome then
               markFinishedLoopIndex nextEnv raw[1].getId.toString
             else nextEnv
-          let nextEnv :=
-            let raw := st.raw
-            if raw.getNumArgs ≥ 2 && raw[0].isAtom && raw[1].isIdent then
-              let word := raw[0].getAtomVal.trimAscii.toString
-              if ["for", "tl.for", "tl.static_range"].contains word then
-                markLoopIndexKind nextEnv raw[1].getId.toString (isStaticLoop raw)
-              else nextEnv
-            else nextEnv
+          let nextEnv := (loopIndicesAfter env st.raw).foldr (init := nextEnv) fun (name, constexpr) nextEnv =>
+            markLoopIndexKind nextEnv name.toString constexpr
           -- Every pointer binding has an element type.
           let nextEnv ← recordPointerTypes env nextEnv st
           let (algRest, computeRest, restEnv, restHasCompute) ←

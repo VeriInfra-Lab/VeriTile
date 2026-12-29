@@ -834,8 +834,10 @@ the form written out):
   objects through copies, tuples, pointers, casts to the same type,
   `if`, `tl.static_range` and nested loops, and restores such a variable at the
   end of the body (`VeriTile/Triton/DSL/LoopCarries.lean`,
-  `tests/lean/LoopAliases.lean`). A cast can return its operand or a new object,
-  which depends on the type of the operand; the text does not always show it.
+  `tests/lean/LoopAliases.lean`). A cast to the type of its operand and `tl.abs`
+  of an unsigned value return the operand itself. The DSL takes that type from
+  the declared arguments, loads, casts and arithmetic; where these do not show
+  it, both cases are followed.
 - `for i in tl.range(a, b, c, ...):` with one, two or three
   positional arguments is the `range` loop with the same arguments. Triton
   3.7.1 emits the same loop for both; the keywords `num_stages`,
@@ -2510,7 +2512,7 @@ is a reason to support it.
 | `tl.cumsum`, `tl.cumprod` of an fp16 tensor | Triton accumulates in fp16, one rounding for each step; the model accumulates in fp32. A bf16 tensor is widened to fp32 first and is accepted. | convert the operand with `.to(tl.float32)` |
 | `tl.min(h, axis, return_indices=True)` on an fp16 tensor | Triton keeps the comparison in the narrow type; only the fp32 form is modeled. | `h.to(tl.float32)` |
 | `tl.store(I, libdevice.finitef(x))` | The classifier gives a Bool register, which a store does not hold inside its own statement. | `c = libdevice.finitef(x)`, then `tl.store(I, c)` |
-| A loop where a cast, a compile-time condition or the iteration of an outer `tl.static_range` loop decides whether Triton carries a variable (`if b: z = y + 1` before a loop with `z = y` in its body), or that needs more than 1024 such cases | In one case each iteration starts with the first value of `z`, and in the other it does not. A cast to the type that a value has returns the value itself, and the text does not show that type. | `z = z + 0` before the loop |
+| A loop where a cast, a compile-time condition or the iteration of an outer `tl.static_range` loop decides whether Triton carries a variable (`if b: z = y + 1` before a loop with `z = y` in its body), or that needs more than 1024 such cases | In one case each iteration starts with the first value of `z`, and in the other it does not. A cast to the type that a value has returns the value itself, and the text does not always show that type. | `z = z + 0` before the loop |
 | `range(a, b, c)` with an unsigned bound beside one whose type the DSL does not know | The other type decides how Triton extends the unsigned bound. | `b.to(tl.int32)` or `b.to(tl.int64)` |
 | `range(a, b, c)` with three tensors of 8 or 16 bits | Triton gives the index that narrow type; the loop statement of the core language has an int32 or an int64 index. | convert a bound with `.to(tl.int32)` |
 | `tl.atomic_and`, `tl.atomic_or`, `tl.atomic_xor` on a float element | They update the bit pattern; a float value of the model is a real number, an infinity or NaN. | |
@@ -2597,6 +2599,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `p.advance(d)` as a statement of its own | It has no effect: the call does not move its argument. | delete it, or `p = tl.advance(p, d)` |
 | A call of a helper function inside a `while` or a `tl.static_range` loop; in a helper function a `return` before its end or without a value, a `while` or `tl.static_range` loop, an `assert`, `//=`, the bitwise assignments (`&=`, `<<=`) and a call of another helper | A call is replaced by the statements of the function, written once in the kernel. | the statements in the kernel |
 | `j += 1` after the loop `for j in range(n)` | The index of a finished loop has no defined value in Triton. | an assignment of `j` before it |
+| `j` after a run-time `if` that uses it as the index of a `tl.static_range` loop on both paths, where `j` was a variable before | Triton gives `j` its earlier value after the `if`, not the one that its last loop leaves. | another name for the index |
 | `t = ()`, `t = (a, (b, c))` | A tuple is one variable for each component, and a component is one value. | variables for the inner values |
 | `tl.where(c, X, X + 1)` between pointers | A pointer has one region, known when the kernel is read. | `X + tl.where(c, 0, 1)` |
 | `tl.where(X, a, b)` with a pointer as the condition | It tests whether the address is null. A pointer of a kernel is an address in a buffer. | `a` |
@@ -2627,9 +2630,9 @@ rejected, not ignored.
 ### Accepted, without a value for some inputs
 
 - **A step of 0 on an empty range.** For `range(a, b, n)` with `a >= b` and
-  a step `n` that is 0 when the kernel runs, Triton runs nothing (on an RTX
+  a step `n` that is 0 (a constexpr too), Triton runs nothing (on an RTX
   4090 the statements after the loop run). When `n` is a natural-number
-  value (an unsigned tensor, a runtime argument used as the step) the loop
+  value (a constexpr, a runtime argument used as the step) the loop
   has no value in the model. A signed tensor step is read under
   `if a < b` and agrees with Triton.
   *Why:* the loop statements of the core language take the step first and

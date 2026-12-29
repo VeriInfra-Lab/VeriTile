@@ -76,6 +76,86 @@ def wideCast (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   tl.store(L, z)
 }
 
+/-- The declared types and those of loads, arithmetic and casts say which casts
+return their operand: the load gives fp16 and `z` is carried. -/
+def halfState (H X : RegionName) : ComputeKernel := triton (H : *fp16, X : *fp32) {
+  y = tl.load(H)
+  z = y.to(tl.float32)
+  for i in range(3):
+    z = y.to(tl.float32)
+    y = (z + 1.0).to(tl.float16)
+  tl.store(X, z)
+}
+
+/-- Division widens fp16 to fp32, so this cast returns `y`. -/
+def quotient (H X : RegionName) : ComputeKernel := triton (H : *fp16, X : *fp32) {
+  y = tl.load(H) / 2.0
+  z = y.to(tl.float32)
+  for i in range(3):
+    z = y.to(tl.float32)
+    y = tl.load(H + i) / 2.0
+  tl.store(X, z)
+}
+
+/-- The index of a loop with an int64 bound is int64, and the cast to int32
+gives `z` a new object. -/
+def indexed (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
+  y = tl.load(L)
+  z = y.to(tl.int32)
+  for i in range(0, tl.load(L + 1)):
+    z = y.to(tl.int32)
+    y = i
+  tl.store(L, z)
+}
+
+/-- The index of `range(3)` is int32, and this cast returns `y`. -/
+def indexedInt32 (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
+  y = tl.load(I)
+  z = y.to(tl.int32)
+  for i in range(3):
+    z = y.to(tl.int32)
+    y = tl.load(I) + i
+  tl.store(L, z)
+}
+
+example : (indexed "I" "L").surfaceBody.length = 4 := rfl
+example : (indexedInt32 "I" "L").surfaceBody.length = 5 := rfl
+example : (halfState "H" "X").surfaceBody.length = 4 := rfl
+example : (quotient "H" "X").surfaceBody.length = 5 := rfl
+
+/-- `tl.abs` returns an unsigned operand itself, and an index with colons only
+returns the tensor. -/
+def absoluteUnsigned (U L : RegionName) : ComputeKernel := triton (U : *u32, L : *i64) {
+  y = tl.load(U)
+  z = y
+  for i in range(3):
+    z = tl.abs(y)
+    y = y + 1
+  tl.store(L, z.to(tl.int64))
+}
+
+def absoluteSigned (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
+  y = tl.load(I)
+  z = y
+  for i in range(3):
+    z = tl.abs(y)
+    y = y + 1
+  tl.store(L, z.to(tl.int64))
+}
+
+def wholeTensor (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  y = tl.load(I + tl.arange(0, 2)[:, None] + tl.arange(0, 2)[None, :])
+  z = y
+  for i in range(3):
+    z = y[:, :]
+    y = y + 1
+  tl.store(I + 8 + tl.arange(0, 2)[:, None] * 2 + tl.arange(0, 2)[None, :], z)
+}
+
+example : (absoluteUnsigned "U" "L").surfaceBody.length = 5 := rfl
+example : (absoluteSigned "I" "L").surfaceBody.length = 4 := rfl
+example : (wholeTensor "I").surfaceBody.length = 5 := rfl
+
 /-- A runtime `if` gives a new object to a variable that both paths assign, and
 keeps the object that both paths leave. -/
 def bothPaths (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {

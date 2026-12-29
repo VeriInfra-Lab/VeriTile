@@ -175,6 +175,14 @@ private def scalarTypeValue (value : Expr) : TermElabM ScalarType := do
   if value.isConstOf ``ScalarType.u64 then return .u64
   throwError "runtime scalar type must be fp32, fp64, i32, i64, u32 or u64"
 
+private def dtypeText : Triton.SourceDType → String
+  | .fp16 => "fp16" | .bf16 => "bf16" | .fp32 => "fp32" | .fp64 => "fp64" | .f8e4 => "f8e4" | .f8e5 => "f8e5"
+  | .i8 => "i8" | .i16 => "i16" | .i32 => "i32" | .i64 => "i64"
+  | .u8 => "u8" | .u16 => "u16" | .u32 => "u32" | .u64 => "u64" | .boolean => "boolean"
+
+private def scalarTypeText : ScalarType → String
+  | .fp32 => "fp32" | .fp64 => "fp64" | .i32 => "i32" | .i64 => "i64" | .u32 => "u32" | .u64 => "u64"
+
 private partial def rejectBodyMetadata (raw : Syntax) : TermElabM Unit := withRef raw do
   if raw.getKind == ``tritonCallSignature then
     throwErrorAt raw "call-signature metadata belongs outside the pasted body"
@@ -451,7 +459,11 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       let scope ← SourceBinding.initial runtime changed (changed ++ flags)
       let pointerNames := (pointers.map Prod.fst ++ floatingPointers.map Prod.fst).map Name.mkSimple
       let scope := {scope with pointers := pointerNames}
-      let carried ← LoopCarries.apply (pointerNames ++ runtime) (stmts.toList.map (·.raw))
+      SourceBinding.checkFinishedIndices runtime (stmts.toList.map (·.raw))
+      let start := pointers.map (fun (name, type) => (Name.mkSimple name, (LoopCarries.signatureType? (dtypeText type)).map ("*" ++ ·))) ++
+        floatingPointers.map (fun (name, _) => (Name.mkSimple name, none)) ++
+        scalars.map (fun (name, type) => (Name.mkSimple name, LoopCarries.signatureType? (scalarTypeText type)))
+      let carried ← LoopCarries.apply start (stmts.toList.map (·.raw))
       let bound ← SourceBinding.bindStatements scope carried
       let hidden := scope.arguments.map (·.1)
       let constants := constants.map fun name =>

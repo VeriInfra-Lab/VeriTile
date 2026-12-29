@@ -137,7 +137,12 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
   let undefined ← SourceBinding.undefined names names (stmts.toList.map (·.raw))
   let scope ← SourceBinding.initial scalars targets read
   let pointers := (← pointersInScope).map Name.mkSimple
-  let carried ← LoopCarries.apply (names ++ pointers) (stmts.toList.map (·.raw))
+  SourceBinding.checkFinishedIndices scalars (stmts.toList.map (·.raw))
+  let start := arguments.map fun argument =>
+    let type? := LoopCarries.signatureType? (ErrorText.shown argument[3])
+    (argument[0].getId, if isPointerArgument ⟨argument⟩ then type?.map ("*" ++ ·) else type?)
+  let start := start ++ (pointers.filter (!names.contains ·)).map (·, none)
+  let carried ← LoopCarries.apply start (stmts.toList.map (·.raw))
   let stmts ← SourceBinding.bindStatements scope carried
   let hidden := scalars ++ targets
   -- The values in the header are terms of the surrounding context.

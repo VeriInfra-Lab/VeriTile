@@ -140,4 +140,24 @@ example (dtype : FloatDType) (X Y : RegionName) :
       tl.store(p, tl.load(Y).to(p.dtype.element_ty))
     }) := rfl
 
+/-! A load in a condition has the element type of the pointer in a call too:
+`tl.load(p) + 1` wraps in int16 and in uint8. -/
+
+def narrowSignature : CallSignature := {pointers := [("D", .i16), ("E", .u8), ("L", .i64)]}
+
+example (D E L : RegionName) :
+    (with_triton_signature narrowSignature in triton {
+      p = D + 2
+      q = E + 2
+      if tl.load(p) + 1 <= 5:
+          tl.store(L, 3)
+      tl.store(L + 1, 3 if tl.load(q) + 1 <= 5 else 7)
+    }) = (triton (D : *i16, E : *u8, L : *i64) {
+      p = D + 2
+      q = E + 2
+      if tl.load(p) + 1 <= 5:
+          tl.store(L, 3)
+      tl.store(L + 1, 3 if tl.load(q) + 1 <= 5 else 7)
+    }) := rfl
+
 end VeriTile.Tests.PointerVariables
