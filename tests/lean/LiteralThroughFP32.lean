@@ -120,14 +120,18 @@ def wide (X D : RegionName) : ComputeKernel := triton (X : *fp32, D : *fp64) {
 }
 
 example (X D : RegionName) : (wide X D).surfaceBody =
-    [.atomicAdd .real [] (.region D (.constNat 0)) (.alg (.const 16777217)) .none,
-      .atomicRMW .max .real [] (.region D (.constNat 0)) (.alg (.const 16777217)) none .none
-        (some "a"),
+    [.atomicAdd .real [] (.region D (.constNat 0))
+        (.compute (.alg .fp64 (.intToReal (.full [] (.constInt 16777217))))) .none,
+      .assign .real [] "__atomic_operand_0"
+        (.compute (.alg .fp64 (.intToReal (.full [] (.constInt 16777217))))),
+      .atomicRMW .max .real [] (.region D (.constNat 0))
+        (.alg (.ref .real [] "__atomic_operand_0")) none .none (some "a"),
       .atomicAdd .real [] (.region X (.constNat 0))
         (.alg (.castFloat .fp32 .real (.constFloat .fp32 16777217))) .none,
       .atomicAdd .real [] (.region D (.constNat 0))
         (.alg (.castFloat .fp32 .real (.constFloat .fp32 16777217.0))) .none,
-      .store .real [] (.region D (.constNat 0)) (.alg (.const 16777217)) .none,
+      .store .real [] (.region D (.constNat 0))
+        (.compute (.full [] (.alg .fp64 (.const 16777217)))) .none,
       .store .real [] (.region D (.constNat 0))
         (.alg (.castFloat .fp32 .real (.constFloat .fp32 0.1))) .none,
       .assign .real [] "b" (.compute (.alg .fp64 (.load .real (.region D (.constNat 0))
