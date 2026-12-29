@@ -242,4 +242,35 @@ def undecidedInBranch (I L : RegionName) (n : Nat) : ComputeKernel := triton (I 
   tl.store(L, y)
 }
 
+/-- `x.to` and `x.dtype` read the variable too. -/
+def convertedPerPath (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64) {
+  x = tl.load(I)
+  if n > 3:
+    x = tl.load(U)
+  tl.store(L, x.to(tl.int64))
+  tl.store(L + 1, tl.full((), 7, x.dtype))
+}
+
+example (I U L : RegionName) (n : Nat) : (convertedPerPath I U L n).surfaceBody.drop 1 =
+    (triton (I : *i32, U : *u32, L : *i64) {
+      x = tl.load(I)
+      if n > 3:
+        x = tl.load(U)
+        tl.store(L, x.to(tl.int64))
+        tl.store(L + 1, tl.full((), 7, x.dtype))
+      else:
+        tl.store(L, x.to(tl.int64))
+        tl.store(L + 1, tl.full((), 7, x.dtype))
+    }).surfaceBody.drop 1 := rfl
+
+/-- error: `x` is an integer of one type on one path through an `if` on a compile-time condition and of another type on the other, and it is read where the DSL needs one type. Convert them explicitly -/
+#guard_msgs in
+def convertedInBranch (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64) {
+  x = tl.load(I)
+  if tl.load(I) > 1:
+    if n > 3:
+      x = tl.load(U)
+  tl.store(L, x.to(tl.int64))
+}
+
 end VeriTile.Tests.IntegerLiteralRegisters

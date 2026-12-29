@@ -150,4 +150,43 @@ example (U L : RegionName) : (signedResult U L).surfaceBody.drop 1 = (triton (U 
     tl.store(L, z)
   }).surfaceBody.drop 1 := rfl
 
+/-- A choice of written integers is an `if`: each has its own type. -/
+def chosenValue (U L : RegionName) (b : Bool) : ComputeKernel := triton (U : *u32, L : *i64) {
+  z = tl.atomic_cas(U + 8, 4, 3000000000 if b else 5)
+  tl.store(L, z // 2)
+}
+
+example (U L : RegionName) (b : Bool) : (chosenValue U L b).surfaceBody = (triton (U : *u32, L : *i64) {
+    if b:
+      z = tl.atomic_cas(U + 8, 4, 3000000000)
+      tl.store(L, z // 2)
+    else:
+      z = tl.atomic_cas(U + 8, 4, 5)
+      tl.store(L, z // 2)
+  }).surfaceBody := rfl
+
+/-- The same for the atomics that convert their operand. -/
+def chosenMaximum (I U : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32, U : *u32) {
+  tl.atomic_max(I + 8, 7 if b else -3000000000)
+  tl.atomic_add(U + 8, 3000000000 if b else 7)
+}
+
+example (I U : RegionName) (b : Bool) : (chosenMaximum I U b).surfaceBody = (triton (I : *i32, U : *u32) {
+    if b:
+      tl.atomic_max(I + 8, 7)
+    else:
+      tl.atomic_max(I + 8, -3000000000)
+    if b:
+      tl.atomic_add(U + 8, 3000000000)
+    else:
+      tl.atomic_add(U + 8, 7)
+  }).surfaceBody := rfl
+
+/-- A written integer is held as `tl.to_tensor` holds it. -/
+example (U : RegionName) : (triton (U : *u32) {
+    z = tl.atomic_cas(U + 8, 3000000001, 3000000000)
+  }).surfaceBody = (triton (U : *u32) {
+    z = tl.atomic_cas(U + 8, tl.to_tensor(3000000001), tl.to_tensor(3000000000))
+  }).surfaceBody := rfl
+
 end VeriTile.Tests.AtomicCasOperands

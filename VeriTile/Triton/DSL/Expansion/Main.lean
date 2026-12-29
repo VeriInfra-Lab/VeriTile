@@ -2778,9 +2778,15 @@ whether the number is a float, and the type of the tensor with its place in
 Triton's order. -/
 partial def numberOrFloatingTensor? (env : Env) (e : TSyntax `tritonExpr) :
     MacroM (Option (Bool × Nat × TSyntax `tritonDType)) := do
-  let number? (e : TSyntax `tritonExpr) : Option Bool :=
+  -- A choice of numbers is a number, and a float where each of them is one.
+  let rec number? (e : TSyntax `tritonExpr) : Option Bool :=
     if floatConstantSyntax e || (namedPythonFloat? e).isSome then some Bool.true
-    else if certainPythonInteger env e then some Bool.false else none
+    else if certainPythonInteger env e then some Bool.false
+    else match e with
+      | `(tritonExpr| ($e:tritonExpr)) => number? e
+      | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+          if staticConditionSyntax env c then do return (← number? a) && (← number? b) else none
+      | _ => none
   let beside (a b : TSyntax `tritonExpr) := do
     if (number? a).isSome then numberOrFloatingTensor? env b
     else if (number? b).isSome then numberOrFloatingTensor? env a
@@ -7136,6 +7142,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       if elem == .int && v'.dtype != .int then
         let dtype ← integerDTypeSyntax Bool.true ((element?.map (·.2)).getD 64)
         return ← `(tritonExpr| tl.cast($v:tritonExpr, $dtype:tritonDType))
+      if elem == .nat && v'.dtype != .nat && written then return ← `(tritonExpr| tl.to_tensor($v))
       return v
     if let some width := width? then
       let target ← if width == 64 then `(tritonDType| tl.uint64) else `(tritonDType| tl.uint32)
@@ -8308,6 +8315,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   | `(tritonStmt| $i:ident /= $e:tritonExpr) => do
       let nameLit ← identAsStr i
       let name := i.getId.toString
+      if (← choiceBesideDouble? env (← `(tritonExpr| $i:ident)) e).isSome then
+        return ← expandStmt env pinned intPinned fpSource facts (← `(tritonStmt| $i:ident = $i:ident / ($e)))
       unless env.any (fun entry => entry.1 == name) do
         Macro.throwError ("`/=`: unknown identifier `" ++ name ++ "`")
       let (lhsDType, lhsShape) ← lookupEnv env name
@@ -8867,7 +8876,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           | `(tritonStmt| $_:ident = $value:tritonExpr) => value.raw
           | _ => st.raw
         if let some place := readOf? undecided read then
-          Macro.throwErrorAt place (variableShown place.getId.toString ++ " is an integer of one type on one path \
+          Macro.throwErrorAt place (variableShown (readVariable place) ++ " is an integer of one type on one path \
             through an `if` on a compile-time condition and of another type on the other, and it is read where the \
             DSL needs one type. Convert them explicitly")
       -- The index of an unrolled `tl.static_range` loop is a number here, and

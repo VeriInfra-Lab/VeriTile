@@ -2533,6 +2533,7 @@ is a reason to support it.
 | [Rejected corner cases](#rejected-corner-cases) | Triton compiles them; no kernel found that uses them |
 | [Accepted, without a value for some inputs](#accepted-without-a-value-for-some-inputs) | Triton has a result, the model has none |
 | [Accepted, although Triton rejects them](#accepted-although-triton-rejects-them) | to be removed or decided |
+| [Accepted, with a last bit that can differ](#accepted-with-a-last-bit-that-can-differ) | the number is rounded once more than in Triton |
 | [What a theorem does not cover](#what-a-theorem-does-not-cover) | accepted, and outside what is proved |
 
 ### Rejected, used by real kernels
@@ -2654,6 +2655,8 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `tl.sum(m, True)`, a Bool as an axis | Python reads it as the axis 1. | the number |
 | `range(0, stop=4)`, `range(0, 4, 1, 3)` | Triton ignores the arguments of `range` that it does not know. | one, two or three arguments by position |
 | `isinstance`, `getattr`, `hasattr` | They ask Triton's compiler about its own objects. | |
+| `t & 3000000000`, `tl.where(t, 3000000000, t)` with a Bool tensor `t` and an integer outside int32 | The integer is a tensor of its own type there; beside a Bool tensor only int32 is modeled. | `tl.to_tensor(3000000000)` and a conversion of `t` |
+| A variable that a compile-time condition gives one of two integer types, read below an `if` on a tensor or carried by a loop; `tl.full((), -5 if b else 300, tl.uint8)` | Each program has one type. The statements after the condition are expanded once for each path; inside another `if` or a loop they are not. | convert both values to one type; write the choice as an `if` |
 | `math.pi`, `math.ceil(n / 2)` and the other names of `math` in a body | Python computes them before the kernel exists. | the number, or a `let` before the block |
 | `tl.inline_asm_elementwise` | Only `add.u32` has a meaning in the model, in the body of `with_triton_signature` and `with_triton_call`. | the operation in Triton |
 | `c: tl.constexpr = 4` inside a block and `c` read after it; an annotated name that is assigned again | The DSL replaces a constexpr by its value, in the block that defines it. | drop the annotation |
@@ -2691,6 +2694,10 @@ rejected, not ignored.
   for length 1. The length has no value when the kernel is read. The DSL
   rejects a written length of 1; for a name of value 1 it gives the tensor
   itself.
+- **A Bool stride or a comparison as a length of a block pointer.**
+  `strides=(b == True,)` and `shape=((n > 3),)` are Python Bools, which Triton
+  rejects. The DSL reads them as 0 or 1.
+  *Why:* a comparison of constants is not told from an integer there.
 - **A variable whose type changes, in some forms.** Triton rejects a variable
   that a loop, or one path of an `if`, gives another type. The DSL finds this
   where it knows both types, and accepts: a constexpr float that becomes fp64
@@ -2698,6 +2705,18 @@ rejected, not ignored.
   that both paths of an `if` make an integer; the index of a finished loop
   that a later nested loop uses again with another integer type.
   *Why:* the DSL records the type of a register, and not of every expression.
+
+### Accepted, with a last bit that can differ
+
+- **A Python float in a conditional expression on constexprs, written in
+  place.** Triton gives the number the type of the tensor beside it. The DSL
+  does so beside an fp64 tensor in `+`, `-`, `*`, `/`, `tl.where`, the augmented
+  assignments and `tl.full`. In the other places it rounds the number at fp32
+  first: a stored value (`tl.store(G, g if b else 0.1)`), `other=`, the operand
+  of an atomic, `tl.maximum`, `tl.cast`, and an fp16 tensor beside the choice
+  (`h * (0.1 if b else 1)`).
+  *Why:* the expression has one precision in the model, and it is chosen without
+  the type of the other operand. Write each number as `tl.full([], 0.1, dtype)`.
 
 ### What a theorem does not cover
 

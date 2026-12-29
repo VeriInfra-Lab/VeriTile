@@ -512,9 +512,18 @@ def wideChoice (env : Env) (e : TSyntax `tritonExpr) : Bool :=
   Constants.isChoice e && certainPythonInteger env e && branches.all (literalInteger? · |>.isSome) &&
     branches.any fun branch => (literalInteger? branch).any fun value => value < -(2 ^ 31) || 2 ^ 31 ≤ value
 
+/-- The values of an atomic, without its pointer and its keywords. Triton makes a
+Python integer there a tensor of its own type before it converts it. -/
+def atomicValues (raw : Syntax) : List (TSyntax `tritonExpr) :=
+  let args := raw.getArgs.toList
+  if (args.head?.any fun head => head.isAtom && head.getAtomVal.trimAscii.toString.startsWith "tl.atomic_") then
+    ((args.drop 2).filter fun arg => !arg.isAtom && !arg.isOfKind nullKind).map (⟨·⟩)
+  else []
+
 /-- A choice of `wideChoice` that the statement makes a tensor of its own type. -/
 partial def wideChoice? (env : Env) (raw : Syntax) : Option (TSyntax `tritonExpr) :=
-  (namedIntegersOfOwnType env ⟨raw⟩).find? (wideChoice env) <|> raw.getArgs.findSome? (wideChoice? env)
+  (namedIntegersOfOwnType env ⟨raw⟩ ++ atomicValues raw).find? (wideChoice env) <|>
+    raw.getArgs.findSome? (wideChoice? env)
 
 /-- Whether a value is a Python integer without a written value. -/
 def unwrittenInteger (env : Env) (e : TSyntax `tritonExpr) : Bool :=

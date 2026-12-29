@@ -1177,9 +1177,14 @@ def leavesUndecidedInteger (thenEnv elseEnv : Env) (name : String) : Bool :=
     | some a, some b => a != b
     | _, _ => Bool.false
 
+/-- The variable that an identifier reads: `v.to` and `v.dtype` are one
+identifier and read `v`. -/
+def readVariable (id : Syntax) : String := id.getId.eraseMacroScopes.getRoot.toString
+
 /-- The first place in `raw` that reads one of `names`. -/
 partial def readOf? (names : List String) (raw : Syntax) : Option Syntax :=
-  if raw.isIdent then (if names.contains raw.getId.toString then some raw else none)
+  if raw.isIdent then
+    (if names.contains raw.getId.toString || names.contains (readVariable raw) then some raw else none)
   else raw.getArgs.findSome? (readOf? names)
 
 /-- Whether a variable is a signed integer in one of the environments and an
@@ -2336,6 +2341,9 @@ def rejectPythonIntegerOutOfRange (env : Env) (stx : TSyntax `tritonExpr)
   let check (tensor literal : TSyntax `tritonExpr) : MacroM Unit := do
     let some value := writtenIntegerValue? literal | return
     let some (signed, width) := tensorIntegerType? env tensor integer | return
+    if operandInteger? env tensor == some .bool && !(-(2 ^ 31) ≤ value && value < 2 ^ 31) then
+      Macro.throwErrorAt literal ("Python integer " ++ toString value ++ " beside a Bool tensor: the DSL supports only \
+        an int32 value here. Write `tl.to_tensor(" ++ toString value ++ ")` and convert the Bool tensor to its type")
     let name := (if signed then "int" else "uint") ++ toString width
     let (low, high) : Int × Int :=
       if signed then (-(2 ^ (width - 1) : Int), 2 ^ (width - 1) - 1) else (0, 2 ^ width - 1)

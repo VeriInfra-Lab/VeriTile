@@ -2658,6 +2658,10 @@ partial def expandComputeFull (expandExpr : ExprExpander) (env : Env)
         let negative (e : TSyntax `tritonExpr) : Bool := (indexNeedsFit.choices e).any fun e => (literalInteger? e).any (· < 0)
         let outside (e : TSyntax `tritonExpr) : Bool := (indexNeedsFit.choices e).any fun e =>
           (literalInteger? e).all fun value => value < low || high < value
+        if !signed && certainPythonInteger env v && staticConditionSyntax env c && negative v &&
+            (indexNeedsFit.choices v).any (fun e => (literalInteger? e).any (high < ·)) then
+          Macro.throwErrorAt v "tl.full: one value of this choice is negative, which Triton rejects for an unsigned \
+            type, and another is above the type. Write the choice as an `if`"
         if certainPythonInteger env v && staticConditionSyntax env c && outside v && (signed || !negative v) then
           return ← expandExpr env (← `(tritonExpr|
             (tl.full([$dims,*], $a, $dt:tritonDType) if $c else tl.full([$dims,*], $b, $dt:tritonDType))))
@@ -2682,6 +2686,12 @@ partial def expandComputeFull (expandExpr : ExprExpander) (env : Env)
     let filled ← expandFull expandExpr env dims v (dtypeHint := some (← expandDType dt))
     -- fp64 shares the real register with fp32: the record tells them apart.
     return if filled.dtype == .real then { filled with computeDType? := some .real } else filled
+  -- A Python float is a double: each one of a choice fills an fp64 tensor as such.
+  if double then
+    if let some (a, c, b) := Constants.choiceParts? v then
+      if staticConditionSyntax env c && (indexNeedsFit.choices v).any floatConstantSyntax then
+        return ← expandExpr env (← `(tritonExpr|
+          (tl.full([$dims,*], $a, $dt:tritonDType) if $c else tl.full([$dims,*], $b, $dt:tritonDType))))
   let v := (← namedPythonNumber? env v).getD v
   let value ←
     match ← expandLeanAntiquoteAs? .real v with
