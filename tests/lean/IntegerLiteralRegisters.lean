@@ -232,7 +232,7 @@ def carriedType (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32
   tl.store(L, x)
 }
 
-/-- error: `y` is an integer of one type on one path through an `if` on a compile-time condition and of another type on the other, and it is read where the DSL needs one type. Convert them explicitly -/
+/-- error: if: a compile-time condition inside this `if` gives `y` integers of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
 #guard_msgs in
 def undecidedInBranch (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
   y = tl.load(I)
@@ -263,7 +263,7 @@ example (I U L : RegionName) (n : Nat) : (convertedPerPath I U L n).surfaceBody.
         tl.store(L + 1, tl.full((), 7, x.dtype))
     }).surfaceBody.drop 1 := rfl
 
-/-- error: `x` is an integer of one type on one path through an `if` on a compile-time condition and of another type on the other, and it is read where the DSL needs one type. Convert them explicitly -/
+/-- error: if: a compile-time condition inside this `if` gives `x` integers of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
 #guard_msgs in
 def convertedInBranch (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64) {
   x = tl.load(I)
@@ -271,6 +271,29 @@ def convertedInBranch (I U L : RegionName) (n : Nat) : ComputeKernel := triton (
     if n > 3:
       x = tl.load(U)
   tl.store(L, x.to(tl.int64))
+}
+
+-- Triton compares the types at the tensor condition also when nothing reads the
+-- variable afterwards.
+/-- error: if: a compile-time condition inside this `if` gives `v` integers of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
+#guard_msgs in
+def unreadInBranch (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64) {
+  v = tl.load(I)
+  if tl.load(I) > 1:
+    if n > 3:
+      v = tl.load(U)
+  tl.store(L, 1)
+}
+
+/-- A variable of one path only is undefined after the `if` and free for a new
+use. -/
+def reusedName (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
+  if tl.load(I) > 1:
+    v = 3000000000 if n > 3 else 5
+    tl.store(L, v)
+  if tl.load(I) > 2:
+    v = tl.load(I)
+    tl.store(L + 1, v)
 }
 
 end VeriTile.Tests.IntegerLiteralRegisters

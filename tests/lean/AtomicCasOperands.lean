@@ -189,4 +189,17 @@ example (U : RegionName) : (triton (U : *u32) {
     z = tl.atomic_cas(U + 8, tl.to_tensor(3000000001), tl.to_tensor(3000000000))
   }).surfaceBody := rfl
 
+/-- A written integer that fp32 does not hold is an integer tensor first. -/
+example (I L G : RegionName) : (triton (I : *i32, L : *i64, G : *fp64) {
+    tl.atomic_xchg(L + 8, 16777217)
+    tl.atomic_max(I + 8, 16777217)
+    tl.atomic_add(G + 8, 2147483647)
+    tl.store(G + 8, 2147483647)
+  }).surfaceBody = (triton (I : *i32, L : *i64, G : *fp64) {
+    tl.atomic_xchg(L + 8, tl.to_tensor(16777217))
+    tl.atomic_max(I + 8, tl.to_tensor(16777217))
+    tl.atomic_add(G + 8, tl.to_tensor(2147483647))
+    tl.store(G + 8, tl.full([], 2147483647, tl.float64))
+  }).surfaceBody := rfl
+
 end VeriTile.Tests.AtomicCasOperands

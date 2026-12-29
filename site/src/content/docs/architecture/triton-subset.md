@@ -2656,7 +2656,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `range(0, stop=4)`, `range(0, 4, 1, 3)` | Triton ignores the arguments of `range` that it does not know. | one, two or three arguments by position |
 | `isinstance`, `getattr`, `hasattr` | They ask Triton's compiler about its own objects. | |
 | `t & 3000000000`, `tl.where(t, 3000000000, t)` with a Bool tensor `t` and an integer outside int32 | The integer is a tensor of its own type there; beside a Bool tensor only int32 is modeled. | `tl.to_tensor(3000000000)` and a conversion of `t` |
-| A variable that a compile-time condition gives one of two integer types, read below an `if` on a tensor or carried by a loop; `tl.full((), -5 if b else 300, tl.uint8)` | Each program has one type. The statements after the condition are expanded once for each path; inside another `if` or a loop they are not. | convert both values to one type; write the choice as an `if` |
+| A variable that a compile-time condition gives one of two integer types, that an `if` on a tensor or a loop around the condition carries on; `tl.full((), -5 if b else 300, tl.uint8)` | Each program has one type. The statements after the condition are expanded once for each path; inside another `if` or a loop they are not. | convert both values to one type; write the choice as an `if` |
 | `math.pi`, `math.ceil(n / 2)` and the other names of `math` in a body | Python computes them before the kernel exists. | the number, or a `let` before the block |
 | `tl.inline_asm_elementwise` | Only `add.u32` has a meaning in the model, in the body of `with_triton_signature` and `with_triton_call`. | the operation in Triton |
 | `c: tl.constexpr = 4` inside a block and `c` read after it; an annotated name that is assigned again | The DSL replaces a constexpr by its value, in the block that defines it. | drop the annotation |
@@ -2678,6 +2678,12 @@ rejected, not ignored.
   `if a < b` and agrees with Triton.
   *Why:* the loop statements of the core language take the step first and
   have no value at 0; their lemmas are stated for a nonzero step.
+
+- **An integer outside int32 computed from a conditional expression, as the
+  operand of an atomic** (`tl.atomic_xchg(U, -(3000000000 if b else 7))`, or
+  with a constexpr name in a branch). It has a value where it fits int32.
+  *Why:* it has the int32 type of a computed Python integer; only a choice
+  between written integers is expanded for each branch.
 
 ### Accepted, although Triton rejects them
 
@@ -2714,7 +2720,8 @@ rejected, not ignored.
   assignments and `tl.full`. In the other places it rounds the number at fp32
   first: a stored value (`tl.store(G, g if b else 0.1)`), `other=`, the operand
   of an atomic, `tl.maximum`, `tl.cast`, and an fp16 tensor beside the choice
-  (`h * (0.1 if b else 1)`).
+  (`h * (0.1 if b else 1)`). The same holds for arithmetic on such an
+  expression, `(0.1 if b else 0.2) * 3`, also beside an fp64 tensor.
   *Why:* the expression has one precision in the model, and it is chosen without
   the type of the other operand. Write each number as `tl.full([], 0.1, dtype)`.
 

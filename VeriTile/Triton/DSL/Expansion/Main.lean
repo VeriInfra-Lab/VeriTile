@@ -1428,7 +1428,12 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env)
   for name in names do
     if undecidedInteger thenEnv name || undecidedInteger elseEnv name ||
         (constant && !isInternal name && leavesUndecidedInteger thenEnv elseEnv name) then
-      undecided := name :: undecided
+      if constant then undecided := name :: undecided
+      -- Under a tensor condition Triton compares the types where the paths join.
+      else if (base.any (·.1 == name)) || (thenNew.any (·.1 == name) && elseNew.any (·.1 == name)) then
+        Macro.throwError (ctx ++ ": a compile-time condition inside this `if` gives " ++ shown name ++ " integers of \
+          different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly")
+      else dropped := name :: dropped
       continue
     -- The type of a pointer includes its element type.
     unless constant do
@@ -7075,6 +7080,9 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   -- converted to the pointer's element type. Atomics exist for fp32, fp64 and
   -- the 32-bit and 64-bit integers; `tl.atomic_add` also for fp16 and bf16.
   -- Triton rejects every other element type.
+  -- A written integer is expanded as an fp32 constant where its place gives it no
+  -- type; from 2^24 on it is made an integer tensor first, as in Triton.
+  let largeLiteral (v : TSyntax `tritonExpr) : Bool := (integerLiteral? v).any fun value => value.natAbs > 2 ^ 24
   let atomicOperand (op : String) (p v : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
     let width? := unsignedPointerWidth? env p
     let pointed? := Inference.pointerIntegerType? pointers p
@@ -7155,6 +7163,7 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
         ((unsignedWidthIn env stored).orElse (fun _ => signedWidthIn env stored)).all (· ≤ width)
       if fits then return stored
       return ← `(tritonExpr| tl.cast($stored:tritonExpr, $target:tritonDType))
+    let v ← if largeLiteral v && [DInfo.real, .int32, .int].contains elem then `(tritonExpr| tl.to_tensor($v)) else pure v
     let v' ← expandExpr env v
     let integer := [DInfo.int, .int8, .int32, .nat, .bool].contains v'.dtype
     let floating := [DInfo.real, .fp32, .bf16, .fp16, .f8e4, .f8e5].contains v'.dtype
@@ -7401,7 +7410,8 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
       | `(tritonExpr| tl.implicit_store_cast($value:tritonExpr, $_:tritonDType)) => value
       | _ => v
     let signedWidth? := signedWidthIn env v
-    let v ← if block then pure v else unsignedStoredValue p v
+    let v ← if !block && float64Pointer p && largeLiteral v then `(tritonExpr| tl.full([], $v, tl.float64))
+      else if block then pure v else unsignedStoredValue p v
     let elem ← storedDType p v
     let v ← if block then pure v else boolStoredValue elem v
     let v ← storedValueLoads v
