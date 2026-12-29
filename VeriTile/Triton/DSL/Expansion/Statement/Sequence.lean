@@ -337,19 +337,49 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
       | `(tritonStmt| $_:ident = $value:tritonExpr) => value.raw
       | _ => st.raw) do
       let entryEnv := env
-      let undecided := undecidedIntegers env
+      let undecided := undecidedVariables env
       unless undecided.isEmpty do
         let read := match st with
           | `(tritonStmt| $_:ident = $value:tritonExpr) => value.raw
           | _ => st.raw
         if let some place := readOf? undecided read then
-          Macro.throwErrorAt place (variableShown (readVariable place) ++ " is an integer of one type on one path \
-            through an `if` on a compile-time condition and of another type on the other, and it is read where the \
+          Macro.throwErrorAt place (variableShown (readVariable place) ++ " has one type on one path \
+            through an `if` on a compile-time condition and another type on the other, and it is read where the \
             DSL needs one type. Convert them explicitly")
       -- The index of an unrolled `tl.static_range` loop is a number here, and
       -- Python evaluates the arithmetic on it before Triton sees the statement.
       let st ← resolveStatement env st
       if Returns.isReturn st.raw then return (#[], #[], env, Bool.false)
+      -- A statement that has no one typing for all values of its choices on
+      -- constexprs is written once for each of them.
+      unless env.any (·.1 == choicesInPlaceKey) do
+        if let some (condition, first, second) ← choicePaths? env st then
+          -- Of an `if` or a `while` only the condition is tried.
+          let suite := (statementHead st.raw).length < st.raw.getNumArgs
+          let head := if st.raw[0].isAtom then st.raw[0].getAtomVal.trimAscii.toString else ""
+          if !suite || ["if", "tl.if", "while"].contains head then
+            let test : TSyntax `tritonExpr := ⟨st.raw[1]⟩
+            let tried ← if suite then `(tritonStmt| if $test:tritonExpr { }) else pure st
+            let inPlace := (choicesInPlaceKey, DInfo.nat, SInfo.scalar, none) :: env
+            let failure? ← try
+                discard <| expandStmts inPlace pinned intPinned fpSource facts [tried]
+                pure none
+              catch failure => pure (some failure)
+            if let some failure := failure? then
+              let paths ← match knownStaticBool? env facts condition with
+                | some holds => pure (if holds then first else second)
+                | none => `(tritonStmt| if $condition:tritonExpr { $first:tritonStmt } else { $second:tritonStmt })
+              try return ← expandStmts env pinned intPinned fpSource facts (paths :: rest)
+              catch inRest =>
+                -- What is wrong on one path is the reason, unless the choice is not at fault.
+                let atFault := match failure with
+                  | .error _ message => message.startsWith "conditional expression: "
+                  | _ => Bool.false
+                for (holds, path) in [(Bool.true, first), (Bool.false, second)] do
+                  if (knownStaticBool? env facts condition).any (· != holds) then continue
+                  try discard <| expandStmts env pinned intPinned fpSource (withStaticBool env facts condition holds) [path]
+                  catch reason => throw (if atFault then reason else failure)
+                throw inRest
       if let some statements ← assignOperation? env pinned intPinned fpSource facts st then
         return ← expandStmts env pinned intPinned fpSource facts (statements ++ rest)
       -- `a, b = x.shape` names the dimensions.
@@ -934,8 +964,8 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                   else `(tritonStmt| $x:ident = tl.cast($x:ident, tl.int32))
                 return ← withRetyped entryEnv name first
           -- Each path of a compile-time condition gives a variable its own
-          -- integer type: the statements after the `if` are expanded on each.
-          let undecided := undecidedIntegers nextEnv
+          -- type: the statements after the `if` are expanded on each.
+          let undecided := undecidedVariables nextEnv
           if !undecided.isEmpty && rest.any fun st => (readOf? undecided st.raw).isSome then
             if let some (cond, thenStmts, elseStmts) := ifParts? st then
               if compileTimeConstant env cond || staticBoolCond? env cond then

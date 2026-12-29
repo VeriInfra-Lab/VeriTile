@@ -474,10 +474,18 @@ partial def expandLoad (expandExpr : ExprExpander)
           -- `tl.cast` converts it (`typedNumberChoice?`).
           let fp64 : Bool := outDType == .real && (dtype? == some .real || fp64Storage)
           let other ← match loadedChoice? env fp64 outDType other with
-            | none => pure other
             | some rank => do
                 let type ← floatDTypeOfRank rank
                 `(tritonExpr| tl.cast($other, $type:tritonDType))
+            | none =>
+                if fp64 then pure ((← float64Tensor? other).getD other) else
+                -- An integer that fp32 may not hold, with a float on another path.
+                let values := (staticValues? env (withoutSign other)).getD []
+                let large (e : TSyntax `tritonExpr) : Bool := operandInteger? env e == some .python &&
+                  !(integerLiteral? e).any (·.natAbs ≤ 2 ^ 24)
+                if [DInfo.int, .int8, .int32, .nat].contains outDType && values.any large &&
+                    values.any (fun e => (operandInteger? env e).isNone) then Macro.throwErrorAt other choicePerPath
+                pure other
           -- A named integer takes the element type, as a written one does.
           let other ←
             if [DInfo.int, .int8, .int32, .nat].contains outDType then
@@ -726,8 +734,7 @@ def blockElementMismatch (env : Env) (v : TSyntax `tritonExpr) (v' : EOut) (elem
       return element.integer? != some (signed, width)
   | none => pure ()
   let pythonFloat := floatConstantSyntax v || (namedPythonFloat? v).isSome
-  let wideFloat := (pythonConstant? v).any fun (isFloat, n, d) =>
-    isFloat && n != 0 && (pythonFloatAsFP32? n.natAbs d).isNone
+  let wideFloat := isFloat64Number v
   let floatWidth? : MacroM (Option Nat) :=
     if pythonFloat then pure (some (if wideFloat then 64 else 32)) else floatSourceWidth? v'
   -- A Lean term or a Lean name without a known type may be a number of any type.

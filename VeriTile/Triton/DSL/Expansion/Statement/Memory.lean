@@ -217,6 +217,11 @@ def boolStoredValue (site : StatementSite) (hint : Option DInfo) (v : TSyntax `t
     `(tritonExpr| tl.cast($v:tritonExpr, tl.int8) != 0)
   else pure v
 
+/-- A number or a choice of numbers that is made a tensor before it is converted. -/
+def convertedNumber (env : Env) (v : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+  if let some tensor ← float64Tensor? v then return tensor
+  return (← typedNumberChoice? env .conversion [] v).getD v
+
 /-- The operand of an atomic, as Triton 3.7.1 types it. The operand is
 converted to the pointer's element type. Atomics exist for fp32, fp64 and
 the 32-bit and 64-bit integers; `tl.atomic_add` also for fp16 and bf16.
@@ -228,7 +233,7 @@ def largeLiteral (v : TSyntax `tritonExpr) : Bool := (integerLiteral? v).any fun
 partial def atomicOperand (site : StatementSite) (op : String) (p v : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
   -- An atomic converts its operand, and `tl.atomic_cas` takes it as it is.
   let v ← if op == "tl.atomic_cas" then do checkNumberOrTensor site.env v; pure v
-    else pure ((← typedNumberChoice? site.env .conversion [] v).getD v)
+    else convertedNumber site.env v
   let width? := unsignedPointerWidth? site.env p
   let pointed? := Inference.pointerIntegerType? site.pointers p
   -- `tl.atomic_cas` compares and stores the bits of elements of 16 bits too.
@@ -413,7 +418,7 @@ def storeStatement (site : StatementSite) (p v : TSyntax `tritonExpr) (kwargs : 
     | `(tritonExpr| tl.implicit_store_cast($value:tritonExpr, $_:tritonDType)) => value
     | _ => v
   let v ← if block then do checkNumberOrTensor site.env v; pure v
-    else pure ((← typedNumberChoice? site.env .conversion [] v).getD v)
+    else convertedNumber site.env v
   let signedWidth? := signedWidthIn site.env v
   let v ← if !block && site.float64Pointer p && largeLiteral v then `(tritonExpr| tl.full([], $v, tl.float64))
     else if block then pure v else site.unsignedStoredValue p v

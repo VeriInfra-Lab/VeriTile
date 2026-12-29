@@ -1027,7 +1027,12 @@ partial def staticConditionSyntax (env : Env) : TSyntax `tritonExpr → Bool
   | e => known e
 where
   /-- The index of a `tl.static_range` loop is known in each iteration. -/
-  known (e : TSyntax `tritonExpr) : Bool := pythonIntegerSyntax env e || certainPythonInteger env e
+  known (e : TSyntax `tritonExpr) : Bool :=
+    pythonIntegerSyntax env e || certainPythonInteger env e || (pythonConstant? e).isSome || realNumber e
+  realNumber : TSyntax `tritonExpr → Bool
+    | `(tritonExpr| ($e:tritonExpr)) => realNumber e
+    | `(tritonExpr| $(($t:term : ℝ))) => !mentionsCallValue t
+    | _ => Bool.false
 end
 
 /-- An expression whose Triton type is int8: a variable recorded as int8 or a
@@ -1154,32 +1159,42 @@ def variableIntegerType? (env : Env) (name : String) : Option (Bool × Nat) :=
     | _ => none
 
 /-- The record of a variable that the paths of an `if` on a compile-time
-condition leave as integers of different types. Triton compiles one path, so the
+condition leave with different types. Triton compiles one path, so the
 type depends on the constexprs. The statements that read the variable are
 expanded on each path (`expandStmts`); elsewhere a read is rejected. -/
-def undecidedIntegerKey (name : String) : String := "integer whose type a compile-time condition decides: " ++ name
+def undecidedTypeKey (name : String) : String := "variable whose type a compile-time condition decides: " ++ name
 
 /-- Whether the newest binding of a variable has that record. -/
-def undecidedInteger (env : Env) (name : String) : Bool :=
-  (bindingRecords env name).contains (undecidedIntegerKey name)
+def undecidedVariable (env : Env) (name : String) : Bool :=
+  (bindingRecords env name).contains (undecidedTypeKey name)
 
 /-- The variables whose newest binding has that record. -/
-def undecidedIntegers (env : Env) : List String :=
-  let key := undecidedIntegerKey ""
+def undecidedVariables (env : Env) : List String :=
+  let key := undecidedTypeKey ""
   ((env.filter (·.1.startsWith key)).map fun entry => (entry.1.drop key.length).toString).eraseDups.filter
-    (undecidedInteger env)
+    (undecidedVariable env)
 
 /-- A new binding of `name` with that record. -/
-def markUndecidedInteger (name : String) (env : Env) : Env :=
-  (undecidedIntegerKey name, .int, .dims [], none) :: (name, .int, .dims [], none) :: env
+def markUndecidedVariable (name : String) (env : Env) : Env :=
+  (undecidedTypeKey name, .int, .dims [], none) :: (name, .int, .dims [], none) :: env
 
-/-- Whether two paths of an `if` on a compile-time condition leave a variable as
-integers of different types. -/
-def leavesUndecidedInteger (thenEnv elseEnv : Env) (name : String) : Bool :=
-  undecidedInteger thenEnv name || undecidedInteger elseEnv name ||
+/-- Whether two paths of an `if` on a compile-time condition leave a variable
+with different types: integers, floats, a Bool beside a number, other shapes. -/
+def leavesUndecidedVariable (thenEnv elseEnv : Env) (name : String) : Bool :=
+  undecidedVariable thenEnv name || undecidedVariable elseEnv name ||
     match variableIntegerType? thenEnv name, variableIntegerType? elseEnv name with
     | some a, some b => a != b
-    | _, _ => Bool.false
+    | _, _ => match thenEnv.find? (·.1 == name), elseEnv.find? (·.1 == name) with
+      | some a, some b =>
+          let compared (entry : String × DInfo × SInfo × Option DInfo) : Bool :=
+            entry.2.1 == .bool || entryIsFloating entry
+          let pointer (entry : String × DInfo × SInfo × Option DInfo) : Bool :=
+            entry.2.1 == .ptr || entry.2.1 == .blockPtr
+          !pointer a && !pointer b && (compared a || compared b || !a.2.2.1.sameLengths b.2.2.1) &&
+            (!bindingTypesAgree a b ||
+              (envIsPythonInteger thenEnv name && envIsFloatingValue elseEnv name) ||
+              (envIsPythonInteger elseEnv name && envIsFloatingValue thenEnv name))
+      | _, _ => Bool.false
 
 /-- The variable that an identifier reads: `v.to` and `v.dtype` are one
 identifier and read `v`. -/
@@ -1944,22 +1959,30 @@ partial def floatLiteralSyntax : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
   | _ => Bool.false
 
+/-- Whether `e` is a written float that is an fp64 tensor when Triton 3.7.1 makes a
+tensor of it alone (`to_tensor_type`): one that is not 0 and lies outside the normal
+range of fp32. -/
+def isFloat64Number (e : TSyntax `tritonExpr) : Bool :=
+  (pythonConstant? e).any fun (isFloat, n, d) => isFloat && n != 0 && (pythonFloatAsFP32? n.natAbs d).isNone
+
+/-- That tensor. -/
+def float64Tensor? (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
+  unless isFloat64Number e do return none
+  return some (← `(tritonExpr| tl.full([], $e, tl.float64)))
+
 /-- A float literal assigned to a variable, as the fp32 value Triton gives
 the variable: the decimal rounded to a double and then to fp32. A literal
 that fp32 represents exactly is returned unchanged. A nonzero value outside
-the normal fp32 range is an fp64 tensor in Triton 3.7.1, and arithmetic
-beside it is fp64 arithmetic; that is rejected. -/
+the normal fp32 range is an fp64 tensor in Triton 3.7.1 (`float64Tensor?`). -/
 partial def fp32AssignedLiteral (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+  if let some tensor ← float64Tensor? e then return tensor
   let rounded (x : TSyntax `scientific) : MacroM (TSyntax `scientific) := do
-    let outside : MacroM (TSyntax `scientific) := Macro.throwErrorAt x
-      "a float outside the normal fp32 range assigned to a variable is an fp64 tensor in Triton, and arithmetic beside it is fp64 arithmetic; this is not modelled"
     let (mantissa, negativeExponent, exponent) := x.getScientific
-    if mantissa == 0 then return x
-    if exponent > 400 then outside else
+    if mantissa == 0 || exponent > 400 then return x
     let (n, d) := if negativeExponent then (mantissa, 10 ^ exponent) else (mantissa * 10 ^ exponent, 1)
     match pythonFloatAsFP32? n d with
     | some v => pure (if sameRational v (n, d) then x else (finiteDecimalLiteral? v.1 v.2).getD x)
-    | none => outside
+    | none => return x
   match e with
   | `(tritonExpr| ($inner:tritonExpr)) => fp32AssignedLiteral inner
   | `(tritonExpr| $x:scientific) =>
@@ -2162,6 +2185,16 @@ partial def isPythonNumber (env : Env) (e : TSyntax `tritonExpr) : Bool :=
         !env.any (·.1 == name) && env.any (·.1 == realConstantKey name)
     | _ => Bool.false
 
+/-- `a / b` of Python numbers with a written zero `b`. -/
+def dividesByZero (env : Env) : TSyntax `tritonExpr → Bool
+  | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) => isPythonNumber env a && (pythonConstant? b).any (·.2.1 == 0)
+  | _ => Bool.false
+
+/-- The error where the values of a choice on constexprs have different types in Triton.
+The statement is then expanded once for each value. -/
+def choicePerPath : String := "conditional expression: Triton gives this another type for other values of the \
+  constexprs, and the DSL needs one type here; assign it to a variable first"
+
 /-- Triton 3.7.1 rejects `/`, `//` and `%` of a signed and an unsigned
 operand. A Bool tensor is unsigned there, and a Python integer beside it has its
 own type (`literalTensorType?`); beside an integer tensor a Python integer takes
@@ -2177,9 +2210,11 @@ def dividesSignedByUnsigned (env : Env) (a b : TSyntax `tritonExpr) : Bool :=
 /-- What Triton 3.7.1 makes of a Python number that an operation or a statement
 takes. -/
 inductive NumberUse where
-  /-- `+`, `-`, `*` and `tl.where`: the number has the type of the tensor beside it
+  /-- `+`, `-` and `*`: the number has the type of the tensor beside it
   (`binary_op_type_checking_impl`). -/
   | arithmetic
+  /-- `tl.where`: the same, and Python computes nothing. -/
+  | selection
   /-- `/`: the same, after a bf16 or fp16 tensor has become fp32 (`truediv`). -/
   | quotient
   /-- `tl.maximum`, `tl.minimum`, `tl.clamp` and `tl.fma`: the number is a tensor of its
@@ -2190,6 +2225,8 @@ inductive NumberUse where
   /-- A conversion of that tensor to a type that the statement names: `tl.cast`, a
   stored value, the operand of an atomic, and `other=` of a load. -/
   | conversion
+  /-- An assignment to a variable, which has the type of that tensor. -/
+  | assignment
   /-- The value of `tl.full`: the number has the type that is written. -/
   | fill (dtype : TSyntax `tritonDType)
 

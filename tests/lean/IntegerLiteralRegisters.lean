@@ -222,7 +222,7 @@ example (I U L : RegionName) (n : Nat) (b : Bool) : (typePerPath I U L n b).surf
         tl.store(L, x + 1)
     }).surfaceBody := rfl
 
-/-- error: loop: `x` has a value before the loop, and a compile-time condition in the body gives it integers of different types; the DSL needs one type there. Convert them explicitly -/
+/-- error: loop: `x` has a value before the loop, and a compile-time condition in the body gives it values of different types; the DSL needs one type there. Convert them explicitly -/
 #guard_msgs in
 def carriedType (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
   x = tl.load(I)
@@ -232,7 +232,7 @@ def carriedType (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32
   tl.store(L, x)
 }
 
-/-- error: if: a compile-time condition inside this `if` gives `y` integers of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
+/-- error: if: a compile-time condition inside this `if` gives `y` values of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
 #guard_msgs in
 def undecidedInBranch (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
   y = tl.load(I)
@@ -263,7 +263,7 @@ example (I U L : RegionName) (n : Nat) : (convertedPerPath I U L n).surfaceBody.
         tl.store(L + 1, tl.full((), 7, x.dtype))
     }).surfaceBody.drop 1 := rfl
 
-/-- error: if: a compile-time condition inside this `if` gives `x` integers of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
+/-- error: if: a compile-time condition inside this `if` gives `x` values of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
 #guard_msgs in
 def convertedInBranch (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64) {
   x = tl.load(I)
@@ -275,7 +275,7 @@ def convertedInBranch (I U L : RegionName) (n : Nat) : ComputeKernel := triton (
 
 -- Triton compares the types at the tensor condition also when nothing reads the
 -- variable afterwards.
-/-- error: if: a compile-time condition inside this `if` gives `v` integers of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
+/-- error: if: a compile-time condition inside this `if` gives `v` values of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
 #guard_msgs in
 def unreadInBranch (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64) {
   v = tl.load(I)

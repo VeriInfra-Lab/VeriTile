@@ -1555,10 +1555,18 @@ Supported stores:
   `tl.minimum`, `tl.clamp`, `tl.fma`, a stored value, `other=`, the operand of an
   atomic and `tl.cast` make a tensor of the number first, so
   `tl.store(G, g if b else 0.1)` stores the fp32 value of `0.1` at fp64, and
-  `tl.full([], g if b else 0.1, tl.float64)` the double. Arithmetic on a choice of
-  numbers is Python's, on the chosen number: `(0.1 if b else 0.2) * 3` is
-  `0.1 * 3` or `0.2 * 3` in double precision
+  `tl.full([], g if b else 0.1, tl.float64)` the double. Arithmetic and
+  comparisons on a choice of numbers are Python's, on the chosen number:
+  `(0.1 if b else 0.2) * 3` is `0.1 * 3` or `0.2 * 3` in double precision, and
+  all choices under one condition are decided together. Where Triton gives the
+  values types that differ (`v = g if b else 0.1` with an fp64 `g`,
+  `i * (0.1 if b else 2)`, `tl.maximum(h, 0.1 if b else 2)` with an fp16 `h`),
+  the DSL expands the statement once for each value, as under `if b:`, and also
+  the statements after it where a variable has another type
   (`tests/lean/NumbersInChoices.lean`).
+- **A comparison of two Python numbers is Python's**, in double precision:
+  `if r > 0.3:` for a constexpr float `r` compares with the double, and
+  `0.7 if 0.1 * 3 > 0.3 else 0.5` is `0.7`.
 - **Arithmetic of a constexpr name and a Python float has no rounding of its
   own.** Python rounds `n * 0.1` to a double before Triton sees it. The model
   takes the exact real number and rounds it once, to the type that the tensor
@@ -1606,11 +1614,12 @@ Supported stores:
   round toward minus infinity (`-7 // 2` is `-4`). `<<`, `>>`, `&`, `|` and
   `^` on non-negative integer literals fold as well (`h * (1 << 3)` is
   `h * 8`).
-- **A float assigned to a variable must lie in the normal fp32 range.**
-  Triton 3.7.1 makes `r = 1e-45`, `r = 3e-39` or `r = 1e40` an fp64 tensor,
-  and `x * r` is then fp64 arithmetic. The DSL rejects such an assignment;
-  zero is accepted. Written inline (`x * 1e40`) the literal is an fp32
-  constant and is accepted as before.
+- **A Python float outside the normal fp32 range is an fp64 tensor** where Triton
+  makes a tensor of it alone (`to_tensor_type`): in an assignment (`r = 1e40`,
+  after which `x * r` is fp64 arithmetic), a comparison, `tl.maximum` and the
+  like, a stored value, `other=` and the operand of an atomic. Zero is an fp32
+  tensor. In arithmetic (`x * 1e40`) the literal is a constant of the type of
+  the tensor beside it.
 - **A bf16 or fp16 tensor is compared in fp32** with a Python number or an
   fp32 tensor: Triton makes the number an fp32 constant and widens the
   tensor.
@@ -1862,7 +1871,7 @@ Supported stores:
   it in fp32: `r * 2.5`, `r += 0.2`, `i * r` with an integer `i`, and
   `r + 1.0` after a loop that updates `r`. All of these used to be exact. A
   literal that fp32 represents exactly, such as `0.0` or `0.5`, is written as
-  it stands. A literal outside the normal fp32 range is left unrounded.
+  it stands. A literal outside the normal fp32 range is an fp64 value.
   `a if c else b` on two float literals is an fp32 value in the same way.
   This differs from a literal written in place: beside a bf16 tensor
   `h * 0.1` is a bf16 product, and `r = 0.1; h * r` is an fp32 product.
@@ -1945,7 +1954,7 @@ Supported stores:
   constexpr name, one Lean definition covers every value of the name: the
   check is in the term, which has no value for the names that Triton rejects.
   A written division by zero in a path that Triton may not visit, as under
-  `if n > 5:`, has no value either.
+  `if n > 5:` or in `0.1 / (0 if n > 5 else 2)`, has no value either.
 - **`tl.sort`, `tl.argmin`, `tl.argmax` and `tl.max(…, return_indices=True)` of an
   8-bit floating tensor are rejected**, as Triton cannot compile them.
 - **`tl.advance` alone on a line is rejected**, as Triton rejects it: it gives a
@@ -2594,7 +2603,6 @@ is a reason to support it.
 | `tl.maximum(x, float("inf"))` | The operation with a written infinity has no form in the model; `tl.minimum(x, float("inf"))` has one. | `i = float("inf")`, then `tl.maximum(x, i)` |
 | `tl.fma` with an integer literal beside a bf16 and an fp16 operand | Triton's result type then depends on the order of the operands. | a float literal |
 | A `tl.fma` result, or `%` of fp16, bf16 or fp32 values, used inside a larger expression (`tl.fma(a, b, c) * 2.0`, `x % 3.0 + 1.0`) or stored to fp16 or bf16 | The fused operation is one node, so it is not rewritten into separately rounded arithmetic. | assign it to a variable first |
-| A float outside the normal fp32 range assigned to a variable (`r = 1e40`) | Triton makes it an fp64 tensor, and arithmetic beside it is then fp64 arithmetic. | the literal in place |
 | A length, a shape or a `tl.static_range` bound that is a subtraction of names or a Lean `Int`: `tl.arange(0, n - 1)`, `tl.zeros([k * 2], …)`, `tl.static_range(n - 1)` | A shape is a list of natural numbers, and such a number may be negative, which Triton rejects as a length. `range(n - 1)` is accepted. | `let m := n - 1` before the block, for natural `n`, and `m` in the kernel |
 | `tl.make_block_ptr` on a pointer to Bool memory (`*i1`) | Triton makes the elements of the block int8: a load gives int8 values and a store takes them. A cell of Bool memory holds a Bool here. | `tl.load` and `tl.store` with an offset, or `*i8` |
 | `tl.make_block_ptr` on a pointer variable or on an assigned parameter: `p = X + 4; tl.make_block_ptr(p, …)` | A block pointer names its buffer, and the buffer behind a variable may depend on the run. | the offset from the parameter in place: `tl.make_block_ptr(X + 4, …)` |
@@ -2660,8 +2668,8 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `//` and `%` of two Bools | Arithmetic with a Bool as a number. | `.to(tl.int32)` first |
 | A Bool as a bound of `range` | A range counts with an integer. | `.to(tl.int32)` first |
 | A function of three operands with only Python numbers (`tl.fma(1, 1.5, 1.5)`) | No operand states a type. | `tl.full([], v, dtype)` for one operand |
-| `x if c else 3` for a constexpr `c` and a tensor `x` of an integer type other than int32 | Triton visits the chosen branch only, so the type of the result is the tensor's or that of a Python integer, depending on `c`; one Lean definition covers both values. | `tl.full([], 3, tl.int64)`, in the type of `x`, for the integer |
-| `v = g if c else 0.1` for a constexpr `c` and an fp64, fp16 or bf16 tensor `g`, also in `tl.to_tensor`, `tl.abs`, `tl.sqrt` and the like, and beside a tensor narrower than `g`: `x * (g if c else 0.1)` with an fp32 `x`; `tl.maximum(h, 0.1 if c else 2)` with an fp16 `h` | The type of the result depends on `c`: alone a Python float becomes an fp32 tensor, beside a tensor it takes the type of that, and `tl.maximum` of fp16 and an integer stays fp16. Where the tensor beside it or the statement fixes the type the choice is accepted, and so is a choice of an fp32 tensor and a number. | `tl.full([], 0.1, tl.float64)`, in the type of the tensor; a float for the integer |
+| A choice on constexprs whose values Triton gives types that differ, `g if c else 0.1`, in the bounds of a loop, in a statement with more than six conditions, or for a variable that a loop carries; a number that Python computes from choices under more than eight conditions | A statement is expanded once for each value, which these places do not allow or which would be too long. | `tl.full([], 0.1, tl.float64)`, in the type of the tensor; an assignment before the loop |
+| A helper function called with `tl.load(P) if c else 0.1` | The function gets a number for some values of the constexprs, which is written where it reads the parameter; a load cannot be moved there. | assign the load to a variable first |
 | A mask of an atomic operation, a `while` condition or a value before `.to` that is a constant for some values of the constexprs: `mask=n > 3 and c`, `while x > 0 or n > 3` | Triton rejects the kernels where `and` or `or` gives the constant `False` or `True`, and compiles the others; one Lean definition covers every value. | `(n > 3) & c`, `(x > 0) \| (n > 3)`, or an `if` on the constexprs |
 | A call of a helper function inside an expression, `tl.store(J, f(x) + 1)`, or as a statement without a result, and a `tl.store` in a helper function | A call is replaced by the statements of the function, which stand before a statement `v = f(x)`. | `v = f(x)` as a statement of its own; the store in the kernel |
 | A name of the DSL's own beside the variable that it is made for: `__tuple_t_0` beside a tuple `t` | The reader gives such names to values it holds, such as the components of a tuple. | another name |
@@ -2699,7 +2707,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `tl.sum(m, True)`, a Bool as an axis | Python reads it as the axis 1. | the number |
 | `range(0, stop=4)`, `range(0, 4, 1, 3)` | Triton ignores the arguments of `range` that it does not know. | one, two or three arguments by position |
 | `isinstance`, `getattr`, `hasattr` | They ask Triton's compiler about its own objects. | |
-| A variable that a compile-time condition gives one of two integer types, that an `if` on a tensor or a loop around the condition carries on; `tl.full((), -5 if b else 300, tl.uint8)` | Each program has one type. The statements after the condition are expanded once for each path; inside another `if` or a loop they are not. | convert both values to one type; write the choice as an `if` |
+| A variable that a compile-time condition gives one of two types, that an `if` on a tensor or a loop around the condition carries on; `tl.full((), -5 if b else 300, tl.uint8)` | Each program has one type. The statements after the condition are expanded once for each path; inside another `if` or a loop they are not. | convert both values to one type; write the choice as an `if` |
 | `math.pi`, `math.ceil(n / 2)` and the other names of `math` in a body | Python computes them before the kernel exists. | the number, or a `let` before the block |
 | `tl.inline_asm_elementwise` | Only `add.u32` has a meaning in the model, in the body of `with_triton_signature` and `with_triton_call`. | the operation in Triton |
 | `c: tl.constexpr = 4` inside a block and `c` read after it; an annotated name that is assigned again | The DSL replaces a constexpr by its value, in the block that defines it. | drop the annotation |

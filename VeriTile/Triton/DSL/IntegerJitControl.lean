@@ -294,7 +294,7 @@ private def expand (f : Function) (constants used : List Name)
       bindings:=bindings++[(name,value.raw)]
     else
       let localName ← fresh used
-      if JitArguments.isConstant constants value.raw then
+      if ← liftMacroM (JitArguments.isNumber constants value) then
         numbers:=numbers++[(localName.getId,value)]
       else
         result:=result.push (← `(tritonStmt| $localName:ident = $value:tritonExpr))

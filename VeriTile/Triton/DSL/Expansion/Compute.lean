@@ -174,18 +174,28 @@ def integerBesideFP32 (integerStx : TSyntax `tritonExpr) (integer : EOut)
   | `(tritonExpr| $(($_:term : Int))) => return Bool.true
   | _ => return (← expandLeanAntiquoteAs? .real integerStx).isNone
 
-/-- A constexpr integer compared with a Python float: Python compares the two
-numbers, and no tensor is made of either. -/
-def pythonComparison? (env : Env) (a b : TSyntax `tritonExpr) :
-    MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
-  let isFloat (e : TSyntax `tritonExpr) : Bool := pythonFloatLiteral e || (namedPythonFloat? e).isSome
-  if isFloat a then
-    let some b ← namedRealNumber? env b | return none
-    return some (a, b)
-  if isFloat b then
-    let some a ← namedRealNumber? env a | return none
-    return some (a, b)
-  return none
+/-- The number that a constexpr float or integer, or a written number, is for Python in
+arithmetic on doubles. -/
+def pythonDouble? (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `term)) := do
+  let number ← if let some value := pythonIntegerLiteralValue? e then
+      let magnitude := Syntax.mkNumLit (toString value.natAbs)
+      pure (some (← if value < 0 then `((-$magnitude : ℝ)) else `(($magnitude : ℝ))))
+    else if let some x := namedPythonFloat? e then pure (some x)
+    else if let some x ← namedRealNumber? env e then pure (namedPythonFloat? x)
+    else match withoutParentheses e with
+      | `(tritonExpr| $x:scientific) => pure (some ⟨x.raw⟩)
+      | `(tritonExpr| -$x:scientific) => pure (some (← `(-$x)))
+      | _ => pure none
+  number.mapM fun x => `(Op.withPrecision FloatDType.real IndexComputePrecision.fp64 (Op.const $x))
+
+/-- A comparison of two Python numbers, one of them a float: Python compares them as
+doubles, and no tensor is made of either. -/
+def pythonComparison? (env : Env) (op : TSyntax `term) (a b : TSyntax `tritonExpr) : MacroM (Option EOut) := do
+  let isFloat (e : TSyntax `tritonExpr) : Bool := floatConstantSyntax e || (namedPythonFloat? e).isSome
+  unless (isFloat a || isFloat b) && isPythonNumber env a && isPythonNumber env b do return none
+  let some x ← pythonDouble? env a | return none
+  let some y ← pythonDouble? env b | return none
+  return some ⟨← `($op ComparableDType.real Broadcast.nil $x $y), .bool, SInfo.scalar, none, none⟩
 
 /-- A negative Python integer literal, through parentheses. -/
 partial def negativeIntegerLiteral : TSyntax `tritonExpr → Bool
@@ -1332,7 +1342,7 @@ partial def compareOperands (expandExpr : ExprExpander) (env : Env) (ctx : Strin
 /-- `a op b` for a comparison `op`. -/
 partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op : TSyntax `term)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
-  if let some (a, b) ← pythonComparison? env a b then return ← expandCmp expandExpr env ctx op a b
+  if let some out ← pythonComparison? env op a b then return out
   compareOperands expandExpr env ctx op (← expandOperand expandExpr env a) (← expandOperand expandExpr env b)
 
 /-- The greater or the smaller of two expanded operands. -/

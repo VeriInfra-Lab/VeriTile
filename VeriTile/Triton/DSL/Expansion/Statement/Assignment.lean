@@ -765,6 +765,7 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
   | `(tritonStmt| $i:ident = $e:tritonExpr) => do
       let nameLit ← identAsStr i
       checkNumberOrTensor site.env e
+      discard <| typedNumberChoice? site.env .assignment [] e
       let e' ← site.expandAssignment i e
       -- A variable assigned an integer literal is a Python integer, which
       -- takes its type where it is used; those uses read the literal. Where

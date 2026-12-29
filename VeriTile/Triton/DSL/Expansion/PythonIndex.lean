@@ -19,7 +19,7 @@ namespace VeriTile.Triton.DSL
 open Lean
 
 /-- The kinds of the constexpr names an expression may read. -/
-private def constantKinds (env : Env) : List (String × Constants.Kind) :=
+def constantKinds (env : Env) : List (String × Constants.Kind) :=
   env.filterMap fun entry =>
     let name (key : String → String) : Option String :=
       let mark := key ""

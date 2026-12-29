@@ -151,4 +151,37 @@ def bitwise (I L : RegionName) (n : Nat) (k : Int) (b : Bool) : ComputeKernel :=
     tl.store(L, (n & 7).to(tl.int64))
   }
 
+def product : StatementJitFunction := triton_function (a, y) constexpr_args [] {
+  return a * y
+}
+
+def floats : CallSignature where
+  pointers := [("G", .fp64)]
+  constexpr := ["b"]
+  readPorts := ["G"]
+  writePorts := ["G"]
+
+def choice (G : RegionName) (b : Bool) : ComputeKernel :=
+  with_triton_call floats call_args [] jit_functions [f := product] in triton {
+    x = tl.load(G)
+    z = f(x, x if b else 0.7)
+    tl.store(G, z)
+  }
+
+/-- A number for one value of a constexpr and a tensor for the other: `0.7` is a double
+beside the fp64 tensor, as in the call `f(x, 0.7)`. -/
+example (G : RegionName) (b : Bool) : (choice G b).surfaceBody[2]? = some
+    (.assign .real [] "__veritile_statement_jit_2" (.compute (.alg .fp64
+      (.mul .real .nil (.ref .real [] "__veritile_statement_jit_0")
+        (.ite (.constBool b) (.castFloat .real .real (.ref .real [] "x")) (.full [] (.const 0.7))))))) := rfl
+
+/-- error: a helper function takes a number here for some values of the constexprs; assign this value to a variable before the call -/
+#guard_msgs in
+example (G : RegionName) (b : Bool) : ComputeKernel :=
+  with_triton_call floats call_args [] jit_functions [f := product] in triton {
+    x = tl.load(G)
+    z = f(x, tl.load(G + 1) if b else 0.7)
+    tl.store(G, z)
+  }
+
 end VeriTile.Tests.HelperNumberArguments

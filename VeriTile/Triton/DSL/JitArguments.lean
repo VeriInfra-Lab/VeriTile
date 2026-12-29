@@ -24,6 +24,28 @@ partial def isConstant (constants : List Name) (raw : Syntax) : Bool :=
   else if raw.getKind == choiceKind then isConstant constants raw[0]
   else !raw.isMissing && raw.getArgs.all (isConstant constants)
 
+/-- Whether a call gives the parameter a number, for all values of the constexprs or for
+some: `x if c else 0.1` is the number itself where `c` does not hold. The tensor of such
+a choice is written where the body reads the parameter, so it must read no memory: the
+body may write there first. -/
+partial def isNumber (constants : List Name) (value : TSyntax `tritonExpr) : MacroM Bool := do
+  if isConstant constants value.raw then return Bool.true
+  let rec leaves : TSyntax `tritonExpr → Option (List (TSyntax `tritonExpr))
+    | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) => do
+        unless isConstant constants c.raw do none
+        return (leaves a).getD [a] ++ (leaves b).getD [b]
+    | `(tritonExpr| ($e:tritonExpr)) => leaves e
+    | _ => none
+  let some values := leaves value | return Bool.false
+  let (numbers, tensors) := values.partition fun value => isConstant constants value.raw
+  if numbers.isEmpty then return Bool.false
+  for tensor in tensors do
+    if (tensor.raw.find? fun node => ["load", "atomic", "rand"].any fun part =>
+        ((word node).splitOn part).length > 1).isSome then
+      Macro.throwErrorAt tensor "a helper function takes a number here for some values of the constexprs; assign \
+        this value to a variable before the call"
+  return Bool.true
+
 private partial def read (name : Name) (value : TSyntax `tritonExpr) (raw : Syntax) : MacroM Syntax := do
   if raw.isIdent then
     let found := raw.getId.eraseMacroScopes

@@ -1341,6 +1341,47 @@ def casOfOtherSign? (env : Env) (pointers : Inference.RegionDTypes) (st : TSynta
   return some [← `(tritonStmt| $z:ident = tl.atomic_cas($p, $c, tl.cast($v, $element:tritonDType) $[, $kwargs:tritonMemKwarg]*)),
     ← `(tritonStmt| $z:ident = tl.cast($z:ident, $own:tritonDType))]
 
+/-- The part of a statement before its suites. -/
+def statementHead (st : Syntax) : List Syntax :=
+  st.getArgs.toList.takeWhile fun arg => !(arg.isAtom && arg.getAtomVal.trimAscii.toString == "{")
+
+/-- The conditions of the choices on constexprs in the head of a statement. -/
+def choiceConditions (env : Env) (st : TSyntax `tritonStmt) : List (TSyntax `tritonExpr) :=
+  let rec conditions (fuel : Nat) (raw : Syntax) : List (TSyntax `tritonExpr) := match fuel with
+    | 0 => []
+    | fuel + 1 =>
+        let own := match (⟨raw⟩ : TSyntax `tritonExpr) with
+          | `(tritonExpr| ($_:tritonExpr if $c:tritonExpr else $_:tritonExpr)) =>
+              if (literalTruth? c).isNone && (staticConditionSyntax env c || compileTimeConstant env c) then
+                [(Constants.testOf c).1] else []
+          | _ => []
+        own ++ raw.getArgs.toList.flatMap (conditions fuel)
+  ((statementHead st.raw).flatMap (conditions 1000)).foldl (init := []) fun known c =>
+    if known.any (·.raw == c.raw) then known else known ++ [c]
+
+/-- The most conditions for which a statement is written out per path. -/
+def maxStatementConditions : Nat := 6
+
+/-- A statement with choices on constexprs, for each value of the condition of the
+first: Triton compiles only the chosen value, and types it as it types that value
+alone. The condition decides all the choices under it together. -/
+def choicePaths? (env : Env) (st : TSyntax `tritonStmt) :
+    MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonStmt × TSyntax `tritonStmt)) := do
+  let conditions := choiceConditions env st
+  let some condition := conditions.head? | return none
+  if conditions.length > maxStatementConditions then return none
+  let path (holds : Bool) : MacroM (TSyntax `tritonStmt) := do
+    let head := (statementHead st.raw).length
+    let mut args := st.raw.getArgs
+    for i in [0:head] do
+      let chosen ← Constants.chooseUnder condition holds args[i]!
+      args := args.set! i (← Constants.evaluate (constantKinds env) (← foldPythonLiterals chosen))
+    return ⟨st.raw.setArgs args⟩
+  return some (condition, ← path Bool.true, ← path Bool.false)
+
+/-- The record that the choices in a statement are being tried as they stand. -/
+def choicesInPlaceKey : String := "the choices of this statement stand in place"
+
 /-- A statement that makes a choice of written integers a tensor, one of them
 outside int32 (`wideChoice`), as an `if`: Triton gives the chosen integer its own
 type, and the statements after it read the variable at that type. -/
