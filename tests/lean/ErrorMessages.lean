@@ -74,7 +74,7 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 
 /--
 @ +3:14...18
-error: the DSL does not support this expression: `x[0]`
+error: `x` is not a tuple: Triton rejects `x[0]`
 -/
 #guard_msgs (positions := true) in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {

@@ -451,7 +451,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
         ((← liftMacroM <| SourceBinding.unrollAnnotated (stmts.toList.map (·.raw))).map (⟨·⟩)).toArray
       liftMacroM <| ConstexprAnnotations.check runtime (stmts.map (·.raw))
       for st in stmts do
-        liftMacroM <| RangeForms.rejectRuntimeCounts (runtime.filter (!assigned.contains ·)) st.raw
+        liftMacroM <| RangeForms.rejectRuntimeCounts runtime st.raw
       discard <| liftMacroM <| SourceBinding.checkConstexprs
         {names := names.map Name.mkSimple, runtime} (stmts.toList.map (·.raw))
       let undefined ← SourceBinding.undefined ((names ++ moduleNames).map Name.mkSimple) runtime (stmts.toList.map (·.raw))

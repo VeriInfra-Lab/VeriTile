@@ -1407,7 +1407,9 @@ Tensor descriptors:
 
 - `d = tl.make_tensor_descriptor(base, shape=[...], strides=[...],
   block_shape=[...])`, also with positional lists and with
-  `padding_option="zero"` or `"nan"`. `base` is a pointer expression. The descriptor is
+  `padding_option="zero"` or `"nan"`. `base` is a pointer expression. Triton
+  needs `block_shape` when it compiles the kernel, so a variable, a runtime
+  argument or a call of a Triton function in it is rejected. The descriptor is
   not a value: it must be bound to a name of its own, and its methods are
   resolved by that name. A descriptor passed as a kernel argument is not
   supported.
@@ -1472,7 +1474,8 @@ Supported stores:
   floating pointer as 1.0 or 0.0.
 - `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
 - `p - q` is `p + (-q)`, as in Triton: `q` is negated in its own integer type
-  and then widened to 64 bits; `p -= q` is `p = p - (q)`. For an int32, int64
+  and then widened to 64 bits; `p -= q` is `p = p - (q)`, and `p += q` is
+  `p = p + (q)`. For an int32, int64
   or uint64 value, a program index or a constexpr count this is the plain
   difference. An int32 value of -2^31 that is known only at the launch has no
   negation in int32, and the address has no value. For a uint8, uint16 or uint32
@@ -2654,9 +2657,13 @@ One more needs a longer explanation:
   (`K: tl.constexpr = 1`); for a `K` that is a parameter of the Lean
   definition it is rejected, and so is an expression, `t[n - 7]`. Any other
   assignment to `t`, also as one of several targets or as the index of a loop,
-  makes it an ordinary variable. Where a run-time `if`, a `range` loop or a
-  `while` loop would leave a tuple on one path and something else on another,
-  the kernel is rejected, as in Triton.
+  makes it an ordinary variable. After a run-time `if`, a `range` loop or a
+  `while` loop a name has a value when it had one before or every path assigns
+  it. Where one path leaves a tuple and another path, or the statements before,
+  something else, the kernel is rejected, as in Triton. A condition on constexprs
+  chooses the path that Triton compiles: after `if n > 9: t = (a, b, c)` the
+  components that `t` has for every `n` can be read, and a statement that Triton
+  rejects for some `n` has no value for those `n`.
   *Why:* the components of a tuple may differ in type and shape. Triton
   compiles one kernel for each value of a constant; one Lean definition
   covers every value, and the type of `t[K]` would depend on `K`.

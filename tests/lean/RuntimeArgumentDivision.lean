@@ -122,6 +122,17 @@ example (I : RegionName) (A W n m : Nat) : (typed I A W n m).surfaceBody.head? =
     some (.assign .int [] "a" (.alg (.sub .int .nil
       (.sub .int .nil (.constInt 0) (.intToSigned 32 (.castNatToInt (.constNat A)))) (.constInt 1)))) := rfl
 
+/-- `~` of a choice between nonnegative numbers is the signed `~`. -/
+def complements (I : RegionName) (A W n m : Nat) : ComputeKernel :=
+  with_triton_call signature call_args [A := A, W := W] in triton {
+    tl.store(I, ~max(A, 2))
+    tl.store(I, ~min(A, 2))
+    tl.store(I, ~tl.maximum(A, 2))
+    tl.store(I, ~tl.minimum(A, 2))
+    tl.store(I, ~(A if n > 0 else 3))
+    tl.store(I, ~tl.where(A > 0, A, 2))
+  }
+
 /- Triton needs a length, a count and an axis when it compiles the kernel. -/
 /-- error: tensor shape: Triton needs this number when it compiles the kernel, and a runtime argument is known only at the launch -/
 #guard_msgs in
@@ -141,6 +152,16 @@ def programAxis (I : RegionName) (A W n m : Nat) : ComputeKernel :=
 #guard_msgs in
 def count (I : RegionName) (A W n m : Nat) : ComputeKernel :=
   with_triton_call signature call_args [A := A, W := W] in triton {
+    for s in tl.static_range(A):
+        x = s
+  }
+
+/- An assignment to the argument leaves a tensor in its name. -/
+/-- error: tl.static_range: Triton needs this number when it compiles the kernel, and a runtime argument is known only at the launch -/
+#guard_msgs in
+def assignedCount (I : RegionName) (A W n m : Nat) : ComputeKernel :=
+  with_triton_call signature call_args [A := A, W := W] in triton {
+    A = 4
     for s in tl.static_range(A):
         x = s
   }

@@ -207,4 +207,12 @@ def loadWithoutDescriptor (X : RegionName) : ComputeKernel := triton (X : *fp32)
   v = tl.load_tensor_descriptor(X + 1, [0])
 }
 
+/- Triton needs the block when it compiles the kernel. -/
+/-- error: tl.make_tensor_descriptor: a block dimension must be known when the kernel is compiled; Triton rejects this -/
+#guard_msgs in
+def blockOfVariable (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  B = 4
+  d = tl.make_tensor_descriptor(X, shape=[8], strides=[1], block_shape=[B])
+}
+
 end VeriTile.Tests.TensorDescriptor

@@ -176,12 +176,16 @@ def staticLoop? (raw : Syntax) : Option (Ident × List (TSyntax `tritonExpr) × 
       some (i, [a, b, c], body)
   | _ => none
 
-/-- Reject a `tl.static_range` whose bounds read a runtime argument of the kernel. -/
+/-- Reject a `tl.static_range` whose bounds read a runtime argument of the kernel.
+Its value is a tensor, and so is what the kernel assigns to its name; the index
+of a `tl.static_range` loop with that name is a number in the loop. -/
 partial def rejectRuntimeCounts (runtime : List Name) (raw : Syntax) : MacroM Unit := do
-  if let some (_, bounds, _) := staticLoop? raw then
+  let mut runtime := runtime
+  if let some (index, bounds, _) := staticLoop? raw then
     for bound in bounds do
       if (bound.raw.find? fun node => node.isIdent && runtime.contains node.getId.eraseMacroScopes).isSome then
         Macro.throwErrorAt bound ("tl.static_range" ++ runtimeCountMessage)
+    runtime := runtime.filter (· != index.getId.eraseMacroScopes)
   for arg in raw.getArgs do rejectRuntimeCounts runtime arg
 
 /-- The values of the index of a `tl.static_range` loop whose bounds are numbers. -/

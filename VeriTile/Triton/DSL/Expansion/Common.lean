@@ -2508,7 +2508,7 @@ def doubleNumbers? (stx : TSyntax `tritonExpr) : MacroM (Option (TSyntax `triton
 
 /-- A value of a signed Triton type that the library holds as a natural
 number: the program index, the grid size, an argument of the call, `tl.arange`, the index of a `range`
-loop, and arithmetic on these that stays nonnegative. -/
+loop, and arithmetic and choices on these that stay nonnegative. -/
 partial def naturalCarrierSyntax (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $i:ident) =>
       match env.find? (·.1 == i.getId.toString) with
@@ -2525,7 +2525,11 @@ partial def naturalCarrierSyntax (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) | `(tritonExpr| $a:tritonExpr % $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) | `(tritonExpr| $a:tritonExpr | $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) | `(tritonExpr| $a:tritonExpr << $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
+  | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr)
+  | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr))
+  | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr)) | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr))
+  | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr))
+  | `(tritonExpr| ($a:tritonExpr if $_:tritonExpr else $b:tritonExpr)) =>
       let nonnegative (e : TSyntax `tritonExpr) : Bool :=
         (writtenIntegerValue? e).any (0 ≤ ·) ||
           (match e with | `(tritonExpr| $i:ident) => !env.any (·.1 == i.getId.toString) | _ => Bool.false)

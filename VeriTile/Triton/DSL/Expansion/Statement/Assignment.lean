@@ -831,23 +831,7 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
       if site.env.any (fun entry => entry.1 == name) then
         let (lhsDType, lhsShape) ← lookupEnv site.env name
         match lhsDType with
-        | .ptr =>
-            let rhs0 := (← site.expandExpr site.env e).forgetStorageWidth
-            let rhs ←
-              match rhs0.dtype with
-              | .nat => pure rhs0
-              | .int => pure rhs0
-              | _ => site.expandNatExpectedExpr site.env e
-            ensureAlgorithmOnly "`+=` pointer offset" rhs
-            let lhsShapeTerm ← lhsShape.term
-            let lhsTerm ← `(Op.ref TileDType.ptr $lhsShapeTerm $nameLit)
-            let (bc, outShape) ← broadcastTerm lhsShape rhs.shape "`+=` pointer offset"
-            let outShapeTerm ← outShape.term
-            let term ← pointerAddTerm bc lhsTerm rhs
-            pure (← `(Stmt.assign TileDType.ptr $outShapeTerm $nameLit $term),
-              ← `(ComputeStmt.assign TileDType.ptr $outShapeTerm $nameLit (ComputeExpr.alg $term)),
-              (name, .ptr, outShape, none) :: site.env,
-              Bool.false)
+        | .ptr => site.expandStatement (← `(tritonStmt| $i:ident = $i:ident + ($e)))
         | _ =>
             let lhsShapeTerm ← lhsShape.term
             let lhsDTypeTerm ← lhsDType.term
@@ -895,23 +879,7 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
               ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
               (name, e'.dtype, e'.shape, e'.computeDType?) :: site.env,
               e'.computeTerm.isSome)
-      else
-          let rhs0 := (← site.expandExpr site.env e).forgetStorageWidth
-          let rhs ←
-            match rhs0.dtype with
-            | .nat => pure rhs0
-            | .int => pure rhs0
-            | _ => site.expandNatExpectedExpr site.env e
-          ensureAlgorithmOnly "`+=` pointer offset" rhs
-          let region : TSyntax `term := ⟨i.raw⟩
-          let lhsTerm ← `(Op.ptrBase $region)
-          let (bc, outShape) ← broadcastTerm SInfo.scalar rhs.shape "`+=` pointer offset"
-          let outShapeTerm ← outShape.term
-          let term ← pointerAddTerm bc lhsTerm rhs
-          pure (← `(Stmt.assign TileDType.ptr $outShapeTerm $nameLit $term),
-            ← `(ComputeStmt.assign TileDType.ptr $outShapeTerm $nameLit (ComputeExpr.alg $term)),
-            (name, .ptr, outShape, none) :: site.env,
-            Bool.false)
+      else site.expandStatement (← `(tritonStmt| $i:ident = $i:ident + ($e)))
   | `(tritonStmt| $i:ident -= $e:tritonExpr) => do
       let nameLit ← identAsStr i
       let name := i.getId.toString

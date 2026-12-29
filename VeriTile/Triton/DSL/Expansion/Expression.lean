@@ -763,20 +763,22 @@ partial def subtractedOffset (env : Env) (b : TSyntax `tritonExpr) (static : Boo
     return .add value
   if (unsignedWidthIn env b).any (· < 64) || (signedWidthIn env b).any (· < 32) then
     return ← added (← `(tritonExpr| -($b:tritonExpr)))
-  let digits (n : Nat) : TSyntax `num := Syntax.mkNumLit (toString n)
-  let (large, unsignedEnd) := (digits (2 ^ 31), digits (2 ^ 32))
   let written : TSyntax `tritonExpr := ⟨← substitutePythonIntegers env b⟩
   let value? := (literalInteger? written).orElse fun _ => writtenIntegerValue? written
   if let some value := value? then
     if 2 ^ 31 ≤ value && value < 2 ^ 32 then
-      let number := digits value.toNat
+      let number : TSyntax `num := Syntax.mkNumLit (toString value.toNat)
       return ← added (← `(tritonExpr| -(tl.full([], $number:num, tl.uint32))))
-    if value == -(2 ^ 31) then return .add (← expandIntExpectedExpr env (← `(tritonExpr| -$large:num)))
+    if value == -(2 ^ 31) then return .add (← expandIntExpectedExpr env (← `(tritonExpr| -2147483648)))
   let python := value?.isNone && (pythonIntegerSyntax env b || pythonExpression env b)
   let writesLarge := (b.raw.find? fun node => node.isNatLit?.any (2 ^ 31 ≤ ·)).isSome
   if python && writesLarge && !indexExpression env b then
-    return ← added (← `(tritonExpr| tl.full([], ($unsignedEnd:num - ($b)
-      if $large:num <= ($b) and ($b) < $unsignedEnd:num else (($b) if ($b) == -$large:num else -($b))), tl.int64)))
+    if let some number ← Constants.number? (constantKinds env) b then
+      let value ← number.integer
+      let negated ← `((let offset : Int := $value
+        if 2147483648 ≤ offset ∧ offset < 4294967296 then 4294967296 - offset
+        else if offset = -2147483648 then offset else -offset : Int))
+      return ← added (← `(tritonExpr| tl.full([], $(($negated : Int)), tl.int64)))
   let value ← if static || value?.any (· < 0) then expandIntExpectedExpr env b else do
     let value := (← expandExpr env b).forgetStorageWidth
     if value.dtype == .nat then pure value

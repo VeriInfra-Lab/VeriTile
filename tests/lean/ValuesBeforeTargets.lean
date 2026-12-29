@@ -253,7 +253,7 @@ example (X L : RegionName) (A : Int) :
 
 /-! ## Rejected, as by Triton -/
 
-/-- error: the DSL does not support this expression: `x[0]` -/
+/-- error: `x` is not a tuple: Triton rejects `x[0]` -/
 #guard_msgs (error) in
 def reboundIndexed (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i32, A : i32 := A) {
   x = (A, 2)
@@ -261,7 +261,7 @@ def reboundIndexed (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i3
   tl.store(L, x[0])
 }
 
-/-- error: the DSL does not support this expression: `x[0]` -/
+/-- error: `x` is not a tuple: Triton rejects `x[0]` -/
 #guard_msgs (error) in
 def loopIndexIndexed (L : RegionName) (A : Int) : ComputeKernel := triton (L : *i32, A : i32 := A) {
   x = (A, 2)
