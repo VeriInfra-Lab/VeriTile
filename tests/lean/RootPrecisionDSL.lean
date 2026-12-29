@@ -53,9 +53,10 @@ def mathematical (x : ℝ) := triton {
   b = tl.rsqrt(x)
 }
 
-theorem mathematical_carrier_unchanged (x : ℝ) : (mathematical x).surfaceBody = [
-    .assign .real [] "a" (.alg (.sqrt (.const x))),
-    .assign .real [] "b" (.alg (.rsqrt (.const x)))] := rfl
+/-- Triton makes an fp32 tensor of a constexpr float before it takes the root. -/
+theorem constexpr_root_is_fp32 (x : ℝ) : (mathematical x).surfaceBody = [
+    .assign .real [] "a" (.compute (.alg .fp32 (.sqrt (.const x)))),
+    .assign .real [] "b" (.compute (.alg .fp32 (.rsqrt (.const x))))] := rfl
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

@@ -18,9 +18,10 @@ def qualified : ComputeKernel := triton {
 
 theorem aliases_match : qualified = mixed := rfl
 
+/-- Both values are fp32 tensors, so the sum is one. -/
 theorem nested_symbols_preserved : mixed.surfaceBody = [
-    .assign .real [] "e" (.alg (.add .real .nil
-      (.libdeviceExp (.const 1.0)) (.exp (.const 1.0))))] := rfl
+    .assign .real [] "e" (.compute (.alg .fp32 (.add .real .nil
+      (.libdeviceExp (.const 1.0)) (.exp (.const 1.0)))))] := rfl
 
 def mixedFP32 : ComputeKernel :=
   let x : RegionName := "x"

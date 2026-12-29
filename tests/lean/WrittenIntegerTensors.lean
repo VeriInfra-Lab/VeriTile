@@ -7,6 +7,7 @@ look at anything else (`to_tensor`). An integer written there is an int32,
 uint32, int64 or uint64 tensor, the first that holds it. `tl.abs`,
 `tl.maximum`, `tl.minimum` and `tl.umulhi` follow that one rule here. The two
 branches of `tl.where` are not among them: they convert to their common type.
+A comparison follows the rule too, and a written float is an fp32 tensor.
 -/
 
 namespace VeriTile.Tests.WrittenIntegerTensors
@@ -148,6 +149,74 @@ def rootOfInteger (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 #guard_msgs in
 def boolTensorHighHalf (L : RegionName) : ComputeKernel := triton (L : *i64) {
   tl.store(L, tl.umulhi(tl.load(L) > 1, 5))
+}
+
+/-- Beside an fp64 tensor a written or a named integer keeps its last digit. -/
+def besideDouble (G I : RegionName) (n : Nat) : ComputeKernel := triton (G : *fp64, I : *i32) {
+  g = tl.load(G)
+  a = tl.maximum(16777217, g)
+  p = g == 16777217
+  q = g < n
+  r = tl.clamp(g, n, 16777219)
+  f = g < 0.1
+}
+
+/-- The fp64 tensor of an integer. -/
+abbrev double (v : ℝ) : Op .real [] := .withPrecision .real .fp64 (.const v)
+
+example (G I : RegionName) (n : Nat) : (besideDouble G I n).surfaceBody.tail = [
+    .assign .real [] "a" (.compute (.alg .fp64 (.maximumFloat .real .nil (.const 16777217) (.ref .real [] "g")))),
+    .assign .bool [] "p" (.alg (.eq .real .nil (.ref .real [] "g") (double 16777217))),
+    .assign .bool [] "q" (.alg (.lt .real .nil (.ref .real [] "g") (double n))),
+    .assign .real [] "r" (.compute (.alg .fp64 (.minimumFloat .real .nil
+      (.maximumFloat .real .nil (.ref .real [] "g") (.const n)) (.const 16777219)))),
+    .assign .bool [] "f" (.alg (.lt .real .nil (.ref .real [] "g")
+      (.castFloat .fp32 .real (.constFloat .fp32 0.1))))] := rfl
+
+/-- A Bool beside a Python number is a tensor of the number's type. -/
+def booleans (I : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32) {
+  a = tl.maximum(True, False)
+  b = tl.maximum(True, 2.5)
+  c = tl.minimum(n, True)
+}
+
+example (I : RegionName) (n : Nat) : (booleans I n).surfaceBody[0]? = some
+    (.assign .bool [] "a" (.alg (.boolOr .nil (.constBool Bool.true) (.constBool Bool.false)))) := rfl
+
+example (I : RegionName) (n : Nat) : (booleans I n).surfaceBody[1]? = some
+    (.assign .real [] "b" (.compute (.alg .fp32
+      (.maximumFloat .real .nil (.intToReal (.boolToInt (.constBool Bool.true))) (.const 2.5))))) := rfl
+
+/-- The first bound is an fp32 number before it meets the fp16 tensor. -/
+example (H X : RegionName) :
+    (triton (H : *fp16, X : *fp32) {
+      tl.store(X, tl.clamp(tl.load(H), 2049, 3000.5))
+    } : ComputeKernel).surfaceBody =
+    (triton (H : *fp16, X : *fp32) {
+      tl.store(X, tl.clamp(tl.load(H), tl.cast(2049, tl.float32), 3000.5))
+    } : ComputeKernel).surfaceBody := rfl
+
+/-- `tl.fdiv` takes no fp32 tensor beside an fp64 one, and a Python float is an
+fp32 tensor: there the kernel has no value. -/
+def quotientOfChoice (G : RegionName) (b : Bool) : ComputeKernel := triton (G : *fp64) {
+  g = tl.load(G)
+  q = tl.fdiv(g, (g if b else 3.0))
+}
+
+/-- error: loop: `x` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop -/
+#guard_msgs in
+def absoluteInLoop (G : RegionName) : ComputeKernel := triton (G : *fp64) {
+  x = tl.abs(3.5)
+  for i in range(3):
+    x = x + tl.load(G)
+}
+
+/-- error: loop: `x` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop -/
+#guard_msgs in
+def rootInLoop (G : RegionName) : ComputeKernel := triton (G : *fp64) {
+  x = tl.sqrt(tl.maximum(1, 2.5))
+  for i in range(3):
+    x = x + tl.load(G)
 }
 
 #axiomsClean exact_digits

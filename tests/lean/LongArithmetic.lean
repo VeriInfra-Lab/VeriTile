@@ -1,7 +1,8 @@
 import VeriTile.Triton
 
 /-!
-Long sums, differences and products. Each operand is expanded once, so the work
+Long sums, differences and products, and long chains of conversions. Each operand
+is expanded once, also where a rule asks for its type or converts it, so the work
 grows with the number of operands and does not double with each one. If it
 doubled, the kernels with 64 operands here would never finish.
 -/
@@ -113,5 +114,45 @@ def booleanOrder (X Y : RegionName) (b : Bool) : ComputeKernel := triton (X : *i
 /-- Bool operands are compared as 0 and 1; each is converted once. -/
 example (X Y : RegionName) (b : Bool) : (booleanOrder X Y b).surfaceBody[3]? = some (.assign .bool [] "below" (.alg
     (.lt .int .nil (.boolToInt (.ref .bool [] "p")) (.boolToInt (.constBool b))))) := rfl
+
+/-- A named integer: a rule asks for the type of everything to its left. -/
+def namedSum (I X : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, X : *fp32) {
+  i = tl.load(I)
+  x = tl.load(X)
+  a = i + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n
+  b = x + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n
+  c = tl.program_id(0) + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n + n
+}
+
+example (I X : RegionName) (n : Nat) : (namedSum I X n).surfaceBody[3]? = some (.assign .real [] "b"
+    (.compute (.alg .fp32 ((List.replicate 24 (.const n)).foldl (.add .real .nil) (.ref .real [] "x"))))) := rfl
+
+/-- The index is a signed tensor there, and the operation is read a second time
+with it written as one. -/
+def indexBits (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  i = tl.load(I)
+  for s in range(0, 4):
+    r = i ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s ^ s
+}
+
+/-- Every level converts what is inside it. -/
+def conversions (I H T X U : RegionName) : ComputeKernel :=
+    triton (I : *i32, H : *fp16, T : *i1, X : *fp32, U : *u32) {
+  i = tl.load(I)
+  h = tl.load(H)
+  t = tl.load(T)
+  x = tl.load(X)
+  u = tl.load(U)
+  a = ((((((((((i / 2).to(tl.int32) / 2).to(tl.int32) / 2).to(tl.int32) / 2).to(tl.int32) / 2).to(tl.int32) / 2).to(tl.int32) / 2).to(tl.int32) / 2).to(tl.int32) / 2).to(tl.int32) / 2).to(tl.int32)
+  b = ((((((((((h / 2.0).to(tl.float16) / 2.0).to(tl.float16) / 2.0).to(tl.float16) / 2.0).to(tl.float16) / 2.0).to(tl.float16) / 2.0).to(tl.float16) / 2.0).to(tl.float16) / 2.0).to(tl.float16) / 2.0).to(tl.float16) / 2.0).to(tl.float16)
+  c = ((((((((((((((((((((t + 1) > 0) + 1) > 0) + 1) > 0) + 1) > 0) + 1) > 0) + 1) > 0) + 1) > 0) + 1) > 0) + 1) > 0) + 1) > 0)
+  d = ((((((((((((((((((((t * x) > 0.0) * x) > 0.0) * x) > 0.0) * x) > 0.0) * x) > 0.0) * x) > 0.0) * x) > 0.0) * x) > 0.0) * x) > 0.0) * x) > 0.0)
+  e = ((((((((((((((((((((t + u) > 1) + u) > 1) + u) > 1) + u) > 1) + u) > 1) + u) > 1) + u) > 1) + u) > 1) + u) > 1) + u) > 1)
+  f = tl.sigmoid(tl.sigmoid(tl.sigmoid(tl.sigmoid(tl.sigmoid(tl.sigmoid(tl.sigmoid(tl.sigmoid(tl.sigmoid(tl.sigmoid(x))))))))))
+  g = tl.clamp(tl.clamp(tl.clamp(tl.clamp(tl.clamp(tl.clamp(tl.clamp(tl.clamp(tl.clamp(tl.clamp(x, 1, 2.5), 1, 2.5), 1, 2.5), 1, 2.5), 1, 2.5), 1, 2.5), 1, 2.5), 1, 2.5), 1, 2.5), 1, 2.5)
+  j = tl.where(tl.where(tl.where(tl.where(tl.where(tl.where(tl.where(tl.where(tl.where(tl.where(x, x, 1.0), x, 1.0), x, 1.0), x, 1.0), x, 1.0), x, 1.0), x, 1.0), x, 1.0), x, 1.0), x, 1.0)
+  k = (x).to(tl.int1).to(tl.float32).to(tl.int1).to(tl.float32).to(tl.int1).to(tl.float32).to(tl.int1).to(tl.float32).to(tl.int1).to(tl.float32).to(tl.int1).to(tl.float32).to(tl.int1).to(tl.float32).to(tl.int1).to(tl.float32).to(tl.int1).to(tl.float32).to(tl.int1).to(tl.float32)
+  l = tl.cdiv(tl.cdiv(tl.cdiv(tl.cdiv(tl.cdiv(tl.cdiv(tl.cdiv(tl.cdiv(tl.cdiv(tl.cdiv(u, 3), 3), 3), 3), 3), 3), 3), 3), 3), 3)
+}
 
 end VeriTile.Tests.LongArithmetic

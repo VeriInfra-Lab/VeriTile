@@ -1315,8 +1315,8 @@ partial def compareOperands (expandExpr : ExprExpander) (env : Env) (ctx : Strin
       | none => pure a'
     else
       pure a'
-  let a' ← fp32ComparisonConstant b' a'
-  let b' ← fp32ComparisonConstant a' b'
+  let a' ← comparisonConstant b' a'
+  let b' ← comparisonConstant a' b'
   -- An fp32 value that is stored as one is compared with a computed value
   -- through its exact real value.
   let asComputed (other e : EOut) : MacroM EOut := do
@@ -1371,8 +1371,8 @@ partial def extremum (expandExpr : ExprExpander) (env : Env) (ctx : String) (cmp
     return ← again a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
   let a' ← antiquoteBesideNarrow b' a a'
   let b' ← antiquoteBesideNarrow a' b b'
-  let a' ← fp32ComparisonConstant b' a' (fp64Only := Bool.true)
-  let b' ← fp32ComparisonConstant a' b' (fp64Only := Bool.true)
+  let a' ← comparisonConstant b' a' (fp64Only := Bool.true)
+  let b' ← comparisonConstant a' b' (fp64Only := Bool.true)
   let b' ← negativeLiteralBesideUnsigned env a a' b b'
   let a' ← negativeLiteralBesideUnsigned env b b' a a'
   let b' ← negativeLiteralBesideNatural a' b b'
@@ -1473,9 +1473,10 @@ partial def extremum (expandExpr : ExprExpander) (env : Env) (ctx : String) (cmp
 partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) (cmp : TSyntax `term)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
   -- Python's `min` and `max` give one of the two, a Bool or a number.
-  let mixed := (ctx == "min" || ctx == "max") && pythonBoolean env a != pythonBoolean env b
-  if (boolLiteralSyntax env a && writtenConstant env b) || (writtenConstant env a && boolLiteralSyntax env b) ||
-      (mixed && (pythonBoolean env a || writtenConstant env a) && (pythonBoolean env b || writtenConstant env b)) then
+  let python := ctx == "min" || ctx == "max"
+  let mixed := pythonBoolean env a != pythonBoolean env b
+  if python && ((boolLiteralSyntax env a && writtenConstant env b) || (writtenConstant env a && boolLiteralSyntax env b) ||
+      (mixed && (pythonBoolean env a || writtenConstant env a) && (pythonBoolean env b || writtenConstant env b))) then
     Macro.throwError s!"{ctx}: Python computes this value of a Bool and a number before the kernel exists; write the value"
   extremum expandExpr env ctx cmp (← expandOperand expandExpr env a) (← expandOperand expandExpr env b)
 

@@ -5,6 +5,7 @@ VeriTile.Triton.DSL.Expansion.Common
 Shared macro expansion helpers for the Triton DSL.
 -/
 
+import Std.Data.HashMap
 import VeriTile.Triton.Core
 import VeriTile.Triton.Core.Integer
 import VeriTile.Triton.Core.PythonInteger
@@ -744,26 +745,34 @@ def rejectFloat8 (ctx : String) (d : DInfo) : MacroM Unit := do
     Macro.throwError (ctx ++ ": Triton cannot compile this operation on fp8 operands; " ++
       "widen them with .to(tl.float16) or .to(tl.float32)")
 
-/-- A Python float compared with a typed floating tensor. Triton makes the
-float an fp32 constant, also beside an fp64 tensor, where the fp32 value is
-then widened; `tl.maximum` and `tl.minimum` do the same. The model's
-comparison carries no precision of its own, so the constant carries the fp32
-rounding itself. A literal that is an fp32 value already is left as written. -/
-def fp32ComparisonConstant (other e : EOut) (fp64Only : Bool := Bool.false) : MacroM EOut := do
+/-- A Python number compared with a typed floating tensor. Triton makes the
+number a tensor first, also beside an fp64 tensor; `tl.maximum` and
+`tl.minimum` do the same. A float is an fp32 constant, whose value is then
+widened. An integer is an integer tensor, which is never rounded to fp32
+beside an fp64 tensor. `doubleNumbers?` has replaced a float that is no fp32 one.
+The model's comparison carries no precision of its own and reads a constant in
+fp32, so the constant carries its precision itself. A literal that fp32 holds
+exactly is left as written. -/
+def comparisonConstant (other e : EOut) (fp64Only : Bool := Bool.false) : MacroM EOut := do
   unless e.dtype == .real && e.computeDType?.isNone do return e
+  let double := other.computeDType? == some .real
   let typed :=
-    if fp64Only then other.computeDType? == some .real
+    if fp64Only then double
     else other.dtype == .fp32 || (other.dtype == .real && other.computeDType?.isSome)
   unless typed do return e
   match e.term with
   | `(Op.const $v) =>
+      -- A named integer is written as `Nat.cast` or `Int.cast` of itself.
+      let integer := integerLiteralTerm v ||
+        [``Nat.cast, ``Int.cast].contains v.raw[0].getId.eraseMacroScopes
       let exact := match literalRational? v with
-        | some (_, n, d) =>
-            n == 0 || (match pythonFloatAsFP32? n d with
-              | some v32 => sameRational v32 (n, d)
-              | none => Bool.false)
+        | some (_, n, d) => n == 0 || (pythonFloatAsFP32? n d).any (sameRational · (n, d))
         | none => Bool.false
       if exact then return e
+      if double && integer then
+        -- The result of a maximum is fp64 itself and gives the constant its precision.
+        if fp64Only then return e
+        return { e with term := ← `(Op.withPrecision FloatDType.real IndexComputePrecision.fp64 $e.term) }
       return { e with term := ← `(Op.castFloat FloatDType.fp32 FloatDType.real
         (Op.constFloat FloatDType.fp32 $v)) }
   | _ => return e
@@ -809,7 +818,7 @@ def coerceFloatOperand (dst : DInfo) (e : EOut) : MacroM EOut := do
   let fp ← `(Op.castFloat $srcProof $dstProof $child)
   return { e with term := alg, dtype := dst, computeTerm := some (← `(ComputeExpr.alg $fp)) }
 
-def coerceRealArithOperands (ctx : String) (a b : EOut) : MacroM (EOut × EOut) := do
+partial def coerceRealArithOperands (ctx : String) (a b : EOut) : MacroM (EOut × EOut) := do
   let a := a.forgetStorageWidth
   let b := b.forgetStorageWidth
   -- Triton converts an integer to the floating operand's type: beside fp64
@@ -818,7 +827,12 @@ def coerceRealArithOperands (ctx : String) (a b : EOut) : MacroM (EOut × EOut) 
   let besideFP64 (other : EOut) (e : EOut) : EOut :=
     if other.computeDType? == some .real && e.computeDType?.isNone && e.computeTerm.isNone then
       { e with computeDType? := some .real } else e
+  -- A register of fp32 itself takes an integer as one of `.real` does.
+  let computed (e : EOut) : MacroM EOut :=
+    return { ← coerceFloatOperand .real e with computeDType? := some .fp32 }
   match a.dtype, b.dtype with
+  | .fp32, .nat | .fp32, .int => coerceRealArithOperands ctx (← computed a) b
+  | .nat, .fp32 | .int, .fp32 => coerceRealArithOperands ctx a (← computed b)
   | .real, .nat =>
       pure (a, besideFP64 a { b with term := ← `(Op.natToReal $b.term), dtype := .real })
   | .nat, .real =>
@@ -2262,11 +2276,23 @@ def floatFunctionHeads : List String :=
   ["tl.exp(", "tl.exp2(", "tl.log(", "tl.log2(", "tl.sigmoid(", "tl.sqrt(", "tl.sqrt_rn(", "tl.rsqrt(", "tl.sin(", "tl.cos(",
    "tl.erf(", "tl.floor(", "tl.ceil("]
 
+/-- The function whose call `stx` is, as its token is written (`tl.exp(`), or
+`""`. -/
+def calledFunction (stx : TSyntax `tritonExpr) : String :=
+  match stx.raw.getArgs[0]? with
+  | some head => if head.isAtom then head.getAtomVal.trimAscii.toString else ""
+  | none => ""
+
+/-- Whether `stx` calls a function that makes a tensor of each operand first
+(`to_tensor`) and gives a floating tensor. -/
+def takesTensors (stx : TSyntax `tritonExpr) : Bool :=
+  let name := calledFunction stx
+  floatFunctionHeads.contains name || name.startsWith "libdevice." ||
+    ["tl.abs(", "tl.maximum(", "tl.minimum("].contains name
+
 /-- Reject an integer argument of a floating function. -/
 def rejectIntegerFunctionArgument (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit := do
-  let some head := stx.raw.getArgs[0]? | return
-  unless head.isAtom do return
-  let name := head.getAtomVal.trimAscii.toString
+  let name := calledFunction stx
   unless floatFunctionHeads.contains name || name.startsWith "libdevice." do return
   let some argument := stx.raw.getArgs[1]? | return
   if (operandInteger? env ⟨argument⟩).isSome || boolLiteralSyntax env ⟨argument⟩ then
@@ -2461,6 +2487,24 @@ def numberTensor? (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExp
   let some (signed, width) := literalTensorType? e | return none
   let dtype ← integerDTypeSyntax signed width
   return some (← `(tritonExpr| tl.cast($e, $dtype:tritonDType)))
+
+/-- A written float outside the normal fp32 range is an fp64 tensor for the
+functions that make tensors of their operands (`to_tensor_type`), and in a
+comparison with a tensor. `none` when `stx` has no such operand. -/
+def doubleNumbers? (stx : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
+  let args := stx.raw.getArgs
+  let comparison := args.size == 3 && args[1]!.isAtom &&
+    ["<", ">", "<=", ">=", "==", "!="].contains (args[1]!.getAtomVal.trimAscii.toString) &&
+    [args[0]!, args[2]!].any fun arg => (pythonConstant? ⟨arg⟩).isNone
+  unless comparison || takesTensors stx || ["tl.clamp(", "tl.fdiv("].contains (calledFunction stx) do return none
+  let double (arg : Syntax) : Bool := match pythonConstant? ⟨arg⟩ with
+    | some (Bool.true, n, d) => n != 0 && (pythonFloatAsFP32? n.natAbs d).isNone
+    | _ => Bool.false
+  unless args.any double do return none
+  let args ← args.mapM fun arg => do
+    let e : TSyntax `tritonExpr := ⟨arg⟩
+    if double arg then return (← `(tritonExpr| tl.full([], $e, tl.float64))).raw else return arg
+  return some ⟨stx.raw.setArgs args⟩
 
 /-- A value of a signed Triton type that the library holds as a natural
 number: the program index, the grid size, an argument of the call, `tl.arange`, the index of a `range`
@@ -2980,6 +3024,56 @@ structure StaticPtrOut where
 
 abbrev ExprExpander := Env → TSyntax `tritonExpr → MacroM EOut
 
+/-- An expansion that has been made: the environment, the source, the macro scope
+and the result. -/
+structure Expanded where
+  env : Env
+  stx : Syntax
+  scope : MacroScope
+  result : Except Macro.Exception EOut
+
+initialize expandedExprs : IO.Ref (Std.HashMap (USize × USize × Nat) Expanded) ← IO.mkRef {}
+
+/-- The key of an entry: the addresses of the two arguments, and which expansion it is. -/
+private unsafe def expandedKey (mode : Nat) (env : Env) (stx : Syntax) : USize × USize × Nat :=
+  (ptrAddrUnsafe env, ptrAddrUnsafe stx, mode)
+
+@[noinline] private unsafe def lookupExpanded (mode : Nat) (env : Env) (stx : Syntax) (scope : MacroScope) :
+    Option (Except Macro.Exception EOut) :=
+  unsafeBaseIO do
+    let some found := (← expandedExprs.get)[expandedKey mode env stx]? | return none
+    return if found.scope == scope then some found.result else none
+
+/-- Returns the result it stores. -/
+@[noinline] private unsafe def storeExpanded (mode : Nat) (entry : Expanded) : Except Macro.Exception EOut :=
+  unsafeBaseIO do
+    expandedExprs.modify fun table =>
+      (if table.size < 4096 then table else {}).insert (expandedKey mode entry.env entry.stx) entry
+    return entry.result
+
+private unsafe def expandOnceImpl (mode : Nat) (expand : ExprExpander) : ExprExpander := fun env stx => do
+  -- The place of an error is that of the source, or of the caller without one.
+  if stx.raw.getPos?.isNone then return ← expand env stx
+  let scope ← getCurrMacroScope
+  let result ← match lookupExpanded mode env stx.raw scope with
+    | some result => pure result
+    | none => do
+        let result : Except Macro.Exception EOut ←
+          try pure (Except.ok (← expand env stx)) catch error => pure (.error error)
+        pure (storeExpanded mode { env, stx := stx.raw, scope, result })
+  match result with
+  | .ok out => return out
+  | .error error => throw error
+
+/-- `expand env stx`, computed once for one environment and one piece of source.
+A rule asks for the type of an operand, or writes the operand anew inside a
+conversion, and the operand is expanded again there. Without this table the work
+doubles at every level of a long expression. The table changes no result:
+an expansion depends on its arguments and the macro scope alone, and an entry
+keeps the objects whose addresses are its key. -/
+@[implemented_by expandOnceImpl]
+def expandOnce (_mode : Nat) (expand : ExprExpander) : ExprExpander := expand
+
 /-- An operand that has been expanded: its syntax, which the rules on types and
 constants read, and its expansion. An operation expands each operand once and
 hands it on in this form. Expanding it again would double the time at every
@@ -3284,6 +3378,14 @@ def fp32ComputeExpr (term : TSyntax `term) : MacroM (TSyntax `term) :=
 `none` continues to mean that no compute precision has been specified. -/
 def fp64ComputeExpr (term : TSyntax `term) : MacroM (TSyntax `term) :=
   `(ComputeExpr.compute (ComputeOp.alg ComputeDType.fp64 $term))
+
+/-- The value of a function that makes tensors of its operands. Python floats
+alone give an fp32 tensor there, no Python number. -/
+def EOut.asTensor (e : EOut) : MacroM EOut := do
+  unless e.dtype == .real && e.computeDType?.isNone do return e
+  if let some compute := e.computeTerm then
+    unless compute matches `(ComputeExpr.alg $_) do return e
+  return { e with computeTerm := some (← fp32ComputeExpr (← e.floatingTerm)), computeDType? := some .fp32 }
 
 def fp32ComputeLoadExpr (mem mask padding : TSyntax `term) : MacroM (TSyntax `term) :=
   `(ComputeExpr.compute (ComputeOp.load ComputeDType.fp32 $mem $mask $padding))

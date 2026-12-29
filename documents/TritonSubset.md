@@ -174,7 +174,9 @@ under these premises, which a claim about a compiled kernel must state:
   instruction is not the correctly rounded quotient; `tl.div_rn` is.
   `tl.fdiv(x, y)` is the same instruction as `/`, also with
   `ieee_rounding=True`, which Triton 3.7.1 ignores; it takes two fp32 or two
-  fp64 operands (fp16 and bf16 do not compile, integers are rejected). Likewise
+  fp64 operands (fp16 and bf16 do not compile, integers are rejected). A Python
+  float there is an fp32 tensor; as one branch of a choice on constexprs beside
+  an fp64 operand it has no value. Likewise
   `tl.exp`, `tl.sqrt`, `tl.rsqrt` and `tl.exp2` lower to approximate
   instructions and `tl.sqrt_rn` is the rounded root. `tl.log`, `tl.log2`, `tl.sin`,
   `tl.cos` and `tl.erf` compile to inline polynomial code (`fma.rn.ftz.f32`
@@ -707,8 +709,15 @@ never a rejection of the kernel. The rules:
   type, and the two operands are promoted: `l < 2**63` compares an int64
   tensor in uint64, `tl.abs(3)` is an int32 tensor and `tl.umulhi(3, 5)` is
   computed in int32. `tl.where(c, -1, 3000000000)` is rejected, as in Triton:
-  the common type of the branches is uint32
-  (`tests/lean/WrittenIntegerTensors.lean`).
+  the common type of the branches is uint32. Beside an fp64 tensor the integer
+  becomes fp64 in one step, so `g == 16777217` compares with that number and
+  not with its fp32 value.
+- `tl.abs`, `tl.maximum`, `tl.minimum`, `tl.sqrt` and the other float functions
+  make tensors of Python numbers: the result of `tl.abs(3.5)` and of
+  `tl.maximum(True, 2.5)` is an fp32 tensor, and a loop or an `if` that gives
+  the variable another type is rejected. `tl.maximum(True, False)` is a Bool
+  tensor. A float outside the normal fp32 range is an fp64 tensor there, in
+  `tl.clamp` and in a comparison (`tests/lean/WrittenIntegerTensors.lean`).
 - A Python integer outside 64 bits is rejected wherever it becomes a tensor:
   beside a tensor, assigned, stored, as `other=`, as a pointer offset.
   Python arithmetic on Python integers has no such limit.
@@ -1481,10 +1490,11 @@ Supported stores:
   with zeros. A Bool offset in a block pointer and in `tl.advance` is rejected, as
   in Triton.
 - `tl.clamp(x, lo, hi)` is `tl.minimum(tl.maximum(x, lo), hi)` with that
-  composition's result type, as in Triton. An integer `x` beside a floating
-  bound is converted to fp32 first, as Triton 3.7.1 makes tensors of the
-  bounds before typing `x`; with only integer bounds it is rejected, as in
-  Triton.
+  composition's result type, as in Triton. The two bounds are promoted with
+  each other before they meet `x`: beside an fp32 bound the integer bound 2049
+  stays 2049 for an fp16 `x`, and beside an fp16 bound it is 2048 for an fp32
+  `x`. An integer `x` takes the type of the bounds; with only integer bounds it
+  is rejected, as in Triton.
 - `tl.abs` accepts integers (on the mathematical integer carrier).
 - `tl.sqrt_rn` on fp32 is the correctly rounded root, a different operation
   from `tl.sqrt` (an unspecified function, since Triton's instruction is
@@ -1621,7 +1631,8 @@ Supported stores:
 - **A bf16 or fp16 tensor is compared in fp32** with a Python number or an
   fp32 tensor: Triton makes the number an fp32 constant and widens the
   tensor.
-- **A Python float in a comparison is an fp32 constant.** `x <= 0.3`
+- **A Python float in a comparison is an fp32 constant** (an integer is not).
+  `x <= 0.3`
   compares with the fp32 value of `0.3`, for an fp32 tensor, a widened bf16
   or fp16 tensor, and an fp64 tensor, where that fp32 value is widened. The
   constant carries the fp32 rounding in the term, so a comparison assigned
