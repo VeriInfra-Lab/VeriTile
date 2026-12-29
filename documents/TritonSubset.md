@@ -702,10 +702,13 @@ never a rejection of the kernel. The rules:
 - A Python integer beside an integer tensor in `+`, `-`, `*`, `/`, `//`,
   `%`, `&`, `|`, `^`, `<<`, `>>`, `tl.where` and `tl.cdiv` takes the
   tensor's type, which must hold it (`binary_op_type_checking_impl`).
-- In a comparison, `tl.maximum`, `tl.minimum` and `tl.umulhi`, and beside a
-  Bool tensor, a Python integer first becomes a tensor of its own type, and
-  the two operands are promoted: `l < 2**63` compares an int64 tensor in
-  uint64.
+- In a comparison, `tl.maximum`, `tl.minimum`, `tl.umulhi` and `tl.abs`, and
+  beside a Bool tensor, a Python integer first becomes a tensor of its own
+  type, and the two operands are promoted: `l < 2**63` compares an int64
+  tensor in uint64, `tl.abs(3)` is an int32 tensor and `tl.umulhi(3, 5)` is
+  computed in int32. `tl.where(c, -1, 3000000000)` is rejected, as in Triton:
+  the common type of the branches is uint32
+  (`tests/lean/WrittenIntegerTensors.lean`).
 - A Python integer outside 64 bits is rejected wherever it becomes a tensor:
   beside a tensor, assigned, stored, as `other=`, as a pointer offset.
   Python arithmetic on Python integers has no such limit.
@@ -902,6 +905,8 @@ the form written out):
   to the algorithm layer (`.nat`, `.int`, or `.real`, including zeros,
   subnormals, both infinities and NaN; a NaN keeps no sign or payload); runtime
   bitcasts remain compute-only and make `ComputeKernel.toAlgorithm?` fail.
+  Inside another expression a bitcast, like `libdevice.llrint`, is assigned to
+  a variable first (`tests/lean/InPlaceComputeOperations.lean`).
   Triton 3.7.1 has no function `tl.bitcast`, so that spelling is rejected.
 
 Supported channels:
@@ -984,8 +989,8 @@ Supported channels:
     is: its value is `e`. The number of values must be the rank.
   - `tl.umulhi(a, b)` is the high half of the product of the operands' bits
     read as unsigned, at the wider operand type. It takes int32, int64,
-    uint32 and uint64; a signed operand beside an unsigned one is rejected
-    here.
+    uint32 and uint64, promotes the two as arithmetic does, and takes a
+    Python Bool beside an integer. A Bool tensor is rejected, as in Triton.
   - `tl.xor_sum(e, axis, keep_dims)` and `tl.reduce_or(e, axis, keep_dims)`
     fold an integer tensor with `^` or `|` (`Op.reduceBitNat`). An unsigned
     tensor keeps its type; a signed one is folded on its bits in the element
@@ -2700,6 +2705,15 @@ rejected, not ignored.
   *Why:* it has the int32 type of a computed Python integer; only a choice
   between written integers is expanded for each branch.
 
+- **`tl.extra.cuda.libdevice.llrint` and the bits of an fp32 tensor**
+  (`x.to(tl.int32, bitcast=True)`, also to `tl.uint32`). The program keeps the
+  operation, and a kernel that reaches it has no value in `io ⊨[M] f` and
+  `original ≡[M, R] candidate`.
+  *Why:* `FP.Structural.Algebra` has no operation from a floating value to an
+  integer that rounds to nearest or returns the bits.
+  `Float/IntegerStage.lean` executes `llrint` in straight-line kernels, with
+  the rounding as a parameter.
+
 ### Accepted, although Triton rejects them
 
 - **A named integer that does not fit the tensor beside it.** For
@@ -2755,7 +2769,7 @@ rejected, not ignored.
   one**, where Triton types a constant by its value: in a comparison,
   `tl.maximum`, `tl.minimum`, both branches of `tl.where`, a branch of
   `x if t else y` under a tensor `t`, an operand beside a Bool tensor, the
-  argument of `tl.to_tensor` and `tl.abs`, the operand of an atomic on
+  argument of `tl.to_tensor`, `tl.abs` and `tl.umulhi`, the operand of an atomic on
   integers, a bound of `tl.arange`, the first bound of `range`, and assigned to
   a variable. A number computed from constexpr names is a named one.
   - In [-2^31, 2^31) Triton chooses int32 too.
@@ -2774,8 +2788,6 @@ rejected, not ignored.
   before Triton compiles; here it has the value Lean gives it. The same holds
   for such a division under a cast to int64 (`tl.cast(7, tl.int64) // n`),
   which Triton itself rejects for `n = 0`.
-
-  `tl.umulhi` takes a named constant only with a stated type.
   *Why:* Triton compiles one kernel for each value of the constant and picks
   the type from that value. Here one kernel and one theorem cover every
   value, so the type is fixed before the value is known.

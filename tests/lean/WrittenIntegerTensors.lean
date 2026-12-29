@@ -1,0 +1,155 @@
+import VeriTile.Triton
+import VeriTile.Meta.StatementAudit
+
+/-!
+Some functions of Triton 3.7.1 make a tensor of a Python operand before they
+look at anything else (`to_tensor`). An integer written there is an int32,
+uint32, int64 or uint64 tensor, the first that holds it. `tl.abs`,
+`tl.maximum`, `tl.minimum` and `tl.umulhi` follow that one rule here. The two
+branches of `tl.where` are not among them: they convert to their common type.
+-/
+
+namespace VeriTile.Tests.WrittenIntegerTensors
+
+open VeriTile.Triton
+
+/-- The register is an int32 one, so integer operators take it. -/
+def absolute (I : RegionName) : ComputeKernel := triton (I : *i32) {
+  i = tl.load(I)
+  a = tl.abs(-3)
+  q = i // a
+}
+
+example (I : RegionName) : ((absolute I).surfaceBody[1]?.map fun
+    | .assign dtype shape name _ => (dtype, shape, name)
+    | _ => (.real, [], "")) = some (.int, [], "a") := rfl
+
+/-- 16777217 is not an fp32 number: an integer tensor keeps its last digit. -/
+def exactDigits (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  v = tl.abs(16777217)
+  tl.store(L, v)
+}
+
+/-- The int32 tensor of a written integer. -/
+abbrev word (n : Nat) : Op .int [] := .intToSigned 32 (.castNatToInt (.constNat n))
+
+/-- `math.absi` of an int32 operand. -/
+abbrev absi (e : Op .int []) : Op .int [] :=
+  .intFit ⟨IntType.i32, FitKind.wraps⟩ (.where (.lt .int .nil e (.constInt 0)) (.sub .int .nil (.constInt 0) e) e)
+
+example (L : RegionName) : (exactDigits L).surfaceBody[0]? =
+    some (.assign .int [] "v" (.alg (absi (word 16777217)))) := rfl
+
+theorem exact_digits (s : BlockState) :
+    evalOpR (triton RoundingModel.triv) (absi (word 16777217)) s = some ⟨fun _ => 16777217⟩ := by
+  simp [evalOpR, IntCheck.fitAll, IntCheck.fit, NumericDType.sub, NumericDType.mul, ComparableDType.lt, Tile.bop,
+    IntType.wrap_def]
+
+/-- Beside an fp16 tensor the integer tensor converts to fp16. -/
+def besideHalf (H X : RegionName) : ComputeKernel := triton (H : *fp16, X : *fp32) {
+  tl.store(X, tl.load(H) + tl.abs(40005))
+}
+
+example (H X : RegionName) : (besideHalf H X).surfaceBody =
+    (triton (H : *fp16, X : *fp32) {
+      tl.store(X, tl.load(H) + tl.abs(tl.cast(40005, tl.int32)))
+    }).surfaceBody := rfl
+
+/-- An integer outside int32 is a uint32 tensor, and a loop keeps it one. -/
+def unsignedInLoop (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  x = tl.abs(3000000000)
+  for i in range(3):
+    x = x + 1
+  tl.store(L, x)
+}
+
+example (L : RegionName) : (unsignedInLoop L).surfaceBody.take 2 =
+    [.assign .nat [] "x" (.alg (.natToUnsigned 32 (.constNat 3000000000))),
+     .forRangeDyn "i" (.constNat 0) (.constNat 3) (.constNat 1) [.assign .nat [] "x"
+       (.alg (.natFit IntType.u32 (.add .nat .nil (.ref .nat [] "x") (.constNat 1))))]] := rfl
+
+/-- `tl.umulhi` of two written integers, of a named one, and of a Python Bool. -/
+def highHalves (L : RegionName) (n : Nat) (flag : Bool) : ComputeKernel := triton (L : *i64) {
+  x = tl.load(L)
+  a = tl.umulhi(3, 5)
+  b = tl.umulhi(3000000000, 4000000000)
+  c = tl.umulhi(x, n)
+  d = tl.umulhi(flag, 5)
+  e = tl.maximum(True, 3)
+}
+
+/-- Two written integers have the term of the two tensors. -/
+example (L : RegionName) : (triton (L : *i64) { a = tl.umulhi(3, 5) }).surfaceBody =
+    (triton (L : *i64) {
+      a = tl.umulhi(tl.full([], 3, tl.int32), tl.full([], 5, tl.int32))
+    }).surfaceBody := rfl
+
+/-- A named integer is an int32 tensor, which converts to uint32 beside
+3000000000: -2 is 4294967294 there, the greater of the two. -/
+def namedBesideUnsigned (L : RegionName) (n : Int) : ComputeKernel := triton (L : *i64) {
+  tl.store(L, tl.maximum(n, 3000000000))
+}
+
+example (L : RegionName) (n : Int) : (namedBesideUnsigned L n).surfaceBody =
+    (triton (L : *i64) {
+      tl.store(L, tl.maximum(tl.cast(tl.to_tensor(n), tl.int32), 3000000000))
+    }).surfaceBody := rfl
+
+/-- `tl.cdiv` is integer arithmetic of its operands. -/
+def ceilings (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  tl.store(L, tl.cdiv(tl.abs(-7), 3))
+}
+
+/-- Without a negative branch the common type may be unsigned. -/
+def unsignedBranches (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  p = tl.load(L)
+  tl.store(L, tl.where(p > 1, 3000000000, 1))
+}
+
+/-- An int64 result holds both. -/
+def wideBranches (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  p = tl.load(L)
+  tl.store(L, tl.where(p > 1, 5000000000, -1))
+}
+
+/-- error: tl.where: the other integer makes the result unsigned, and Triton rejects a negative Python integer beside an unsigned one. Convert one of them, for example with tl.full([], x, tl.int64) -/
+#guard_msgs in
+def negativeBranch (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  p = tl.load(L)
+  tl.store(L, tl.where(p > 1, 3000000000, -1))
+}
+
+/-- error: tl.where: the other integer makes the result unsigned, and Triton rejects a negative Python integer beside an unsigned one. Convert one of them, for example with tl.full([], x, tl.int64) -/
+#guard_msgs in
+def negativeFirstBranch (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  p = tl.load(L)
+  tl.store(L, tl.where(p > 1, -5, 3000000000))
+}
+
+/-- error: Python integer 18446744073709551616 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
+#guard_msgs in
+def tooWide (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  tl.store(L, tl.abs(18446744073709551616))
+}
+
+/-- error: tl.umulhi: Triton takes int32, int64, uint32 and uint64 operands -/
+#guard_msgs in
+def floatHighHalf (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  tl.store(L, tl.umulhi(3, 5.0))
+}
+
+/-- error: tl.sqrt: Triton takes a floating operand here and rejects an integer. Write a float, or convert with tl.cast(x, tl.float32) -/
+#guard_msgs in
+def rootOfInteger (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  tl.store(X, tl.sqrt(tl.abs(3)))
+}
+
+/-- error: tl.umulhi: Triton takes int32, int64, uint32 and uint64 operands -/
+#guard_msgs in
+def boolTensorHighHalf (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  tl.store(L, tl.umulhi(tl.load(L) > 1, 5))
+}
+
+#axiomsClean exact_digits
+
+end VeriTile.Tests.WrittenIntegerTensors

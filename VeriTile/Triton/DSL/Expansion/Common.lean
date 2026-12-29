@@ -1310,7 +1310,7 @@ def keepsOperandType : List String :=
   ["tl.reshape(", "tl.view(", "tl.broadcast_to(", "tl.ravel(", "tl.trans(", "tl.permute(",
    "tl.flip(", "tl.expand_dims(", "tl.squeeze(", "tl.unsqueeze(", "tl.max_constancy(",
    "tl.max_contiguous(", "tl.multiple_of(", "tl.cat(", "tl.topk(", "tl.bitonic_merge(",
-   "tl.gather(", "tl.sort(", "tl.cumprod(", "tl.xor_sum(", "tl.reduce_or(", "tl.abs(",
+   "tl.gather(", "tl.sort(", "tl.cumprod(", "tl.xor_sum(", "tl.reduce_or(",
    "tl.interleave(", "tl.zeros_like(", "tl.__unsanitized(", "tl.__split_part(", "tl.split(", "tl.join("]
 
 set_option maxHeartbeats 2000000 in
@@ -1472,7 +1472,8 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType) :
   | `(tritonExpr| tl.program_id($_:tritonExpr)) | `(tritonExpr| tl.program_id(axis=$_:tritonExpr))
   | `(tritonExpr| tl.num_programs($_:tritonExpr)) | `(tritonExpr| tl.num_programs(axis=$_:tritonExpr)) =>
       some (.tensor Bool.true 32)
-  | `(tritonExpr| tl.to_tensor($a:tritonExpr)) =>
+  -- Both make a tensor of a Python integer.
+  | `(tritonExpr| tl.to_tensor($a:tritonExpr)) | `(tritonExpr| tl.abs($a:tritonExpr)) =>
       (integerTypeIn env bareLoad a).map (·.asTensor a)
   -- A sum or running sum widens a type narrower than 32 bits to 32 bits of
   -- the same signedness (`_pick_sum_dtype`); a Bool is summed as uint32.
@@ -2366,6 +2367,16 @@ def integerDTypeSyntax (signed : Bool) (width : Nat) : MacroM (TSyntax `tritonDT
   | Bool.false, 16 => `(tritonDType| tl.uint16)
   | Bool.false, 32 => `(tritonDType| tl.uint32)
   | Bool.false, _ => `(tritonDType| tl.uint64)
+
+/-- A Python integer written in the kernel, as the tensor that Triton 3.7.1
+makes of it on its own (`to_tensor`): `3` is an int32 tensor and `3000000000` a
+uint32 one. The functions that call `to_tensor` on an operand before they look
+at another one take it in this form: `tl.abs`, `tl.maximum`, `tl.minimum`,
+`tl.umulhi`. `none` for every other expression. -/
+def numberTensor? (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
+  let some (signed, width) := literalTensorType? e | return none
+  let dtype ← integerDTypeSyntax signed width
+  return some (← `(tritonExpr| tl.cast($e, $dtype:tritonDType)))
 
 /-- A value of a signed Triton type that the library holds as a natural
 number: the program index, the grid size, `tl.arange`, the index of a `range`

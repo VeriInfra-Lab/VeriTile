@@ -203,6 +203,40 @@ partial def keywordValue? (name : Name) (call : Syntax) : Option (Syntax × (Syn
       some (arg[2], fun new => call.setArg index (arg.setArg 2 new))
     else none
 
+/-! ### Operations that only an assignment computes
+
+`llrint` and a bitcast have no form in the exact expressions, so inside another
+expression there is nothing to read. Such an operation is assigned to a variable
+of its own before the statement, as a kernel may write it, and the variable is
+read in its place. An atomic of the same statement is in a variable of its own by
+then, so the order of the memory accesses is that of the statement. -/
+
+/-- The name of a variable that holds the value of such an operation. -/
+def heldValuePrefix : String := "__held_value_"
+
+/-- Whether `raw` is an operation that only an assignment computes. -/
+def needsAssignment (raw : Syntax) : Bool :=
+  match (⟨raw⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| libdevice.llrint($_:tritonExpr)) | `(tritonExpr| tl.bitcast($_:tritonExpr, $_:tritonDType)) => Bool.true
+  | e => (methodBitcast? e).isSome
+
+/-- Whether an expansion reads the stand-in of such an operation. -/
+def readsStandIn (term : Syntax) : Bool :=
+  (term.find? fun node => (node.isStrLit?).any fun name =>
+    name.startsWith "__compute_" && name.endsWith "_unprojected__").isSome
+
+/-- The first operation in `raw` that needs an assignment and holds no other
+one, and `raw` with `value` in its place. -/
+partial def innerOperation? (value : Syntax) (raw : Syntax) : Option (Syntax × Syntax) :=
+  let args := raw.getArgs
+  let inside := (List.range args.size).findSome? fun i =>
+    (innerOperation? value args[i]!).map fun (operation, new) => (operation, raw.setArg i new)
+  inside <|> if needsAssignment raw then some (raw, value) else none
+
+/-- The place of the block of a statement, and the parts before it. -/
+def headerEnd (raw : Syntax) : Option Nat :=
+  raw.getArgs.findIdx? fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString == "{"
+
 private def isReturnStmt (st : TSyntax `tritonStmt) : MacroM Bool := do
   pure (st.raw.getKind == ``tritonReturn)
 
@@ -251,6 +285,47 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   site.expandTupleAssignment <| site.expandAtomicAssignment <| site.expandAssignmentStatement <|
     site.expandMemoryStatement <| site.expandCheckStatement <| site.expandLoop <| site.expandControlFlow
 
+/-- The statement with an operation of `needsAssignment` inside another
+expression assigned to a variable first. A statement that expands without the
+stand-in of the operation is left as it is. -/
+partial def assignOperation? (env : Env) (pinned intPinned : List String) (fpSource : FPSourceContext)
+    (facts : StaticBoolFacts) (st : TSyntax `tritonStmt) : MacroM (Option (List (TSyntax `tritonStmt))) := do
+  let earlier := (env.filter fun entry => entry.1.startsWith heldValuePrefix).length
+  let held := mkIdentFrom st (Name.mkSimple (heldValuePrefix ++ toString earlier))
+  let value := (← `(tritonExpr| $held:ident)).raw
+  let assign (operation : Syntax) : MacroM (TSyntax `tritonStmt) :=
+    let operation : TSyntax `tritonExpr := ⟨operation⟩
+    withRef operation `(tritonStmt| $held:ident = $operation:tritonExpr)
+  let args := st.raw.getArgs
+  if let some brace := headerEnd st.raw then
+    -- The parts before the block: a condition, or the bounds of a loop.
+    let some (i, operation, new) := (List.range brace).findSome? fun i =>
+        (innerOperation? value args[i]!).map fun (operation, new) => (i, operation, new)
+      | return none
+    let first ← assign operation
+    let st : TSyntax `tritonStmt := ⟨st.raw.setArg i new⟩
+    -- The condition of a `while` is computed again after each iteration.
+    if args[0]!.isAtom && ["while", "tl.while"].contains args[0]!.getAtomVal.trimAscii.toString then
+      let body := st.raw[brace + 1]
+      return some [first, ⟨st.raw.setArg (brace + 1) (body.setArgs (body.getArgs.push first))⟩]
+    return some [first, st]
+  -- The whole value of an assignment is computed there.
+  let found? := match st with
+    | `(tritonStmt| $_:ident = $whole:tritonExpr) =>
+        if needsAssignment whole.raw then
+          (List.range whole.raw.getNumArgs).findSome? fun i =>
+            (innerOperation? value whole.raw[i]).map fun (operation, new) =>
+              (operation, st.raw.setArg 2 (whole.raw.setArg i new))
+        else innerOperation? value st.raw
+    | _ => innerOperation? value st.raw
+  let some (operation, new) := found? | return none
+  let expands ← try
+      let (_, compute, _, _) ← expandStmt env pinned intPinned fpSource facts st
+      pure !(readsStandIn compute.raw)
+    catch _ => pure Bool.false
+  if expands then return none
+  return some [← assign operation, ⟨new⟩]
+
 partial def expandStmts (env : Env) (pinned intPinned : List String)
     (fpSource : FPSourceContext)
     (facts : StaticBoolFacts) (stmts : List (TSyntax `tritonStmt)) :
@@ -275,6 +350,8 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
       -- Python evaluates the arithmetic on it before Triton sees the statement.
       let st ← resolveStatement env st
       if Returns.isReturn st.raw then return (#[], #[], env, Bool.false)
+      if let some statements ← assignOperation? env pinned intPinned fpSource facts st then
+        return ← expandStmts env pinned intPinned fpSource facts (statements ++ rest)
       -- `a, b = x.shape` names the dimensions.
       if let `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $source:ident) := st then
         if let some dims := shapeOf? env source.getId then

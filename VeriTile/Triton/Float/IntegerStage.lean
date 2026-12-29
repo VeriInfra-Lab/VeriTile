@@ -23,8 +23,9 @@ structure TypedKernel where
   integerStorage : IntegerStorage
   runtimeRegisters : RuntimeRegisters
 
-/-- Exact source-produced marker, bound to its integer register. Other opaque
-operations remain unsupported. Each client proves its exact source AST. -/
+/-- A marker for the integer register `output`, for kernels written with it.
+The DSL reads the register itself. Other opaque operations remain unsupported.
+Each client proves its exact source AST. -/
 def outputRegister : RuntimeRegisters := fun marker =>
   if marker = "runtime compute value `output`" then some "output" else none
 

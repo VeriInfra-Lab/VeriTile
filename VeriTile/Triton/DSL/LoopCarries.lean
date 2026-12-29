@@ -245,7 +245,12 @@ private partial def typeOf (runtime : List Name) (raw : Syntax) : TypeOf :=
     else if head == "(" && args.size == 3 then typeOf runtime raw[1]
     else if ["+", "-", "~"].contains head && args.size == 2 then
       if isStatic runtime raw[1] then .signed (typeOf runtime raw[1]) else typeOf runtime raw[1]
-    else if ["tl.abs(", "tl.exp(", "tl.log(", "tl.sqrt(", "tl.rsqrt("].contains head && args.size == 3 then typeOf runtime raw[1]
+    -- These make a tensor of a number first.
+    else if ["tl.abs(", "tl.to_tensor("].contains head && args.size == 3 then
+      match typeOf runtime raw[1] with
+      | .number type => .named type
+      | type => type
+    else if ["tl.exp(", "tl.log(", "tl.sqrt(", "tl.rsqrt("].contains head && args.size == 3 then typeOf runtime raw[1]
     else if call && (head == "tl.program_id(" || head == "tl.num_programs(") then
       .named "tl.int32"
     else if call && (head == "tl.load(" || head.startsWith "tl.atomic_") then

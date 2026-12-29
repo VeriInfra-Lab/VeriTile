@@ -87,11 +87,7 @@ private def expandIdentRefByName (env : Env) (name : String) : MacroM EOut := do
       pure ⟨term, dtype, shape, some (← fp32ComputeExpr term), some .fp32⟩
   | some .real =>
       pure ⟨term, dtype, shape, some (← fp64ComputeExpr term), some .real⟩
-  | some _ =>
-      pure ⟨term, dtype, shape,
-        some (← `(ComputeExpr.opaque ("runtime compute value `" ++ $s ++ "`"))),
-        lookupComputeDType? env name⟩
-  | none =>
+  | _ =>
       pure ⟨term, dtype, shape, none, none⟩
 
 private partial def nonnegativeIntTermAsNat? (term : TSyntax `term) :
@@ -2663,12 +2659,21 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
     let dtype ← integerDTypeSyntax target.1 target.2
     return some (← `(tritonExpr| (($other)).to($dtype:tritonDType)))
   -- Two written integers become tensors too: `tl.minimum(2, 3)` is an int32
-  -- tensor, and no Python number.
+  -- tensor, and no Python number. A Python Bool takes the type of the integer.
   let numberTensor (e other : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
-    let some (signed, width) := literalTensorType? e | return none
-    if (literalTensorType? other).isNone then return none
-    let dtype ← integerDTypeSyntax signed width
-    return some (← `(tritonExpr| tl.cast($e, $dtype:tritonDType)))
+    if pythonBoolean env other then return ← numberTensor? e
+    let some (signed, width) := literalTensorType? other | return none
+    if pythonBoolean env e then
+      let dtype ← integerDTypeSyntax signed width
+      return some (← `(tritonExpr| tl.cast($e, $dtype:tritonDType)))
+    numberTensor? e
+  -- A named integer beside a written one that makes the result unsigned: its
+  -- own type decides, so it is a tensor first too.
+  let besideUnsigned (e other : TSyntax `tritonExpr) : Bool :=
+    (literalTensorType? other).any (!·.1) && (literalTensorType? e).isNone && unwrittenInteger env e
+  let namedTensor (e other : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
+    if besideUnsigned e other then return some (← `(tritonExpr| tl.cast(tl.to_tensor($e), tl.int32)))
+    return none
   let promoted? : Option (TSyntax `tritonExpr) ← (do
     match stx with
     | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) =>
@@ -2697,11 +2702,15 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
         return none
     | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr)) =>
         if let some a2 ← numberTensor a b then return some (← `(tritonExpr| tl.maximum($a2, $b)))
+        if let some a2 ← namedTensor a b then return some (← `(tritonExpr| tl.maximum($a2, $b)))
+        if let some b2 ← namedTensor b a then return some (← `(tritonExpr| tl.maximum($a, $b2)))
         if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| tl.maximum($a2, $b)))
         if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| tl.maximum($a, $b2)))
         return none
     | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr)) =>
         if let some a2 ← numberTensor a b then return some (← `(tritonExpr| tl.minimum($a2, $b)))
+        if let some a2 ← namedTensor a b then return some (← `(tritonExpr| tl.minimum($a2, $b)))
+        if let some b2 ← namedTensor b a then return some (← `(tritonExpr| tl.minimum($a, $b2)))
         if let some a2 ← convertBeside b a Bool.false then return some (← `(tritonExpr| tl.minimum($a2, $b)))
         if let some b2 ← convertBeside a b Bool.false then return some (← `(tritonExpr| tl.minimum($a, $b2)))
         return none
@@ -2717,32 +2726,58 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
         if let some a2 ← convertBeside b a Bool.true then return some (← `(tritonExpr| $a2 * $b))
         if let some b2 ← convertBeside a b Bool.true then return some (← `(tritonExpr| $a * $b2))
         return none
+    | `(tritonExpr| tl.abs($a:tritonExpr)) =>
+        if let some a2 ← numberTensor? a then return some (← `(tritonExpr| tl.abs($a2)))
+        return none
+    -- `tl.where` gives two Python integers their common type and then puts
+    -- each into it (`binary_op_type_checking_impl`).
+    | `(tritonExpr| tl.where($c:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
+        -- A named integer must fit the unsigned type, as beside a tensor.
+        if besideUnsigned a b then
+          if let some b2 ← numberTensor? b then return some (← `(tritonExpr| tl.where($c, $a, $b2)))
+        if besideUnsigned b a then
+          if let some a2 ← numberTensor? a then return some (← `(tritonExpr| tl.where($c, $a2, $b)))
+        if let (some ta, some tb) := (literalTensorType? a, literalTensorType? b) then
+          if !(promoteIntegerTypes ta tb).1 then
+            for branch in [a, b] do
+              if (integerLiteral? branch).any (· < 0) then
+                Macro.throwErrorAt branch ("tl.where: the other integer makes the result unsigned, and Triton rejects " ++
+                  "a negative Python integer beside an unsigned one. Convert one of them, for example with tl.full([], x, tl.int64)")
+        return none
     -- `tl.umulhi` makes a Python integer a tensor of its own type and
     -- promotes the two operands.
     | `(tritonExpr| tl.umulhi($a:tritonExpr, $b:tritonExpr)) =>
         for operand in [a, b] do
           let accepted : Bool := match operandInteger? env operand with
             | some (.tensor _ width) => decide (width ≥ 32)
-            | some .bool => Bool.false
+            | some .bool => pythonBoolean env operand && !(pythonBoolean env a && pythonBoolean env b)
             | _ => Bool.true
           unless accepted do
             Macro.throwErrorAt operand "tl.umulhi: Triton takes int32, int64, uint32 and uint64 operands"
-        let typed (tensor literal : TSyntax `tritonExpr) :
-            MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
-          if integerType? env literal != some .python then return none
-          let some own := literalTensorType? literal | return none
-          let some other := tensorIntegerType? env tensor | return none
-          let target := promoteIntegerTypes other own
-          let ownDType ← integerDTypeSyntax own.1 own.2
-          let targetDType ← integerDTypeSyntax target.1 target.2
-          let literal2 ← if own == target then `(tritonExpr| tl.full([], $literal, $ownDType:tritonDType))
-            else `(tritonExpr| (tl.full([], $literal, $ownDType:tritonDType)).to($targetDType:tritonDType))
-          let tensor2 ← if other == target then pure tensor
-            else `(tritonExpr| (($tensor)).to($targetDType:tritonDType))
-          return some (tensor2, literal2)
-        if let some (a2, b2) ← typed a b then return some (← `(tritonExpr| tl.umulhi($a2, $b2)))
-        if let some (b2, a2) ← typed b a then return some (← `(tritonExpr| tl.umulhi($a2, $b2)))
-        return none
+        -- The type of the tensor that an operand is or becomes; a named
+        -- integer is an int32 tensor, and a Python Bool takes the type beside
+        -- it.
+        let own (e : TSyntax `tritonExpr) : Option (Bool × Nat) :=
+          if integerType? env e == some .python then
+            literalTensorType? e <|> (if unwrittenInteger env e then some (Bool.true, 32) else none)
+          else if pythonBoolean env e then some (Bool.false, 1)
+          else tensorIntegerType? env e
+        let some (ownA, ownB) := (own a).bind fun x => (own b).map fun y => (x, y) | return none
+        let number (e : TSyntax `tritonExpr) : Bool := integerType? env e == some .python
+        unless number a || number b || pythonBoolean env a || pythonBoolean env b || ownA.1 != ownB.1 do return none
+        let target := promoteIntegerTypes ownA ownB
+        let targetDType ← integerDTypeSyntax target.1 target.2
+        let operand (e : TSyntax `tritonExpr) (type : Bool × Nat) : MacroM (TSyntax `tritonExpr) := do
+          if number e then
+            let dtype ← integerDTypeSyntax type.1 type.2
+            let tensor ← if (literalTensorType? e).isSome then `(tritonExpr| tl.full([], $e, $dtype:tritonDType))
+              else `(tritonExpr| tl.cast(tl.to_tensor($e), $dtype:tritonDType))
+            if type == target then return tensor else `(tritonExpr| ($tensor).to($targetDType:tritonDType))
+          else if pythonBoolean env e then `(tritonExpr| tl.cast($e, $targetDType:tritonDType))
+          else if type == target then return e else `(tritonExpr| (($e)).to($targetDType:tritonDType))
+        let a2 ← operand a ownA
+        let b2 ← operand b ownB
+        return some (← `(tritonExpr| tl.umulhi($a2, $b2)))
     | _ => return none)
   if let some promoted := promoted? then return ← expandExprCore env promoted
   if let some converted ← namedIntegerOperand? env stx then return ← expandExprCore env converted
@@ -3762,7 +3797,7 @@ partial def expandConversion (env : Env) (stx : TSyntax `tritonExpr) : MacroM EO
         | some computeTerm => pure computeTerm
         | none => `(ComputeExpr.alg $realTerm)
       pure ⟨← `(Op.ref TileDType.int $sh "__compute_llrint_unprojected__"),
-        .int, e'.shape, some (← `(ComputeExpr.llrint $argCompute)), some .int⟩
+        .int, e'.shape, some (← `(ComputeExpr.llrint $argCompute)), none⟩
   | `(tritonExpr| float ($n:num)) => do
       unless n.getNat == 0 do
         Macro.throwError "float(integer): only the exact builtin literal float(0) is supported"
