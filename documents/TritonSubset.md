@@ -457,7 +457,7 @@ An operand of a type that Triton 3.7.1 rejects is rejected here as well
   pointer argument. `tl.zeros_like` takes a tensor, `tl.assume` a Bool, and
   `tl.reduce_or` needs its `axis`.
 - A condition is an integer, a Bool or a tensor, never a Python float: `if 1.5:`
-  is rejected. `and` and `or` give the operand at which Triton stops, so
+  is rejected, and so is `if n / 2:` for a constexpr `n`. `and` and `or` give the operand at which Triton stops, so
   `if a > 0 and 0.0:` is rejected too, and `if 1.5 and a > 0:` is accepted.
 - The condition of `tl.static_assert` must be known when the kernel is
   compiled. One on constexpr arguments stays in the kernel: for arguments
@@ -1961,7 +1961,10 @@ Supported stores:
   false mask times an infinity or a NaN is NaN, and times a negative number
   is -0. `x.to(tl.int1)` is `x != 0`, also on a load, and a Bool converts to any integer or
   floating type as 0 or 1. Comparisons between Bool values compare 0 and 1.
-  A Bool beside a value of an unsigned type becomes that type. `True` and
+  A Bool beside a value of an unsigned type becomes that type. A Bool that is
+  known when the kernel is compiled (a constexpr, `n > 3`) is Python's: beside
+  another constant or an integer tensor it is the integer 0 or 1, so
+  `(n > 3) + (n > 5)` may be 2, and beside a Bool tensor it is a Bool. `True` and
   `False` are Bool constants and follow the same rules, so `i + True` adds 1
   and `c & True` is `c`. `tl.maximum` of two Bool values is disjunction and
   `tl.minimum` conjunction. `tl.max` of a Bool tensor is the int32 maximum of
@@ -2568,7 +2571,8 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `tl.cast(x, dtype, bitcast=True)` between two 16-bit or two 64-bit types, and between two 8-bit types | The bit patterns are written down for the 32-bit types, and for int8 to `float8e5`. | |
 | `%` on fp64 | The remainder is defined at fp32. | |
 | Arithmetic whose operands are all Python constants, written with a function or `**`: `tl.add(1, 1)`, `2 ** 3`, `max(True, 1)`, which is `True`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, `//`, `%` and `tl.cdiv` of integers, and `&`, `\|`, `^`, `~`, `<<` and `>>` of integers; `True` is 1 in them. | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
-| `-c` and `~c` of a constexpr Bool `c` that is a comparison of floats or strings or is written with `&`, `\|` or `^` | In Python they are integers, 0 or -1 and -1 or -2. The DSL computes them for Bool constexprs, `True`, `False`, and comparisons of integers. | `(-1 if c else 0)`, `(-2 if c else -1)` |
+| `-c`, `~c`, `c + 1` and other arithmetic of integers on a constexpr Bool `c` that is a comparison of floats | In Python it is the integer 0 or 1. The DSL computes it for Bool constexprs, `True`, `False`, comparisons of integers and strings, and `not`, `and`, `or`, `&`, `\|`, `^` of these. | `(1 if c else 0)` for `c` |
+| `-` and `~` of `c or t` and of `c and t`, for a constexpr Bool `c` and a Bool tensor `t` | Where `c` decides, the value is a Python Bool, whose negation is an integer; elsewhere it is a Bool tensor, whose negation is a Bool. One Lean definition covers both. | `v = c or t`, then `-v`; `-(True and t)` is accepted |
 | `<<`, `>>` of a Bool by a Bool | The shifts are defined on the integer types, and a Bool count of `True` is the full width, for which the result is undefined. | the value `.to(tl.int32)` |
 | `//` and `%` of two Bools, `tl.min` of a Bool tensor, a Bool `other=` for a load of floats | Arithmetic with a Bool as a number. | `.to(tl.int32)` first; the number `1` for `other=True` |
 | A Bool as a bound of `range` | A range counts with an integer. | `.to(tl.int32)` first |
@@ -2580,7 +2584,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | A name of the DSL's own beside the variable that it is made for: `__tuple_t_0` beside a tuple `t` | The reader gives such names to values it holds, such as the components of a tuple. | another name |
 | `X and c`, `X or c`, `not X`, `if X:` on a pointer; `tl.to_tensor(X)`; `X.to(tl.int64)`; a pointer stored to int64 memory, `tl.store(L, X)` | A pointer is a region and an offset, not a number. | `X + i` in place |
 | `assert c, m` and `tl.static_assert(c, m)` with a message `m` that is not one string or f-string | A message has no meaning in the model, so the reader takes its text only. | one string |
-| `(n > 3) + (n > 5)`: a sum or a difference of two comparisons of constexprs | Python gives an integer, and the DSL has no Python integer made from Bools with a name. | an `if` on the constexprs |
+| `b and n`, `b or n`, `min(b, n)`, `max(b, n)` for a constexpr Bool `b` and an integer constexpr or a number `n` | Python gives one of the two, a Bool or a number, and the DSL needs one type for every value of the constexprs. | `(n if b else 0)` for `b and n`, `(1 if b else n)` for `b or n` |
 | `K and tl.atomic_add(p, 1) > 0` in a helper function, for a parameter `K` | Whether the atomic runs depends on whether the call gives a constant for `K`; one body stands for every call. | an `if` statement |
 | `x.shape` and `x.dtype` as a value (`s = x.shape`, `t = x.dtype`) | A shape or a type is known when the kernel is read and is not a value of the model. | `x.shape[0]` or `a, b = x.shape`; `x.to(y.dtype)` |
 | `tl.expand_dims(m, (0, -1))`, several axes of which some are negative and some are not, or that are names | Their order depends on the rank of `m`, which the reader of a call does not know. | one call for each axis |

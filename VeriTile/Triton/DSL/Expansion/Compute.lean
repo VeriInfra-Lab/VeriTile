@@ -350,7 +350,7 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     if a'.dtype == .bool && b'.dtype == .bool && oneBit then
       if compileTimeConstant env a && compileTimeConstant env b then
         Macro.throwErrorAt a (ctx ++ ": the DSL does not add two Bools that are Python constants, whose sum is the integer 0, 1 or 2; write the integer")
-      return ← expandExpr env (← `(tritonExpr| (($a) & ~($b)) | (~($a) & ($b))))
+      return ← expandExpr env (← `(tritonExpr| (($a) & (not ($b))) | ((not ($a)) & ($b))))
     -- Beside a value of an unsigned type the Bool becomes that type.
     let unsignedType (width : Nat) : MacroM (TSyntax `tritonDType) :=
       if width == 8 then `(tritonDType| tl.uint8) else if width == 16 then `(tritonDType| tl.uint16)
@@ -1303,12 +1303,15 @@ partial def expandCmp (expandExpr : ExprExpander) (env : Env) (ctx : String) (op
 
 partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) (cmp : TSyntax `term)
     (a b : TSyntax `tritonExpr) : MacroM EOut := do
+  -- Python's `min` and `max` give one of the two, a Bool or a number.
+  let mixed := (ctx == "min" || ctx == "max") && pythonBoolean env a != pythonBoolean env b
+  if (boolLiteralSyntax env a && writtenConstant env b) || (writtenConstant env a && boolLiteralSyntax env b) ||
+      (mixed && (pythonBoolean env a || writtenConstant env a) && (pythonBoolean env b || writtenConstant env b)) then
+    Macro.throwError s!"{ctx}: Python computes this value of a Bool and a number before the kernel exists; write the value"
   let a' ← expandExpr env a
   let b' ← expandExpr env b
   if let some (a2, b2) ← narrowBesideIntegerTensor env a b a' b' Bool.false then
     return ← expandMinMax expandExpr env ctx cmp a2 b2
-  if (boolLiteralSyntax env a && writtenConstant env b) || (writtenConstant env a && boolLiteralSyntax env b) then
-    Macro.throwError s!"{ctx}: Python computes this value of a Bool and a number before the kernel exists; write the value"
   -- On two Bool values the maximum is disjunction and the minimum is
   -- conjunction: Triton compares them as one-bit unsigned integers.
   if a'.dtype == .bool && b'.dtype == .bool then

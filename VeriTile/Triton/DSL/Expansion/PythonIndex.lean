@@ -52,7 +52,7 @@ def indexExpression (env : Env) (e : TSyntax `tritonExpr) : Bool :=
     integerType? env e == some .python
 
 /-- Whether `e` is a Python integer that kernel operations would compute with
-another meaning: one with a part `~x`, `-b` of a Python Bool, `x << y`, `x >> y`, `x & y`, `x | y`,
+another meaning: one with a part `~x`, arithmetic on a Python Bool, `x << y`, `x >> y`, `x & y`, `x | y`,
 `x ^ y`, a conditional expression or a division by a written zero, which
 `Constants.evaluate` left in place. A conditional expression that is no part of a
 computation is not one. -/
@@ -60,12 +60,15 @@ partial def computedInteger (env : Env) (e : TSyntax `tritonExpr) : Bool :=
   let rec foreign (raw : Syntax) : Bool :=
     (match (⟨raw⟩ : TSyntax `tritonExpr) with
       | `(tritonExpr| -$e:tritonExpr) => pythonBoolean env e
+      | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+      | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => pythonBoolean env a || pythonBoolean env b
       | `(tritonExpr| ~$_:tritonExpr)
       | `(tritonExpr| $_:tritonExpr << $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >> $_:tritonExpr)
       | `(tritonExpr| $_:tritonExpr & $_:tritonExpr) | `(tritonExpr| $_:tritonExpr | $_:tritonExpr)
       | `(tritonExpr| $_:tritonExpr ^ $_:tritonExpr) => Bool.true
       | `(tritonExpr| $_:tritonExpr // $b:tritonExpr) | `(tritonExpr| $_:tritonExpr % $b:tritonExpr)
-      | `(tritonExpr| tl.cdiv($_:tritonExpr, $b:tritonExpr)) => literalInteger? b == some 0
+      | `(tritonExpr| tl.cdiv($_:tritonExpr, $b:tritonExpr)) =>
+          raw.getArgs.any (fun arg => !arg.isAtom && pythonBoolean env ⟨arg⟩) || literalInteger? b == some 0
       | e => Constants.isChoice e) || raw.getArgs.any foreign
   !Constants.isChoice e && (pythonConstant? e).isNone && foreign e.raw && certainPythonInteger env e
 
@@ -130,9 +133,19 @@ mutual
 constexpr names are. -/
 private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) :
     MacroM (Option IndexNumber) := do
+  let ofBoolean (condition : TSyntax `tritonExpr) (whenTrue whenFalse : TSyntax `term) (natural : Bool) :
+      MacroM (Option IndexNumber) := do
+    let some test ← indexCondition? env condition
+      | Macro.throwErrorAt e "Python computes on a Bool as an integer, and the DSL does not compute this one; \
+          write the integer, for example `(1 if c else 0)`"
+    return some ⟨← `(Op.ite $test $whenTrue $whenFalse), natural, none⟩
+  -- A Python Bool is the integer 0 or 1 in arithmetic.
+  let operand (e : TSyntax `tritonExpr) : MacroM (Option IndexNumber) := do
+    if pythonBoolean env e then ofBoolean e (← `(Op.constNat 1)) (← `(Op.constNat 0)) Bool.true
+    else indexNumber? env e
   let both (a b : TSyntax `tritonExpr) (build : IndexNumber → IndexNumber → MacroM IndexNumber) := do
-    let some x ← indexNumber? env a | return none
-    let some y ← indexNumber? env b | return none
+    let some x ← operand a | return none
+    let some y ← operand b | return none
     some <$> build x y
   let arith (op : TSyntax `term) (natural : Bool) (x y : IndexNumber) : MacroM IndexNumber := do
     if natural && x.natural && y.natural then
@@ -186,12 +199,7 @@ private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) :
       Macro.throwErrorAt e (if indexExpression env e then indexRangePrefix ++ limit else limit)
     let (a, b) := (x.term, y.term)
     return ⟨← `($op Broadcast.nil $a $b), Bool.true, none⟩
-  let ofBoolean (condition : TSyntax `tritonExpr) (whenTrue whenFalse : TSyntax `term) :
-      MacroM (Option IndexNumber) := do
-    let some test ← indexCondition? env condition
-      | Macro.throwErrorAt e "the DSL does not compute `-` and `~` of this Python Bool, which are integers in Python; \
-          write the integer, for example `(-1 if c else 0)`"
-    return some ⟨← `(Op.ite $test $whenTrue $whenFalse), Bool.false, none⟩
+  if pythonBoolean env e then return none
   match e with
   | `(tritonExpr| $n:num) => return some ⟨← `(Op.constNat $n), Bool.true, some n.getNat⟩
   | `(tritonExpr| ($e:tritonExpr)) => indexNumber? env e
@@ -215,7 +223,7 @@ private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) :
       if mentionsCallValue t then return none
       return some ⟨← `(Op.constNat $t), Bool.true, none⟩
   | `(tritonExpr| -$e:tritonExpr) =>
-      if pythonBoolean env e then return ← ofBoolean e (← `(Op.constInt (-1))) (← `(Op.constInt 0))
+      if pythonBoolean env e then return ← ofBoolean e (← `(Op.constInt (-1))) (← `(Op.constInt 0)) Bool.false
       let some x ← indexNumber? env e | return none
       if let some n := x.literal then
         let magnitude := Syntax.mkNumLit (toString n.natAbs)
@@ -252,7 +260,7 @@ private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) :
   | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) => both a b (bitwise (← `(Op.bitOr)))
   | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) => both a b (bitwise (← `(Op.bitXor)))
   | `(tritonExpr| ~$e:tritonExpr) =>
-      if pythonBoolean env e then return ← ofBoolean e (← `(Op.constInt (-2))) (← `(Op.constInt (-1)))
+      if pythonBoolean env e then return ← ofBoolean e (← `(Op.constInt (-2))) (← `(Op.constInt (-1))) Bool.false
       let some x ← indexNumber? env e | return none
       let value ← x.signed
       return some ⟨← `(Op.sub NumericDType.int Broadcast.nil (Op.constInt (-1)) $value), Bool.false, none⟩
@@ -273,9 +281,13 @@ private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) :
 /-- A condition that Triton knows when it compiles, as a Bool register. -/
 private partial def indexCondition? (env : Env) (c : TSyntax `tritonExpr) :
     MacroM (Option (TSyntax `term)) := do
+  let operand (e : TSyntax `tritonExpr) : MacroM (Option IndexNumber) := do
+    unless pythonBoolean env e do return ← indexNumber? env e
+    let some test ← indexCondition? env e | return none
+    return some ⟨← `(Op.ite $test (Op.constNat 1) (Op.constNat 0)), Bool.true, none⟩
   let compared (a b : TSyntax `tritonExpr) (op : TSyntax `term) : MacroM (Option (TSyntax `term)) := do
-    let some x ← indexNumber? env a | return none
-    let some y ← indexNumber? env b | return none
+    let some x ← operand a | return none
+    let some y ← operand b | return none
     if x.natural && y.natural then
       let (a, b) := (x.term, y.term)
       return some (← `($op ComparableDType.nat Broadcast.nil $a $b))
@@ -302,6 +314,23 @@ private partial def indexCondition? (env : Env) (c : TSyntax `tritonExpr) :
       let some x ← indexCondition? env a | return none
       let some y ← indexCondition? env b | return none
       return some (← `(Op.ite $x (Op.constBool Bool.true) $y))
+  | `(tritonExpr| ($a:tritonExpr if $test:tritonExpr else $b:tritonExpr)) =>
+      let some test ← indexCondition? env test | return none
+      let some x ← indexCondition? env a | return none
+      let some y ← indexCondition? env b | return none
+      return some (← `(Op.ite $test $x $y))
+  | `(tritonExpr| $a:tritonExpr & $b:tritonExpr) | `(tritonExpr| $a:tritonExpr | $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr) =>
+      unless pythonBoolean env c do
+        let some x ← indexNumber? env c | return none
+        let value ← x.signed
+        return some (← `(Op.ne ComparableDType.int Broadcast.nil $value (Op.constInt 0)))
+      let some x ← indexCondition? env a | return none
+      let some y ← indexCondition? env b | return none
+      match c with
+      | `(tritonExpr| $_:tritonExpr & $_:tritonExpr) => return some (← `(Op.ite $x $y (Op.constBool Bool.false)))
+      | `(tritonExpr| $_:tritonExpr | $_:tritonExpr) => return some (← `(Op.ite $x (Op.constBool Bool.true) $y))
+      | _ => return some (← `(Op.ite $x (Op.boolNot $y) $y))
   | `(tritonExpr| $i:ident == $s:str) =>
       unless named i do return none
       return some (← `(Op.constBool ($i:ident == $s)))
