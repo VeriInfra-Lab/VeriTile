@@ -177,8 +177,9 @@ under these premises, which a claim about a compiled kernel must state:
   `tl.fdiv(x, y)` is the same instruction as `/`, also with
   `ieee_rounding=True`, which Triton 3.7.1 ignores; it takes two fp32 or two
   fp64 operands (fp16 and bf16 do not compile, integers are rejected). A Python
-  float there is an fp32 tensor; as one branch of a choice on constexprs beside
-  an fp64 operand it has no value. Likewise
+  float there is an fp32 tensor. A branch of a choice on constexprs whose type is
+  not that of the other operand has no value, since Triton rejects the kernel
+  there. Likewise
   `tl.exp`, `tl.sqrt`, `tl.rsqrt` and `tl.exp2` lower to approximate
   instructions and `tl.sqrt_rn` is the rounded root. `tl.log`, `tl.log2`, `tl.sin`,
   `tl.cos` and `tl.erf` compile to inline polynomial code (`fma.rn.ftz.f32`
@@ -718,8 +719,7 @@ never a rejection of the kernel. The rules:
   make tensors of Python numbers: the result of `tl.abs(3.5)` and of
   `tl.maximum(True, 2.5)` is an fp32 tensor, and a loop or an `if` that gives
   the variable another type is rejected. `tl.maximum(True, False)` is a Bool
-  tensor. A float outside the normal fp32 range is an fp64 tensor there, in
-  `tl.clamp` and in a comparison (`tests/lean/WrittenIntegerTensors.lean`).
+  tensor (`tests/lean/WrittenIntegerTensors.lean`).
 - A Python integer outside 64 bits is rejected wherever it becomes a tensor:
   beside a tensor, assigned, stored, as `other=`, as a pointer offset.
   Python arithmetic on Python integers has no such limit.
@@ -1498,8 +1498,11 @@ Supported stores:
   composition's result type, as in Triton. The two bounds are promoted with
   each other before they meet `x`: beside an fp32 bound the integer bound 2049
   stays 2049 for an fp16 `x`, and beside an fp16 bound it is 2048 for an fp32
-  `x`. An integer `x` takes the type of the bounds; with only integer bounds it
-  is rejected, as in Triton.
+  `x`. Of two integer bounds a negative one becomes unsigned where their common
+  type is: with the bounds -1 and 3000000000 the lower one is 4294967295 and the
+  result is 3000000000 for every `x`. A constexpr name in such a pair is int32,
+  and has no value outside it. An integer `x`, also a written one, takes the type
+  of the bounds; with only integer bounds it is rejected, as in Triton.
 - `tl.abs` accepts integers (on the mathematical integer carrier).
 - `tl.sqrt_rn` on fp32 is the correctly rounded root, a different operation
   from `tl.sqrt` (an unspecified function, since Triton's instruction is
@@ -1629,10 +1632,13 @@ Supported stores:
   `h * 8`).
 - **A Python float outside the normal fp32 range is an fp64 tensor** where Triton
   makes a tensor of it alone (`to_tensor_type`): in an assignment (`r = 1e40`,
-  after which `x * r` is fp64 arithmetic), a comparison, `tl.maximum` and the
-  like, a stored value, `other=` and the operand of an atomic. Zero is an fp32
-  tensor. In arithmetic (`x * 1e40`) the literal is a constant of the type of
-  the tensor beside it.
+  after which `x * r` is fp64 arithmetic), a comparison, `tl.maximum`, `tl.clamp`,
+  `tl.fdiv` and the like, `tl.cast`, a stored value, `other=` and the operand of an
+  atomic. In arithmetic and as a branch of `tl.where` the literal has the type of
+  a floating tensor beside it (`x * 1e40`); beside an integer tensor, and in
+  `tl.where` beside another number, the result is fp64. Zero is an fp32 tensor.
+  This is decided from the written number: a product with a named number
+  (`n * 1e-50`) counts as an fp32 value.
 - **A bf16 or fp16 tensor is compared in fp32** with a Python number or an
   fp32 tensor: Triton makes the number an fp32 constant and widens the
   tensor.
@@ -2801,6 +2807,11 @@ rejected, not ignored.
   *Why:* the operations are opaque by design; which rules hold for them is
   decided by numerical tests on the GPU, not derived from a bit-level
   definition.
+- **A float result too large for its type.** Triton gives an infinity where a
+  value is beyond the largest number of its type (`x * 1e30` for a large fp32
+  `x`, `tl.cast(1e39, tl.float32)`); the model keeps the real number.
+  *Why:* an operation is its exact result followed by an opaque rounding, and
+  that rounding has no largest number.
 - **A named integer constant has type int32 unless the kernel states another
   one**, where Triton types a constant by its value: in a comparison,
   `tl.maximum`, `tl.minimum`, both branches of `tl.where`, a branch of

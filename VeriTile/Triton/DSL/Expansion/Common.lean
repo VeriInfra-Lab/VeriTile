@@ -2488,24 +2488,6 @@ def numberTensor? (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExp
   let dtype ← integerDTypeSyntax signed width
   return some (← `(tritonExpr| tl.cast($e, $dtype:tritonDType)))
 
-/-- A written float outside the normal fp32 range is an fp64 tensor for the
-functions that make tensors of their operands (`to_tensor_type`), and in a
-comparison with a tensor. `none` when `stx` has no such operand. -/
-def doubleNumbers? (stx : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
-  let args := stx.raw.getArgs
-  let comparison := args.size == 3 && args[1]!.isAtom &&
-    ["<", ">", "<=", ">=", "==", "!="].contains (args[1]!.getAtomVal.trimAscii.toString) &&
-    [args[0]!, args[2]!].any fun arg => (pythonConstant? ⟨arg⟩).isNone
-  unless comparison || takesTensors stx || ["tl.clamp(", "tl.fdiv("].contains (calledFunction stx) do return none
-  let double (arg : Syntax) : Bool := match pythonConstant? ⟨arg⟩ with
-    | some (Bool.true, n, d) => n != 0 && (pythonFloatAsFP32? n.natAbs d).isNone
-    | _ => Bool.false
-  unless args.any double do return none
-  let args ← args.mapM fun arg => do
-    let e : TSyntax `tritonExpr := ⟨arg⟩
-    if double arg then return (← `(tritonExpr| tl.full([], $e, tl.float64))).raw else return arg
-  return some ⟨stx.raw.setArgs args⟩
-
 /-- A value of a signed Triton type that the library holds as a natural
 number: the program index, the grid size, an argument of the call, `tl.arange`, the index of a `range`
 loop, and arithmetic and choices on these that stay nonnegative. -/

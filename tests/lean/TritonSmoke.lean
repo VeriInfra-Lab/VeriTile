@@ -2113,7 +2113,7 @@ def slashCalls (X B : RegionName) : ComputeKernel := triton (X : *fp32, B : *fp3
 
 example (X B : RegionName) : fdivCalls X B = slashCalls X B := rfl
 
-/-- error: tl.fdiv: operands must both be fp32 or both fp64 (a Python float beside fp32); Triton rejects integer operands and does not compile fp16 or bf16 -/
+/-- error: tl.fdiv: operands must both be fp32 or both fp64 (a Python float is fp32, or fp64 outside the normal fp32 range); Triton rejects integer operands and does not compile fp16 or bf16 -/
 #guard_msgs (error) in
 def fdivInteger (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)

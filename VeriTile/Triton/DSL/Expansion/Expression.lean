@@ -2049,7 +2049,8 @@ partial def typedNumberChoice? (env : Env) (use : NumberUse) (others : List (TSy
           unless floating && rank == 2 && !computes do return ← perPath
         if let some (rank, _) ← floatingType? env other then beside := some (max rank (beside.getD 0))
       let some rank := beside
-        | if allIntegers || (integers.isEmpty && tensors.isEmpty) then return none else return ← perPath
+        | if allIntegers || (integers.isEmpty && tensors.isEmpty && !floats.any isFloat64Number) then return none
+          else return ← perPath
       if tensors.isEmpty then
         unless rank == 3 || (!(use matches .quotient) && rank < 2 && !numbers.all heldByNarrowFloats) do return none
       else if rank == 2 && allFP32 then return none
@@ -2084,10 +2085,6 @@ partial def typedNumberOperand? (env : Env) (stx : TSyntax `tritonExpr) : MacroM
   let args := stx.raw.getArgs
   let replaced (i : Nat) (use : NumberUse) (others : List (TSyntax `tritonExpr)) := do
     let operand : TSyntax `tritonExpr := ⟨args[i]!⟩
-    -- A number there is a tensor first, and fp64 where fp32 cannot hold it.
-    if use matches .comparison | .extremum | .conversion then
-      unless !others.isEmpty && others.all (isPythonNumber env) do
-        if let some tensor ← float64Tensor? operand then return some (⟨stx.raw.setArg i tensor.raw⟩ : TSyntax `tritonExpr)
     let some typed ← typedNumberChoice? env use others operand | return none
     return some (⟨stx.raw.setArg i typed.raw⟩ : TSyntax `tritonExpr)
   let among (use : NumberUse) (places : List Nat) := do
@@ -2253,6 +2250,51 @@ partial def floatingType? (env : Env) (e : TSyntax `tritonExpr) :
       else if out.computeDType? == some .real then return some (3, ← `(tritonDType| tl.float64))
       else return none
   | _ => return none
+
+/-- The same for an operand of a function that takes tensors: a Python float is the
+tensor that Triton makes of it. -/
+partial def floatingOperandType? (env : Env) (e : TSyntax `tritonExpr) :
+    MacroM (Option (Nat × TSyntax `tritonDType)) := do
+  if floatConstantSyntax e || (namedPythonFloat? e).isSome then
+    let rank := if isFloat64Number e then 3 else 2
+    return some (rank, ← floatDTypeOfRank rank)
+  floatingType? env e
+
+/-- The operand of `tl.floor` or `tl.ceil` as a value computed in fp32 or fp64. -/
+partial def roundedOperand (env : Env) (name : String) (x : TSyntax `tritonExpr) :
+    MacroM (TSyntax `tritonExpr × EOut) := do
+  let numbers := ((staticValues? env x).getD [x]).all (isPythonNumber env)
+  let x ← if numbers then `(tritonExpr| tl.full([], $x, tl.float32)) else pure x
+  let out ← expandExpr env x
+  let (x, out) ← if out.dtype == .fp32 then do
+      let x ← `(tritonExpr| tl.cast($x, tl.float32))
+      pure (x, ← expandExpr env x)
+    else pure (x, out)
+  unless out.dtype == .real && [some .fp32, some .real].contains out.computeDType? do
+    Macro.throwError (name ++ ": Triton accepts fp32 or fp64 operands only")
+  return (x, out)
+
+/-- The bounds of `tl.clamp` where both are integers. Triton promotes them with each
+other before they meet the value, so a negative one becomes the unsigned number of its
+bits where the common type is unsigned. A number without a written value beside a
+bound that may differ in sign from it is int32, or has no value here. -/
+partial def integerBounds (env : Env) (lo hi : TSyntax `tritonExpr) :
+    MacroM (TSyntax `tritonExpr × TSyntax `tritonExpr) := do
+  let unwritten (e : TSyntax `tritonExpr) : Bool := operandInteger? env e == some .python && (literalInteger? e).isNone
+  let type? (e : TSyntax `tritonExpr) : Option IntegerType :=
+    if boolLiteralSyntax env e then some .bool else (operandInteger? env e).map (·.asTensor e)
+  let negative (e : TSyntax `tritonExpr) : MacroM Bool := do
+    if unwritten e then return (← namedPythonInteger? env e).all fun (_, natural) => !natural
+    if let some value := literalInteger? e then return value < 0
+    return type? e matches some (.tensor Bool.true _)
+  let unsigned (e : TSyntax `tritonExpr) : Bool := unwritten e || type? e matches some (.tensor Bool.false _)
+  unless ((← negative lo) && unsigned hi) || ((← negative hi) && unsigned lo) do return (lo, hi)
+  let some (.tensor signed width) := (type? lo).bind fun a => (type? hi).bind (promoteTensorTypes a) | return (lo, hi)
+  let common ← integerDTypeSyntax signed width
+  let convert (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+    let tensor ← if unwritten e then `(tritonExpr| tl.__python_integer($e, tl.int32)) else pure e
+    if !signed && (← negative e) then `(tritonExpr| tl.cast($tensor, $common:tritonDType)) else return tensor
+  return (← convert lo, ← convert hi)
 
 /-- The operands of `tl.fma(x, y, z)` converted as Triton 3.7.1 converts them:
 each is a tensor first, then `x` and `y` are promoted, then `z` with each. So
@@ -2736,7 +2778,9 @@ partial def checkStaticChoiceOperand (env : Env) (stx : TSyntax `tritonExpr) : M
     | `(tritonExpr| ($_:tritonExpr)) | `(tritonExpr| -$_:tritonExpr)
     | `(tritonExpr| ($_:tritonExpr if $_:tritonExpr else $_:tritonExpr))
     | `(tritonExpr| tl.implicit_store_cast($_:tritonExpr, $_:tritonDType))
-    | `(tritonExpr| tl.cast($_:tritonExpr, $_:tritonDType)) => Bool.true
+    | `(tritonExpr| tl.cast($_:tritonExpr, $_:tritonDType))
+    -- It promotes nothing, and has no value where the types differ.
+    | `(tritonExpr| tl.fdiv($_:tritonExpr, $_:tritonExpr)) => Bool.true
     | e => (methodCast? e).isSome
   unless keepsPaths || (← numberOrFloatingTensor? env stx).isSome do
     for i in [0:operands.length] do
@@ -2811,8 +2855,8 @@ partial def expandPythonForm? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (
         unless x.out.shape.sameLengths y.out.shape do
           Macro.throwErrorAt a ("conditional expression: under a condition that is a tensor the " ++
             "two branches must have one shape; Triton rejects this (inconsistent types)")
-        let floatRank (e : TSyntax `tritonExpr) : MacroM (Option Nat) := do
-          if floatConstantSyntax e then return some 2 else return (← floatingType? env e).map (·.1)
+        let floatRank (e : TSyntax `tritonExpr) : MacroM (Option Nat) :=
+          return (← floatingOperandType? env e).map (·.1)
         if let (some x, some y) := (← floatRank a2, ← floatRank b2) then
           unless x == y do
             Macro.throwErrorAt a ("conditional expression: under a condition that is a tensor the " ++
@@ -2826,6 +2870,7 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
   if dividesByZero env stx then
     -- Python has no quotient there. `rejectZeroDivision` rejects the ones on every path.
     return ⟨← `(Op.intToReal (Op.intRequire (Op.constBool Bool.false) (Op.constInt 0))), .real, SInfo.scalar, none, none⟩
+  if let some typed ← doubleNumbers? env stx then return ← expandExprCore env typed
   if let some typed ← typedNumberOperand? env stx then return ← expandExprCore env typed
   checkStaticChoiceOperand env stx
   if let some random ← expandRandomLibraryExpr? env stx then return random
@@ -2836,7 +2881,6 @@ partial def expandExprCore (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
   if let some typed ← typeNumberBesideUnsigned? env stx then return ← expandExprCore env typed
   if let some shifted ← shiftByBool? env stx then return ← expandExprCore env shifted
   checkPythonIntegerBesideTensor env stx
-  if let some typed ← doubleNumbers? stx then return ← expandExprCore env typed
   -- Triton 3.7.1 makes both operands of a comparison, `tl.maximum` and
   -- `tl.minimum` tensors and promotes them. A written integer of an unsigned type
   -- (2^31 and above) converts a signed, a narrower or a Bool operand to that
@@ -3363,46 +3407,39 @@ partial def expandFloatFunction (env : Env) (stx : TSyntax `tritonExpr) : MacroM
   | `(tritonExpr| tl.fdiv($a:tritonExpr, $b:tritonExpr)) => do
       -- Triton 3.7.1's `fdiv` converts both operands to tensors, requires
       -- floating types and emits the same instruction as `/`: `div.full.f32`
-      -- on fp32 and `div.rn.f64` on fp64. fp16 and bf16 do not compile, and a
-      -- Python integer becomes an int32 tensor, which is rejected.
-      if floatConstantSyntax a && floatConstantSyntax b then
-        return ← expandExpr env (← `(tritonExpr| tl.fdiv(tl.full([], $a, tl.float32), $b)))
-      let a' ← expandExpr env a
-      let b' ← expandExpr env b
-      let floatLiteral (stx : TSyntax `tritonExpr) : Bool :=
-        match stx with
-        | `(tritonExpr| $_:scientific) | `(tritonExpr| -$_:scientific) => Bool.true
-        | _ => Bool.false
-      let precision (stx : TSyntax `tritonExpr) (e : EOut) : Option DInfo :=
-        if floatLiteral stx then none
-        else if e.dtype == .real then e.computeDType? else some e.dtype
-      let pa := precision a a'
-      let pb := precision b b'
-      let ok (p : Option DInfo) : Bool := p == some .fp32 || p == some .real
-      -- A Python float becomes an fp32 tensor first; beside fp32 that is the
-      -- constant `/` uses, so only that pairing is accepted for a literal.
-      let accepted :=
-        (ok pa && pa == pb) ||
-        (floatLiteral a && pb == some .fp32) || (floatLiteral b && pa == some .fp32)
-      unless accepted do
-        Macro.throwError "tl.fdiv: operands must both be fp32 or both fp64 (a Python float beside fp32); Triton rejects integer operands and does not compile fp16 or bf16"
-      -- A number as one branch of a choice on constexprs follows the same rule.
-      -- Triton rejects the kernel where that branch is the operand, so the
-      -- choice has no value there.
-      let double := pa == some .real || pb == some .real
-      let type ← if double then `(tritonDType| tl.float64) else `(tritonDType| tl.float32)
+      -- on fp32 and `div.rn.f64` on fp64. It promotes nothing, so the two types
+      -- must be one. fp16 and bf16 do not compile, and a Python integer becomes
+      -- an int32 tensor, which is rejected.
+      let values (e : TSyntax `tritonExpr) := (staticValues? env (withoutSign e)).getD [e]
+      let rank (e : TSyntax `tritonExpr) : MacroM (Option Nat) :=
+        return ((← floatingOperandType? env e).map (·.1)).filter (· ≥ 2)
+      let (ranksA, ranksB) := (← (values a).mapM rank, ← (values b).mapM rank)
+      let common := (ranksA.filterMap id).eraseDups.filter fun r => ranksB.contains (some r)
+      if common.isEmpty then
+        Macro.throwError "tl.fdiv: operands must both be fp32 or both fp64 (a Python float is fp32, or fp64 outside the normal fp32 range); Triton rejects integer operands and does not compile fp16 or bf16"
+      -- Of a choice on constexprs Triton compiles the chosen value and rejects the
+      -- kernel where the types differ then, so the choice has no value there. Where
+      -- two types are possible, the statement is written once for each path.
+      let [shared] := common | Macro.throwErrorAt stx choicePerPath
+      let type ← floatDTypeOfRank shared
       let rec branches (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
         if let some (x, c, y) := Constants.choiceParts? e then
           if staticConditionSyntax env c then
-            let (x2, y2) := (← branches x, ← branches y)
-            return ← if x2 == x && y2 == y then pure e else `(tritonExpr| ($x2 if $c else $y2))
-          return e
-        let real := floatConstantSyntax e || (namedPythonFloat? e).isSome
-        let rejected := if real then double else isPythonNumber env e
-        if rejected then `(tritonExpr| tl.cast(tl.__python_integer(-1, tl.uint32), $type:tritonDType)) else return e
-      let choice (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) :=
-        if (Constants.choiceParts? e).isSome then branches e else return e
-      let (a, b) := (← choice a, ← choice b)
+            let (x, y) := (← branches x, ← branches y)
+            return ← `(tritonExpr| ($x if $c else $y))
+        match e with
+        | `(tritonExpr| ($e:tritonExpr)) => branches e
+        | `(tritonExpr| -$e:tritonExpr) =>
+            let e ← branches e
+            `(tritonExpr| -($e))
+        | _ =>
+            if (← rank e) == some shared then
+              return ← if isPythonNumber env e then `(tritonExpr| tl.full([], $e, $type:tritonDType)) else pure e
+            `(tritonExpr| tl.cast(tl.__python_integer(-1, tl.uint32), $type:tritonDType))
+      let a ← if ranksA.all (· == some shared) then pure a else branches a
+      let b ← if ranksB.all (· == some shared) then pure b else branches b
+      -- Python would divide two numbers in double precision.
+      let a ← if (values a ++ values b).all (isPythonNumber env) then `(tritonExpr| tl.full([], $a, $type:tritonDType)) else pure a
       expandExpr env (← `(tritonExpr| ($a) / ($b)))
   | `(tritonExpr| tl.div_rn($a:tritonExpr, $b:tritonExpr)) => do
       let integerConstant (e : TSyntax `tritonExpr) : Bool :=
@@ -3583,7 +3620,7 @@ partial def expandFloatFunction (env : Env) (stx : TSyntax `tritonExpr) : MacroM
       -- normal fp32 magnitude. The truncation goes through a 64-bit integer.
       -- A float that int64 does not hold is an integer, an infinity or NaN,
       -- and is its own floor.
-      let x' ← expandExpr env x
+      let (x, x') ← roundedOperand env "tl.floor" x
       -- For fp64 Triton emits `cvt.rmi.f64.f64`, which does not flush a
       -- subnormal input: `t - 1` when `x < t`, else `t`.
       if x'.dtype == .real && x'.computeDType? == some .real then
@@ -3593,8 +3630,6 @@ partial def expandFloatFunction (env : Env) (stx : TSyntax `tritonExpr) : MacroM
               tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64) - 1.0,
               tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64)),
             $x:tritonExpr)))
-      unless x'.dtype == .real && x'.computeDType? == some .fp32 do
-        Macro.throwError "tl.floor: Triton accepts fp32 or fp64 operands only"
       expandExpr env (← `(tritonExpr|
         tl.where(tl.abs($x:tritonExpr) < 9223372036854775808.0,
           tl.where(($x:tritonExpr) < tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32),
@@ -3606,7 +3641,7 @@ partial def expandFloatFunction (env : Env) (stx : TSyntax `tritonExpr) : MacroM
   | `(tritonExpr| tl.ceil($x:tritonExpr)) => do
       -- Triton emits `cvt.rpi.ftz.f32.f32`: `t + 1` when `x > t` and `x` is
       -- not subnormal, else `t`.
-      let x' ← expandExpr env x
+      let (x, x') ← roundedOperand env "tl.ceil" x
       -- For fp64 Triton emits `cvt.rpi.f64.f64`, which does not flush a
       -- subnormal input: `t + 1` when `x > t`, else `t`.
       if x'.dtype == .real && x'.computeDType? == some .real then
@@ -3616,8 +3651,6 @@ partial def expandFloatFunction (env : Env) (stx : TSyntax `tritonExpr) : MacroM
               tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64) + 1.0,
               tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float64)),
             $x:tritonExpr)))
-      unless x'.dtype == .real && x'.computeDType? == some .fp32 do
-        Macro.throwError "tl.ceil: Triton accepts fp32 or fp64 operands only"
       expandExpr env (← `(tritonExpr|
         tl.where(tl.abs($x:tritonExpr) < 9223372036854775808.0,
           tl.where(($x:tritonExpr) > tl.cast(tl.cast($x:tritonExpr, tl.int64), tl.float32),
@@ -3638,8 +3671,7 @@ partial def expandFloatFunction (env : Env) (stx : TSyntax `tritonExpr) : MacroM
       -- The type of a floating operand there: fp32 for bf16 and a Python float.
       let single ← `(tritonDType| tl.float32)
       let typeOf (e : TSyntax `tritonExpr) : MacroM (Option (Nat × TSyntax `tritonDType)) := do
-        if floatConstantSyntax e || (namedPythonFloat? e).isSome then return some (2, single)
-        return (← floatingType? env e).map fun (rank, type) => if rank == 0 then (2, single) else (rank, type)
+        return (← floatingOperandType? env e).map fun (rank, type) => if rank == 0 then (2, single) else (rank, type)
       -- The bounds are promoted with each other before they meet `x`, so an
       -- integer bound beside a floating one is rounded to its type first. That
       -- is written where the maximum or the minimum below would round it to
@@ -3653,13 +3685,16 @@ partial def expandFloatFunction (env : Env) (stx : TSyntax `tritonExpr) : MacroM
         if rank != 1 && own != 1 && size.any (· ≤ 2 ^ 24) then return e
         unless own > rank || (lower && own < rank) do return e
         `(tritonExpr| tl.cast($e, $type:tritonDType))
-      let (lo, hi) := (← bound lo hi Bool.true, ← bound hi lo Bool.false)
+      let numbers := (← named lo) || (← named hi)
+      let (lo, hi) ← integerBounds env (← bound lo hi Bool.true) (← bound hi lo Bool.false)
       let x' ← expandExpr env x
       -- A constexpr integer is an int32 tensor there, and Triton computes a
       -- bf16 tensor beside it in fp32.
-      if x'.dtype == .bf16 && ((← named lo) || (← named hi)) then
+      if x'.dtype == .bf16 && numbers then
         return ← expandExpr env (← `(tritonExpr| tl.clamp(tl.cast($x, tl.float32), $lo, $hi)))
-      match x'.dtype with
+      -- A written integer is expanded as a real number. A small one needs no conversion.
+      let written := (literalInteger? x).any (·.natAbs > 2 ^ 11)
+      match if written then DInfo.int else x'.dtype with
       | .real | .fp32 | .fp16 | .bf16 | .floatVar _ =>
           expandExpr env (← `(tritonExpr| tl.minimum(tl.maximum($x, $lo), $hi)))
       | .nat | .int | .int8 | .int32 | .bool =>

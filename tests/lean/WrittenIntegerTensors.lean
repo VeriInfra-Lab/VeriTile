@@ -198,10 +198,86 @@ example (H X : RegionName) :
 
 /-- `tl.fdiv` takes no fp32 tensor beside an fp64 one, and a Python float is an
 fp32 tensor: there the kernel has no value. -/
-def quotientOfChoice (G : RegionName) (b : Bool) : ComputeKernel := triton (G : *fp64) {
+def quotientOfChoice (G X : RegionName) (b : Bool) : ComputeKernel := triton (G : *fp64, X : *fp32) {
   g = tl.load(G)
+  x = tl.load(X)
   q = tl.fdiv(g, (g if b else 3.0))
+  r = tl.fdiv((x if b else g), g)
 }
+
+example (G X : RegionName) (b : Bool) : (quotientOfChoice G X b).surfaceBody.drop 2 =
+    ((lowered_triton (G : *fp64, X : *fp32) {
+      g = tl.load(G)
+      x = tl.load(X)
+      q = g / (g if b else tl.cast(tl.__python_integer(-1, tl.uint32), tl.float64))
+      r = (tl.cast(tl.__python_integer(-1, tl.uint32), tl.float64) if b else g) / g
+    } : ComputeKernel).surfaceBody.drop 2) := rfl
+
+/-- A computed Python float is a float too. -/
+def quotientOfComputed (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
+  a = tl.fdiv(tl.load(X), n * 0.5)
+  b = tl.fdiv(n * 1.0, 3.0)
+}
+
+/-- error: tl.fdiv: operands must both be fp32 or both fp64 (a Python float is fp32, or fp64 outside the normal fp32 range); Triton rejects integer operands and does not compile fp16 or bf16 -/
+#guard_msgs in
+def mixedQuotient (G X : RegionName) : ComputeKernel := triton (G : *fp64, X : *fp32) {
+  q = tl.fdiv(tl.load(X), tl.load(G))
+}
+
+/-- Triton promotes the two bounds with each other first: beside the uint32 literal
+the int32 bound -1 is 4294967295. -/
+def mixedBounds (X U : RegionName) (k : Int) : ComputeKernel := triton (X : *fp32, U : *u32) {
+  x = tl.load(X)
+  a = tl.clamp(x, -1, 3000000000)
+  b = tl.clamp(x, -1, tl.load(U))
+  c = tl.clamp(x, k, 3000000000)
+}
+
+example (X U : RegionName) (k : Int) : (mixedBounds X U k).surfaceBody =
+    (lowered_triton (X : *fp32, U : *u32) {
+      x = tl.load(X)
+      a = tl.clamp(x, tl.cast(-1, tl.uint32), 3000000000)
+      b = tl.clamp(x, tl.cast(-1, tl.uint32), tl.load(U))
+      c = tl.clamp(x, tl.cast(tl.__python_integer(k, tl.int32), tl.uint32), 3000000000)
+    } : ComputeKernel).surfaceBody := rfl
+
+/-- A written integer that is clamped takes the type of the bounds. -/
+example (G : RegionName) :
+    (triton (G : *fp64) {
+      tl.store(G, tl.clamp(16777217, 0.5, tl.load(G)))
+    } : ComputeKernel).surfaceBody =
+    (triton (G : *fp64) {
+      tl.store(G, tl.clamp(tl.cast(16777217, tl.float64), 0.5, tl.load(G)))
+    } : ComputeKernel).surfaceBody := rfl
+
+/-- A float outside the normal fp32 range is an fp64 tensor wherever Triton makes a
+tensor of it: beside an integer tensor, beside another number in `tl.where`, stored. -/
+def doubles (G I : RegionName) : ComputeKernel := triton (G : *fp64, I : *i32) {
+  i = tl.load(I)
+  a = i * 1e-50
+  b = tl.where(i > 0, 1e300, 0.1)
+  c = tl.fma(1e-50, 3.0, 2.0)
+  tl.store(G, 1e300)
+}
+
+example (G I : RegionName) : (doubles G I).surfaceBody =
+    (triton (G : *fp64, I : *i32) {
+      i = tl.load(I)
+      a = i * tl.full([], 1e-50, tl.float64)
+      b = tl.where(i > 0, tl.full([], 1e300, tl.float64), 0.1)
+      c = tl.fma(tl.full([], 1e-50, tl.float64), 3.0, 2.0)
+      tl.store(G, tl.full([], 1e300, tl.float64))
+    } : ComputeKernel).surfaceBody := rfl
+
+/-- `tl.floor` and `tl.ceil` take a Python float, an fp32 tensor. -/
+example (X : RegionName) :
+    (triton (X : *fp32) {
+      tl.store(X, tl.floor(2.5))
+    } : ComputeKernel).surfaceBody =
+    (triton (X : *fp32) {
+      tl.store(X, tl.floor(tl.full([], 2.5, tl.float32)))
+    } : ComputeKernel).surfaceBody := rfl
 
 /-- error: loop: `x` enters the loop with one type or shape and is assigned another in the body; Triton rejects that in a `range` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal of at most 64. Give it one type before the loop -/
 #guard_msgs in

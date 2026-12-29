@@ -522,6 +522,38 @@ partial def staticValues? (env : Env) (e : TSyntax `tritonExpr) : Option (List (
   unless staticConditionSyntax env c do none
   return (staticValues? env a).getD [a] ++ (staticValues? env b).getD [b]
 
+/-- A written float outside the normal fp32 range as the fp64 tensor that Triton
+3.7.1 makes of it (`float64Tensor?`), at every operand that an operation makes a
+tensor of: of a function that takes tensors, of a conversion, of a comparison with a
+tensor, beside an integer tensor in arithmetic, and beside an integer or another number
+in `tl.where`. Beside a floating tensor in the last two it has the type of that tensor.
+`none` when `stx` has no such operand. -/
+def doubleNumbers? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
+  let args := stx.raw.getArgs
+  let number (e : TSyntax `tritonExpr) : Bool := ((staticValues? env e).getD [e]).all (isPythonNumber env)
+  let integerTensor (e : TSyntax `tritonExpr) : Bool :=
+    (operandInteger? env e).any (· != .python) && !pythonBoolean env e
+  let operator := if args.size == 3 && args[1]!.isAtom then args[1]!.getAtomVal.trimAscii.toString else ""
+  let other (i : Nat) : TSyntax `tritonExpr := ⟨args[2 - i]!⟩
+  let called := calledFunction stx
+  let takes (i : Nat) : Bool :=
+    if ["<", ">", "<=", ">=", "==", "!="].contains operator then (pythonConstant? (other i)).isNone
+    else if ["+", "-", "*", "/", "%"].contains operator then integerTensor (other i)
+    else if called == "tl.where(" then
+      i != 1 && (let other : TSyntax `tritonExpr := ⟨args[8 - i]!⟩
+        number other || pythonBoolean env other || integerTensor other)
+    else takesTensors stx ||
+      ["tl.clamp(", "tl.fma(", "tl.fdiv(", "tl.div_rn(", "tl.to_tensor(", "tl.cast(",
+       "tl.implicit_store_cast("].contains called
+  let places := (List.range args.size).filter fun i =>
+    !args[i]!.isAtom && isFloat64Number ⟨args[i]!⟩ && takes i
+  if places.isEmpty then return none
+  let mut args := args
+  for i in places do
+    let some tensor ← float64Tensor? ⟨args[i]!⟩ | continue
+    args := args.set! i tensor.raw
+  return some ⟨stx.raw.setArgs args⟩
+
 /-- A conditional expression without the parentheses and signs in front of it. -/
 partial def withoutSign : TSyntax `tritonExpr → TSyntax `tritonExpr
   | `(tritonExpr| ($e:tritonExpr)) => if Constants.isChoice e then e else withoutSign e
