@@ -472,16 +472,27 @@ def namedIntegerBesideTensor? (env : Env) (stx : TSyntax `tritonExpr) :
 
 /-- The Python integers without a written value that become tensors of their own
 type in `stx` (Triton 3.7.1 `to_tensor`): an operand of a comparison,
-`tl.maximum`, `tl.minimum` or `tl.umulhi` beside a tensor, and a branch of
-`tl.where` whose other branch is a Python integer too. Triton takes the first of
-int32, uint32, int64 and uint64 that holds the value; a named integer has no
-value when the kernel is written and is int32, the type of every value below
-2^31. -/
+`tl.maximum`, `tl.minimum` or `tl.umulhi` beside a tensor, an operand of
+arithmetic beside a Bool tensor, a branch of `tl.where` whose other branch is a
+Python integer too, a branch of `x if c else y` under a tensor `c`, and the
+argument of `tl.to_tensor` and `tl.abs`. Triton takes the first of int32,
+uint32, int64 and uint64 that holds the value; a named integer has no value when
+the kernel is written and is int32, the type of every value below 2^31. -/
 def namedIntegersOfOwnType (env : Env) (stx : TSyntax `tritonExpr) : List (TSyntax `tritonExpr) :=
   let named (e : TSyntax `tritonExpr) : List (TSyntax `tritonExpr) :=
-    if namedPythonInteger env e || pythonExpression env e then [e] else []
+    if (namedPythonInteger env e || pythonExpression env e) && !pythonBoolean env e then [e] else []
   let python (e : TSyntax `tritonExpr) : Bool := pythonIntegerSyntax env e || pythonExpression env e
+  let boolTensor (e : TSyntax `tritonExpr) : Bool := operandInteger? env e == some .bool && !pythonBoolean env e
   match stx with
+  | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
+  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
+      if boolTensor b then named a else if boolTensor a then named b else []
+  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+      if staticConditionSyntax env c then [] else named a ++ named b
+  | `(tritonExpr| tl.to_tensor($a:tritonExpr)) | `(tritonExpr| tl.abs($a:tritonExpr)) => named a
   | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) | `(tritonExpr| $a:tritonExpr > $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) | `(tritonExpr| $a:tritonExpr != $b:tritonExpr) =>
@@ -493,6 +504,21 @@ def namedIntegersOfOwnType (env : Env) (stx : TSyntax `tritonExpr) : List (TSynt
   | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
       if python a && python b then named a ++ named b else []
   | _ => []
+
+/-- Whether `e` is a choice of written integers, on constexprs, with one outside
+int32. The chosen integer has its own type in Triton. -/
+def wideChoice (env : Env) (e : TSyntax `tritonExpr) : Bool :=
+  let branches := indexNeedsFit.choices e
+  Constants.isChoice e && certainPythonInteger env e && branches.all (literalInteger? · |>.isSome) &&
+    branches.any fun branch => (literalInteger? branch).any fun value => value < -(2 ^ 31) || 2 ^ 31 ≤ value
+
+/-- A choice of `wideChoice` that the statement makes a tensor of its own type. -/
+partial def wideChoice? (env : Env) (raw : Syntax) : Option (TSyntax `tritonExpr) :=
+  (namedIntegersOfOwnType env ⟨raw⟩).find? (wideChoice env) <|> raw.getArgs.findSome? (wideChoice? env)
+
+/-- Whether a value is a Python integer without a written value. -/
+def unwrittenInteger (env : Env) (e : TSyntax `tritonExpr) : Bool :=
+  namedPythonInteger env e || pythonExpression env e
 
 /-- Check every number that a statement computes from the index of a kept loop
 where it meets a tensor or becomes one, before the suites in the statement. -/

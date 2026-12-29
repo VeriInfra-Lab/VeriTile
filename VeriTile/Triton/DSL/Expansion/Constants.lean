@@ -287,6 +287,13 @@ partial def isChoice : TSyntax `tritonExpr → Bool
   | `(tritonExpr| ($e:tritonExpr)) => isChoice e
   | _ => Bool.false
 
+/-- `a`, `c` and `b` of `a if c else b`. -/
+partial def choiceParts? : TSyntax `tritonExpr →
+    Option (TSyntax `tritonExpr × TSyntax `tritonExpr × TSyntax `tritonExpr)
+  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) => some (a, c, b)
+  | `(tritonExpr| ($e:tritonExpr)) => choiceParts? e
+  | _ => none
+
 /-- Whether `args[i]` is the name of a keyword argument or the target of an
 assignment: a name before `=`. -/
 def isLabel (args : Array Syntax) (i : Nat) : Bool :=

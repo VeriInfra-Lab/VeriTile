@@ -118,4 +118,37 @@ def otherMode (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   a = x.to(tl.float16, fp_downcast_rounding="rd")
 }
 
+/-! A load in place is converted from the element type of its pointer. -/
+
+def loadInPlace (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  a = tl.load(X).to(tl.float16, fp_downcast_rounding="rtz")
+}
+example (X : RegionName) : (loadInPlace X).surfaceBody = (triton (X : *fp32) {
+    a = tl.cast(tl.load(X), tl.float16, fp_downcast_rounding="rtz")
+  }).surfaceBody := rfl
+
+/-- error: fp_downcast_rounding="rtz": Triton 3.7.1 does not compile this conversion for sm_90; only fp32 to fp16, bf16 or float8e5 is supported -/
+#guard_msgs in
+def doubleInPlace (D X : RegionName) : ComputeKernel := triton (D : *fp64, X : *fp32) {
+  tl.store(X, tl.load(D).to(tl.float32, fp_downcast_rounding="rtz"))
+}
+
+/-- error: fp_downcast_rounding="rtz": Triton 3.7.1 does not compile this conversion for sm_90; only fp32 to fp16, bf16 or float8e5 is supported -/
+#guard_msgs in
+def doubleToHalfInPlace (D H : RegionName) : ComputeKernel := triton (D : *fp64, H : *fp16) {
+  h = tl.load(D).to(tl.float16, fp_downcast_rounding="rtz")
+}
+
+/-- error: fp_downcast_rounding: Triton 3.7.1 accepts this option only on a narrowing floating conversion -/
+#guard_msgs in
+def halfInPlace (H X : RegionName) : ComputeKernel := triton (H : *fp16, X : *fp32) {
+  tl.store(X, tl.load(H).to(tl.float32, fp_downcast_rounding="rtz"))
+}
+
+/-- error: fp_downcast_rounding: the operand must be a floating value of known precision -/
+#guard_msgs in
+def integerInPlace (I X : RegionName) : ComputeKernel := triton (I : *i32, X : *fp32) {
+  tl.store(X, tl.load(I).to(tl.float32, fp_downcast_rounding="rtz"))
+}
+
 end VeriTile.Tests.RoundTowardZeroCast

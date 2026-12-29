@@ -4,8 +4,8 @@ import VeriTile.Triton.Semantics.ConstantsFit
 /-! The range of a named integer constant in a standard launch
 (`ComputeKernel.ConstantsFit`), at each place a kernel can put one. The largest
 and smallest values are the ones Triton 3.7.1 compiles there; one step further
-it reports an error. `tl.maximum` without a stated type is narrower than
-Triton, which would choose uint32, int64 or uint64. -/
+it reports an error. `tl.to_tensor` and `tl.maximum` without a stated type are
+narrower than Triton, which would choose uint32, int64 or uint64. -/
 
 namespace VeriTile.Tests.ConstantRange
 open VeriTile.Triton
@@ -43,8 +43,8 @@ example (O : RegionName) : ¬ (offset 18446744073709551616 O).ConstantsFit := by
 def toTensor (K : Nat) (O : RegionName) : ComputeKernel := triton (O : *i64) {
   y = tl.to_tensor(K)
 }
-example (O : RegionName) : (toTensor 18446744073709551615 O).ConstantsFit := by fits [toTensor]
-example (O : RegionName) : ¬ (toTensor 18446744073709551616 O).ConstantsFit := by fits [toTensor]
+example (O : RegionName) : (toTensor 2147483647 O).ConstantsFit := by fits [toTensor]
+example (O : RegionName) : ¬ (toTensor 2147483648 O).ConstantsFit := by fits [toTensor]
 
 def fillSigned (K : Nat) (O : RegionName) : ComputeKernel := triton (O : *i64) {
   y = tl.full([8], K, tl.int64)
@@ -129,5 +129,48 @@ def untypedMaximum (K : Nat) (O : RegionName) : ComputeKernel := triton (O : *i6
 }
 example (O : RegionName) : (untypedMaximum 2147483647 O).ConstantsFit := by fits [untypedMaximum]
 example (O : RegionName) : ¬ (untypedMaximum 2147483648 O).ConstantsFit := by fits [untypedMaximum]
+
+/-- An offset computed from constants is checked like a single one. -/
+def computedOffset (K : Nat) (O : RegionName) : ComputeKernel := triton (O : *fp32) {
+  p = tl.make_block_ptr(base=O, shape=(8,), strides=(1,), offsets=(K * 2,), block_shape=(8,), order=(0,))
+}
+example (O : RegionName) : (computedOffset 1073741823 O).ConstantsFit := by
+  fits [computedOffset, Op.ClosedIn, Op.Closed, NumericDType.mul]
+example (O : RegionName) : ¬ (computedOffset 1073741824 O).ConstantsFit := by
+  fits [computedOffset, Op.ClosedIn, Op.Closed, NumericDType.mul]
+
+/-- A uint64 difference holds the modulus 2^64, which is no constant of the
+kernel. -/
+def wrappedDifference (O : RegionName) : ComputeKernel := triton (O : *u64) {
+  q = tl.load(O)
+  tl.store(O, 5 - q)
+}
+example (O : RegionName) : (wrappedDifference O).ConstantsFit := by fits [wrappedDifference]
+
+/-! ## A named integer that becomes a tensor of its own type
+
+It is int32, and has no value outside that type. -/
+
+def fitted (K : Nat) : Op .nat [] := .natFit ⟨IntType.i32, .undefined⟩ (.constNat K)
+def fittedInt (k : Int) : Op .int [] := .intFit ⟨IntType.i32, .undefined⟩ (.constInt k)
+
+def namedTensors (K : Nat) (k : Int) (I T L : RegionName) : ComputeKernel := triton (I : *i32, T : *i1, L : *i64) {
+  a = tl.to_tensor(K)
+  b = tl.abs(k)
+  t = tl.load(T)
+  c = t + K
+  d = t | k
+  e = K if t else 1
+  tl.atomic_max(L, K)
+}
+
+example (K : Nat) (k : Int) (I T L : RegionName) : (namedTensors K k I T L).surfaceBody[0]? =
+    some (.assign .nat [] "a" (.alg (fitted K))) := rfl
+example (K : Nat) (k : Int) (I T L : RegionName) : (namedTensors K k I T L).surfaceBody[1]? =
+    some (.assign .int [] "b" (.alg (.intFit ⟨IntType.i32, .wraps⟩ (.where (.lt .int .nil (fittedInt k) (.constInt 0))
+      (.sub .int .nil (.constInt 0) (fittedInt k)) (fittedInt k))))) := rfl
+example (K : Nat) (k : Int) (I T L : RegionName) : (namedTensors K k I T L).surfaceBody[3]? =
+    some (.assign .int [] "c" (.alg (.intFit IntType.i32 (.add .int .nil
+      (.where (.ref .bool [] "t") (.full [] (.constInt 1)) (.full [] (.constInt 0))) (.castNatToInt (fitted K)))))) := rfl
 
 end VeriTile.Tests.ConstantRange

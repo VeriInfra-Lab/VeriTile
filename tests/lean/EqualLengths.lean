@@ -39,8 +39,8 @@ def namedStartOffsets (X : RegionName) (n : Nat) : ComputeKernel := triton (X : 
 }
 example (X : RegionName) (n : Nat) :
     (namedStartOffsets X n).surfaceBody.head? =
-      some (.assign .nat [8] "o" (.alg
-        (.add .nat .scalarL (.constNat n) (.arange 8)))) := rfl
+      some (.assign .nat [8] "o" (.alg (.natFit ⟨IntType.i32, .undefined⟩
+        (.add .nat .scalarL (.constNat n) (.arange 8))))) := rfl
 
 /-- The index of `tl.static_range` cancels too. -/
 def staticIndex (X : RegionName) : ComputeKernel := triton (X : *fp32) {

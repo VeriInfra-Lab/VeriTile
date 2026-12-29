@@ -25,12 +25,19 @@ import VeriTile.Triton.Semantics.ShapeValid
 
 namespace VeriTile.Triton
 
-/-- An expression that is one integer constant holds a value in `[lo, hi]`. -/
+/-- An integer computed from constants alone holds a value in `[lo, hi]`. -/
+def Op.ClosedIn (lo hi : Int) : (dtype : TileDType) → Op dtype shape → Prop
+  | .nat, e => e.Closed → ∀ v, evalOp e default = some v → ∀ i, (v.data i : Int) ≤ hi
+  | .int, e => e.Closed → ∀ v, evalOp e default = some v → ∀ i, lo ≤ v.data i ∧ v.data i ≤ hi
+  | _, _ => True
+
+/-- An expression that is one integer constant, or is computed from constants
+alone, holds a value in `[lo, hi]`. -/
 def Op.ConstantIn (lo hi : Int) : Op dtype shape → Prop
   | .constNat n => (n : Int) ≤ hi
   | .constInt z => lo ≤ z ∧ z ≤ hi
   | .castNatToInt e => e.ConstantIn lo hi
-  | _ => True
+  | e => Op.ClosedIn lo hi _ e
 
 /-- The modulus of a uint64 result, a constant the expansion adds. -/
 def Op.WrapModulus : Op dtype shape → Prop
@@ -72,7 +79,8 @@ def Op.ConstantsFit : Op dtype shape → Prop
   | .castRealToInt8 e => e.ConstantsFit
   | .decodeFloat8E5 _ e => e.ConstantsFit
   | .add _ _ a b => a.ConstantsFit ∧ b.ConstantsFit
-  | .sub _ _ a b => a.ConstantsFit ∧ b.ConstantsFit
+  | .sub _ _ (.add _ _ a m) b => (a.ConstantsFit ∧ (m.WrapModulus ∨ m.ConstantsFit)) ∧ b.ConstantsFit
+  | .sub _ _ a b => (a.WrapModulus ∨ a.ConstantsFit) ∧ b.ConstantsFit
   | .mul _ _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .div _ _ a b => a.ConstantsFit ∧ b.ConstantsFit
   | .divRN _ a b => a.ConstantsFit ∧ b.ConstantsFit

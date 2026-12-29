@@ -206,7 +206,8 @@ under these premises, which a claim about a compiled kernel must state:
   operand. Of the `"rtz"` conversions only fp32 to fp16 (`cvt.rz.f16.f32`),
   bf16 (`cvt.rz.bf16.f32`) and `float8e5` (`cvt.rz.f16.f32`, then the high
   byte, which truncates) compile for sm_90; fp64 sources and the other fp8
-  conversions fail in Triton's backend, and the DSL rejects them. An `"rtz"`
+  conversions fail in Triton's backend, and the DSL rejects them, also where the
+  operand is a `tl.load` in place. An `"rtz"`
   conversion lowers to `Op.castFloatTowardZero`, which a rounding model rounds
   with `RoundingModel.roundTowardZero` and floating execution with the
   `castTowardZero` callback; execution fails without that callback.
@@ -1518,6 +1519,15 @@ Supported stores:
   register) combined with a Python float is converted to fp32 and the result
   is fp32. `tl.where` on two Python literals of which one is a float builds an
   fp32 tensor, and on two integer literals an integer tensor.
+- **A Python float beside an fp64 tensor is an fp64 constant** in `+`, `-`,
+  `*`, `/` and `tl.where`, also as a branch of `x if c else y` on constexprs:
+  `g + (0.1 if n > 3 else 0.2)` adds the double. A tensor in the other branch
+  is converted to fp64.
+- **Arithmetic of a constexpr name and a Python float has no rounding of its
+  own.** Python rounds `n * 0.1` to a double before Triton sees it. The model
+  takes the exact real number and rounds it once, to the type that the tensor
+  beside it or `tl.full` gives it. At fp64 the last bit can therefore differ for
+  some values of `n`.
 - **A Python float literal reaches a tensor through a double and fp32.**
   Python reads the decimal as a double; Triton rounds that double to fp32, and
   beside a bf16 or fp16 tensor rounds the fp32 value again to the tensor's
@@ -1594,7 +1604,10 @@ Supported stores:
   under a runtime `if` is rejected. The DSL rejects the same programs. A
   variable assigned on one path only is not defined after the `if`. A
   condition that is a compile-time constant selects one branch and is not
-  subject to this.
+  subject to this: where its paths leave a variable as integers of different
+  types, the statements after the `if` that read it are expanded once for each
+  path. In a `range` or `while` loop that carries such a variable one type is
+  needed, and the kernel is rejected.
 - **`tl.min` and `tl.max` of integer tiles.** Triton 3.7.1 gives int32 for
   int8 and int32 values and keeps int64 and unsigned values. The integer
   channels have a maximum reduction only, so `tl.min` is the negated maximum
@@ -1651,6 +1664,11 @@ Supported stores:
     needs the integer in range: `pid * BLOCK_SIZE` needs
     `BLOCK_SIZE ≤ 2147483647`. It does not wrap, because Triton does not
     compile such a program.
+  - Beside a Bool tensor the integer is a tensor of its own type:
+    `t + 3000000000` is a uint32 sum, and `t + K` for a named `K` an int32 one.
+    A negative integer shifted right by a Bool tensor is shifted as its bits
+    are, without the sign: `-2 >> t` is 2147483647 where `t` holds
+    (`tests/lean/SignedShiftAndComplement.lean`).
 - **Bool and integer operands of `tl.where` and `tl.fma` are converted** as
   Triton 3.7.1 converts them. A floating condition of `tl.where` becomes
   Bool by `value != 0`. A Bool branch beside a branch of another type takes
@@ -1670,16 +1688,20 @@ Supported stores:
   operand is truncated to an integer (`tl.atomic_add(I + o, 1.5)` adds 1);
   on a bf16 region an fp32 operand is rounded to bf16. The same holds for
   `tl.atomic_xchg`. `tl.atomic_cas` converts neither operand: its comparand
-  and new value must already have the pointer's element type and shape, or
-  Triton rejects the kernel, and so does the DSL. A written operand has
+  and new value must already have the width and the shape of the pointer's
+  elements, integers for an integer element and the same float type for a
+  float one, or Triton rejects the kernel, and so does the DSL. An integer of the
+  other sign gives its bits, and the result has the type of the new value: on a
+  uint32 pointer `tl.atomic_cas(U + 8, 0, 1)` is accepted and returns an int32.
+  A written operand has
   its own type: an integer is the first of int32, uint32, int64 and uint64
   that holds it, a float is fp32, and an index value (`tl.program_id`,
   `tl.arange`) is int32; so `tl.atomic_cas(I + 2, 0, pid + 1)` is accepted
   on an int32 pointer and `tl.atomic_cas(L + 2, 3, 5)` is rejected on an
   int64 one. Element types
-  Triton rejects are rejected: 8-bit and 16-bit integers (int16 included)
-  and Bool for every atomic, and bf16, fp16 and the 8-bit floats for every
-  atomic but `tl.atomic_add`. `tl.atomic_max`, `tl.atomic_min`, `tl.atomic_and`,
+  Triton rejects are rejected: 8-bit integers, 8-bit floats and Bool for every
+  atomic, int16 and uint16 for every atomic but `tl.atomic_cas`, and bf16 and
+  fp16 for every atomic but `tl.atomic_add` and `tl.atomic_cas`. `tl.atomic_max`, `tl.atomic_min`, `tl.atomic_and`,
   `tl.atomic_or` and `tl.atomic_xor` are checked the same way and update
   the cell (`RMWOp.update`): the maximum and minimum are signed on a signed
   element, unsigned on an unsigned one and the float maximum and minimum on fp32
@@ -1734,7 +1756,11 @@ Supported stores:
   `a / 7` convert `a` to fp32 and compute there, and `a = 300; u8 + a` is
   accepted. An earlier version of the DSL read each use as the literal
   itself, which gave `u8 + a` the type uint8 and folded `a * 2.5` as Python
-  arithmetic; both were wrong. A use where Triton needs a Python constant
+  arithmetic; both were wrong. A literal outside int32 has the first of uint32,
+  int64 and uint64 that holds it: after `v = 4294967295`, `v * 3` wraps at 32
+  bits. A choice of literals on constexprs, `v = 5000000000 if b else 7`, is
+  read as an `if` where one of them is outside int32, so each has its own type.
+  A use where Triton needs a Python constant
   (`tl.arange(0, a)`, a shape entry) is rejected. Where a runtime `if` or a
   `range` loop carries the variable, Triton rejects a float assigned on the
   other path or in the body (`acc = 0` then `acc += x` in a `range` loop);
@@ -2047,7 +2073,8 @@ rank). The base, strides and offsets of a block pointer are signed, as in
 Triton: `tl.advance` is exact, a checked axis compares both ends, and an
 accessed lane before the tensor has no value. An offset, also one of
 `tl.advance`, is a scalar integer of 32 bits, signed or unsigned, read as
-int32; a stride is a scalar integer of any width or a Bool tensor, read as int64
+int32; a stride is a scalar integer of any width or a Bool tensor, read as int64,
+and no Python Bool
 (`tests/lean/BlockPointerEntryTypes.lean`). Theorem statements should use
 `BlockPtr.WellFormed` and `BlockPtr.CheckedAxesValid` when they rely on
 Triton-style well-formed block pointers.
@@ -2683,8 +2710,11 @@ rejected, not ignored.
   definition.
 - **A named integer constant has type int32 unless the kernel states another
   one**, where Triton types a constant by its value: in a comparison,
-  `tl.maximum`, `tl.minimum`, both branches of `tl.where`, and assigned to a
-  variable.
+  `tl.maximum`, `tl.minimum`, both branches of `tl.where`, a branch of
+  `x if t else y` under a tensor `t`, an operand beside a Bool tensor, the
+  argument of `tl.to_tensor` and `tl.abs`, the operand of an atomic on
+  integers, a bound of `tl.arange`, the first bound of `range`, and assigned to
+  a variable. A number computed from constexpr names is a named one.
   - In [-2^31, 2^31) Triton chooses int32 too.
   - Outside int32 but in 64 bits, state the type: `tl.full([], K, tl.int64)`
     (or `tl.uint32`, `tl.uint64`), and theorems cover those values as well.

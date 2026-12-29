@@ -150,6 +150,38 @@ def strideConditional (X : RegionName) (a : Int) : ComputeKernel := triton (X : 
   tl.store(p, 1.0)
 }
 
+/-- error: tl.make_block_ptr strides: a stride is an integer or a Bool tensor; Triton rejects a Python Bool. Write an integer, such as `1 if … else 0` -/
+#guard_msgs in
+def strideBool (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
+  p = tl.make_block_ptr(X, (32,), (n > 3,), (0,), (16,), (0,))
+  tl.store(p, 1.0)
+}
+
+#guard_msgs in
+def strideBoolTensor (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
+  p = tl.make_block_ptr(X, (32,), (tl.load(I) > 3,), (0,), (16,), (0,))
+  tl.store(p, 1.0)
+}
+
+/-! ## An argument of the call as an offset -/
+
+def wideArgument : CallSignature := {pointers := [("X", .fp32)], scalars := [("A", .i32), ("W", .i64)]}
+
+/-- error: tl.advance: an offset is an integer of 32 bits, and this one has 64; Triton rejects it. Convert it with .to(tl.int32) -/
+#guard_msgs in
+example (X : RegionName) (A W : Int) : ComputeKernel := with_triton_call wideArgument call_args [A := A, W := W] in triton {
+  p = tl.make_block_ptr(X, (32,), (1,), (0,), (16,), (0,))
+  p = tl.advance(p, (W,))
+  tl.store(p, 1.0)
+}
+
+#guard_msgs in
+example (X : RegionName) (A W : Int) : ComputeKernel := with_triton_call wideArgument call_args [A := A, W := W] in triton {
+  p = tl.make_block_ptr(X, (32,), (1,), (0,), (16,), (0,))
+  p = tl.advance(p, (A,))
+  tl.store(p, 1.0)
+}
+
 /-! ## The regions that a kernel reads -/
 
 /-- A load inside an inline block pointer reads its region. -/

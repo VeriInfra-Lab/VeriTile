@@ -47,6 +47,10 @@ def expandArangeRange (env : Env) (expandIndexed : TSyntax `tritonExpr → Macro
           "` is a variable of the kernel, and both bounds must be constexpr: Triton rejects this")
   let sTerm ← natDimTerm "tl.arange(start, end) start" s
   let eTerm ← natDimTerm "tl.arange(start, end) end" e
+  let index := envIsPythonIndex env
+  let first := LengthSum.ofTerm sTerm
+  -- Both bounds are int32, which a named start may leave.
+  let fitted := first.value?.isNone && !first.mentions index
   -- A length whose names cancel is a number, which Triton checks.
   let arange (start length : TSyntax `term) : MacroM EOut := do
     if let some count := lengthValue? length then
@@ -57,15 +61,14 @@ def expandArangeRange (env : Env) (expandIndexed : TSyntax `tritonExpr → Macro
       if count > 2 ^ 20 then
         Macro.throwErrorAt e ("tl.arange: " ++ toString count ++
           " elements exceed Triton's maximum of 1048576: Triton rejects this")
-    pure ⟨← `(Op.add NumericDType.nat Broadcast.scalarL $start (Op.arange $length)),
+    let lanes ← `(Op.add NumericDType.nat Broadcast.scalarL $start (Op.arange $length))
+    pure ⟨← if fitted then `(Op.natFit ⟨IntType.i32, FitKind.undefined⟩ $lanes) else pure lanes,
       .nat, SInfo.vec length, none, none⟩
   if let `(tritonExpr| $n:num) := s then
     if n.getNat == 0 then
       return ⟨← `(Op.arange $eTerm), .nat, SInfo.vec eTerm, none, none⟩
   if LengthSum.notAfter eTerm sTerm then
     Macro.throwErrorAt e "tl.arange: the end must be greater than the start: Triton rejects this"
-  let index := envIsPythonIndex env
-  let first := LengthSum.ofTerm sTerm
   let start ← if first.mentions index then pure (← expandIndexed s).term else `(Op.constNat $sTerm)
   let written ← `($eTerm - $sTerm)
   if first.value?.isSome && (lengthValue? eTerm).isSome then return ← arange start written

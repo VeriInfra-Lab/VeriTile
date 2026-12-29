@@ -47,4 +47,27 @@ example (X Y : RegionName) :
     (shiftRightByTensor X Y).surfaceBody[2]? = some (.assign .int [] "r"
       (.alg (.shiftIn .i32 Bool.false .nil (.ref .int [] "x") (.ref .int [] "y")))) := rfl
 
+/-- Triton chooses the shift of a Python integer by the sign of the count, and a
+Bool has none: the bits of the integer are shifted without its sign. -/
+def negativeByBool (T Y : RegionName) : ComputeKernel := triton (T : *i1, Y : *i32) {
+  t = tl.load(T)
+  r = -2 >> t
+}
+
+example (T Y : RegionName) : (negativeByBool T Y).surfaceBody[1]? = (triton (T : *i1) {
+    t = tl.load(T)
+    r = (tl.full([], -2, tl.int32).to(tl.uint32) >> t.to(tl.uint32)).to(tl.int32)
+  }).surfaceBody[1]? := rfl
+
+/-- One outside int32 has its own type there. -/
+example (T : RegionName) : (triton (T : *i1) {
+    t = tl.load(T)
+    r = 3000000000 >> t
+    s = 5000000000 << t
+  }).surfaceBody = (triton (T : *i1) {
+    t = tl.load(T)
+    r = tl.to_tensor(3000000000) >> t
+    s = tl.to_tensor(5000000000) << t
+  }).surfaceBody := rfl
+
 end VeriTile.Tests.SignedShiftAndComplement

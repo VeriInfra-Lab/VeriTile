@@ -2651,6 +2651,16 @@ partial def expandComputeFull (expandExpr : ExprExpander) (env : Env)
       | `(tritonDType| tl.int16) => some 16
       | `(tritonDType| tl.int32) => some 32
       | _ => none
+    -- Each branch of a choice is converted as a fill value of its own.
+    if let some (a, c, b) := Constants.choiceParts? v then
+      if let some (.tensor signed width) := dtypeIntegerType? dt then
+        let (low, high) := integerTypeRange signed width
+        let negative (e : TSyntax `tritonExpr) : Bool := (indexNeedsFit.choices e).any fun e => (literalInteger? e).any (· < 0)
+        let outside (e : TSyntax `tritonExpr) : Bool := (indexNeedsFit.choices e).any fun e =>
+          (literalInteger? e).all fun value => value < low || high < value
+        if certainPythonInteger env v && staticConditionSyntax env c && outside v && (signed || !negative v) then
+          return ← expandExpr env (← `(tritonExpr|
+            (tl.full([$dims,*], $a, $dt:tritonDType) if $c else tl.full([$dims,*], $b, $dt:tritonDType))))
     if let some (term, natural) ← namedPythonInteger? env v then
       -- A constexpr integer that may be negative fills an unsigned tensor only
       -- where the type holds it; Triton rejects another one.

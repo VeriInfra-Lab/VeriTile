@@ -1149,6 +1149,39 @@ def variableIntegerType? (env : Env) (name : String) : Option (Bool × Nat) :=
     | some DInfo.int32 => some (Bool.true, 32)
     | _ => none
 
+/-- The record of a variable that the paths of an `if` on a compile-time
+condition leave as integers of different types. Triton compiles one path, so the
+type depends on the constexprs. The statements that read the variable are
+expanded on each path (`expandStmts`); elsewhere a read is rejected. -/
+def undecidedIntegerKey (name : String) : String := "integer whose type a compile-time condition decides: " ++ name
+
+/-- Whether the newest binding of a variable has that record. -/
+def undecidedInteger (env : Env) (name : String) : Bool :=
+  (bindingRecords env name).contains (undecidedIntegerKey name)
+
+/-- The variables whose newest binding has that record. -/
+def undecidedIntegers (env : Env) : List String :=
+  let key := undecidedIntegerKey ""
+  ((env.filter (·.1.startsWith key)).map fun entry => (entry.1.drop key.length).toString).eraseDups.filter
+    (undecidedInteger env)
+
+/-- A new binding of `name` with that record. -/
+def markUndecidedInteger (name : String) (env : Env) : Env :=
+  (undecidedIntegerKey name, .int, .dims [], none) :: (name, .int, .dims [], none) :: env
+
+/-- Whether two paths of an `if` on a compile-time condition leave a variable as
+integers of different types. -/
+def leavesUndecidedInteger (thenEnv elseEnv : Env) (name : String) : Bool :=
+  undecidedInteger thenEnv name || undecidedInteger elseEnv name ||
+    match variableIntegerType? thenEnv name, variableIntegerType? elseEnv name with
+    | some a, some b => a != b
+    | _, _ => Bool.false
+
+/-- The first place in `raw` that reads one of `names`. -/
+partial def readOf? (names : List String) (raw : Syntax) : Option Syntax :=
+  if raw.isIdent then (if names.contains raw.getId.toString then some raw else none)
+  else raw.getArgs.findSome? (readOf? names)
+
 /-- Whether a variable is a signed integer in one of the environments and an
 unsigned one in another, or has two unsigned widths. Signed widths are
 compared by the caller. The registers of a signed and an unsigned integer can

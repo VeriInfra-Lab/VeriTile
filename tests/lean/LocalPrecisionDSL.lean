@@ -83,4 +83,14 @@ theorem scalar_literal_promotes : scalarPromoted.surfaceBody.drop 1 = [
 
 #guard_msgs (drop info) in
 #auditModuleAxioms
+/-- Beside an fp64 tensor the branches of a choice on constexprs are fp64
+constants, as a single number is. -/
+example (G : RegionName) (n : Nat) : (triton (G : *fp64) {
+    g = tl.load(G)
+    r = g + (0.1 if n > 3 else 0.2)
+  }).surfaceBody = (triton (G : *fp64) {
+    g = tl.load(G)
+    r = g + (tl.full([], 0.1, tl.float64) if n > 3 else tl.full([], 0.2, tl.float64))
+  }).surfaceBody := rfl
+
 end VeriTile.Tests.LocalPrecisionDSL
