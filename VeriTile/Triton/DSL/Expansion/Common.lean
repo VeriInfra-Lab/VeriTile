@@ -2236,6 +2236,12 @@ partial def namedPythonFloat? : TSyntax `tritonExpr → Option (TSyntax `term)
   | `(tritonExpr| $(($t:term : ℝ))) => if mentionsCallValue t then none else some t
   | _ => none
 
+/-- Whether a computed Python float contains a written number outside the normal fp32
+range. Triton then makes an fp32 or an fp64 tensor of it, depending on its value. -/
+def floatOfEitherType (e : TSyntax `tritonExpr) : Bool :=
+  (namedPythonFloat? e).any fun term => (term.raw.find? fun node =>
+    (literalRational? node).any fun (_, n, d) => n != 0 && (pythonFloatAsFP32? n d).isNone).isSome
+
 /-- The same number with the type of a real number. -/
 def namedRealNumber? (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
   let some number ← namedPythonNumber? env e | return none

@@ -2324,9 +2324,11 @@ partial def floatingType? (env : Env) (e : TSyntax `tritonExpr) :
   | _ => return none
 
 /-- The same for an operand of a function that takes tensors: a Python float is the
-tensor that Triton makes of it. -/
+tensor that Triton makes of it. `none` where that depends on the value of the float
+(`floatOfEitherType`). -/
 partial def floatingOperandType? (env : Env) (e : TSyntax `tritonExpr) :
     MacroM (Option (Nat × TSyntax `tritonDType)) := do
+  if floatOfEitherType e then return none
   if floatConstantSyntax e || (namedPythonFloat? e).isSome then
     let rank := if isFloat64Number e then 3 else 2
     return some (rank, ← floatDTypeOfRank rank)
@@ -2936,6 +2938,11 @@ partial def expandPythonForm? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (
           "pointers under a condition that is a tensor. Make one block pointer and choose its offsets")
       let y ← expandOperand expandExpr env b2
       unless staticConditionSyntax env c do
+        for branch in [a2, b2] do
+          if floatOfEitherType branch then
+            Macro.throwErrorAt branch ("conditional expression: under a condition that is a tensor the " ++
+              "two branches must have one float type, and the value of this number decides whether it is " ++
+              "fp32 or fp64 in Triton; give it a type with tl.full([], ..., tl.float32) or tl.float64")
         unless x.out.shape.sameLengths y.out.shape do
           Macro.throwErrorAt a ("conditional expression: under a condition that is a tensor the " ++
             "two branches must have one shape; Triton rejects this (inconsistent types)")
@@ -3500,7 +3507,7 @@ partial def expandFloatFunction (env : Env) (stx : TSyntax `tritonExpr) : MacroM
       let (ranksA, ranksB) := (← (values a).mapM rank, ← (values b).mapM rank)
       let common := (ranksA.filterMap id).eraseDups.filter fun r => ranksB.contains (some r)
       if common.isEmpty then
-        Macro.throwError "tl.fdiv: operands must both be fp32 or both fp64 (a Python float is fp32, or fp64 outside the normal fp32 range); Triton rejects integer operands and does not compile fp16 or bf16"
+        Macro.throwError "tl.fdiv: operands must both be fp32 or both fp64 (a Python float is fp32, or fp64 outside the normal fp32 range, and has no known type where a constexpr decides that); Triton rejects integer operands and does not compile fp16 or bf16"
       -- Of a choice on constexprs Triton compiles the chosen value and rejects the
       -- kernel where the types differ then, so the choice has no value there. Where
       -- two types are possible, the statement is written once for each path.
@@ -3755,6 +3762,7 @@ partial def expandFloatFunction (env : Env) (stx : TSyntax `tritonExpr) : MacroM
       -- The type of a floating operand there: fp32 for bf16 and a Python float.
       let single ← `(tritonDType| tl.float32)
       let typeOf (e : TSyntax `tritonExpr) : MacroM (Option (Nat × TSyntax `tritonDType)) := do
+        if floatOfEitherType e then return some (2, single)
         return (← floatingOperandType? env e).map fun (rank, type) => if rank == 0 then (2, single) else (rank, type)
       -- The bounds are promoted with each other before they meet `x`, so an
       -- integer bound beside a floating one is rounded to its type first. That
@@ -4698,13 +4706,18 @@ partial def expandOperator (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
           if narrow e || (integer e && !literal stx && !integerLiteral stx) then
             `(tritonExpr| tl.cast($stx:tritonExpr, tl.float32))
           else pure stx
-        let a ← widen a a'
-        let b ← widen b b'
+        -- A finite number written in the kernel.
+        let finite := literal b && (b.raw.find? fun node => node.isStrLit?.isSome).isNone
+        -- A float outside the normal fp32 range takes the type of the tensor beside
+        -- it here. As an operand of the functions below it would be an fp64 tensor.
+        let fp32Number (stx : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) :=
+          if isFloat64Number stx then `(tritonExpr| tl.full([], $stx, tl.float32)) else pure stx
+        let a ← fp32Number (← widen a a')
+        let b ← fp32Number (← widen b b')
         let quotient ← `(tritonExpr| tl.div_rn($a:tritonExpr, $b:tritonExpr))
         let truncated ← `(tritonExpr| tl.where(tl.abs($quotient:tritonExpr) < 9223372036854775808.0,
           tl.cast(tl.cast($quotient:tritonExpr, tl.int64), tl.float32), $quotient:tritonExpr))
-        -- A finite number written in the kernel.
-        if literal b && (b.raw.find? fun node => node.isStrLit?.isSome).isNone then
+        if finite then
           return ← expandExpr env (← `(tritonExpr|
             tl.fma(-($truncated:tritonExpr), $b:tritonExpr, $a:tritonExpr)))
         -- Greater than the largest fp32 number: an infinity.

@@ -1656,8 +1656,10 @@ Supported stores:
   atomic. In arithmetic and as a branch of `tl.where` the literal has the type of
   a floating tensor beside it (`x * 1e40`); beside an integer tensor, and in
   `tl.where` beside another number, the result is fp64. Zero is an fp32 tensor.
-  This is decided from the written number: a product with a named number
-  (`n * 1e-50`) counts as an fp32 value.
+  This is decided from the written number. A number computed from a constexpr
+  counts as an fp32 value, but where one with such a written number in it
+  (`n * 1e-50`) meets a type that must be the same, in `tl.fdiv` and in
+  `a if t else b` on a tensor `t`, the DSL rejects it: its value decides its type.
 - **A bf16 or fp16 tensor is compared in fp32** with a Python number or an
   fp32 tensor: Triton makes the number an fp32 constant and widens the
   tensor.

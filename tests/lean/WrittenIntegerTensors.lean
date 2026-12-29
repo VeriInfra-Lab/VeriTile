@@ -219,7 +219,7 @@ def quotientOfComputed (X : RegionName) (n : Nat) : ComputeKernel := triton (X :
   b = tl.fdiv(n * 1.0, 3.0)
 }
 
-/-- error: tl.fdiv: operands must both be fp32 or both fp64 (a Python float is fp32, or fp64 outside the normal fp32 range); Triton rejects integer operands and does not compile fp16 or bf16 -/
+/-- error: tl.fdiv: operands must both be fp32 or both fp64 (a Python float is fp32, or fp64 outside the normal fp32 range, and has no known type where a constexpr decides that); Triton rejects integer operands and does not compile fp16 or bf16 -/
 #guard_msgs in
 def mixedQuotient (G X : RegionName) : ComputeKernel := triton (G : *fp64, X : *fp32) {
   q = tl.fdiv(tl.load(X), tl.load(G))
@@ -269,6 +269,42 @@ example (G I : RegionName) : (doubles G I).surfaceBody =
       c = tl.fma(tl.full([], 1e-50, tl.float64), 3.0, 2.0)
       tl.store(G, tl.full([], 1e300, tl.float64))
     } : ComputeKernel).surfaceBody := rfl
+
+/-- Beside a floating tensor that float takes the type of the tensor, in `%` too. -/
+def remainders (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  x = tl.load(X)
+  a = x % 1e39
+  b = -1e-39 % x
+  x %= (1e-39)
+  tl.store(X, x % 1e-39)
+}
+
+example (X : RegionName) : (remainders X).surfaceBody[4]? =
+    (triton (X : *fp32) {
+      x = tl.load(X)
+      tl.store(X, tl.fma(-(tl.where(tl.abs(tl.div_rn(x, tl.full([], 1e-39, tl.float32))) < 9223372036854775808.0,
+        tl.cast(tl.cast(tl.div_rn(x, tl.full([], 1e-39, tl.float32)), tl.int64), tl.float32),
+        tl.div_rn(x, tl.full([], 1e-39, tl.float32)))), tl.full([], 1e-39, tl.float32), x))
+    } : ComputeKernel).surfaceBody[1]? := rfl
+
+/-- error: tl.div_rn requires FP32 operands -/
+#guard_msgs in
+def quotientByDouble (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  q = tl.div_rn(tl.load(X), 1e39)
+}
+
+/-- error: tl.fdiv: operands must both be fp32 or both fp64 (a Python float is fp32, or fp64 outside the normal fp32 range, and has no known type where a constexpr decides that); Triton rejects integer operands and does not compile fp16 or bf16 -/
+#guard_msgs in
+def quotientOfEitherType (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
+  q = tl.fdiv(tl.load(X), n * 1e300)
+}
+
+/-- error: conditional expression: under a condition that is a tensor the two branches must have one float type, and the value of this number decides whether it is fp32 or fp64 in Triton; give it a type with tl.full([], ..., tl.float32) or tl.float64 -/
+#guard_msgs in
+def branchOfEitherType (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
+  x = tl.load(X)
+  tl.store(X, n * 1e300 if x > 0.0 else x)
+}
 
 /-- `tl.floor` and `tl.ceil` take a Python float, an fp32 tensor. -/
 example (X : RegionName) :
