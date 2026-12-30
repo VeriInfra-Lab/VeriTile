@@ -836,14 +836,12 @@ private def message (node : Node) : R Message := do
     names := names ++ readNames tokens value
   return {text, reads := (names.filter (!["tl", "triton", "libdevice"].contains ·)).eraseDups}
 
-/-- Reject a condition that Triton 3.7.1 needs as a tensor and that is, or for
-some constexprs is, a constant. -/
+/-- Reject a condition that Triton 3.7.1 needs as a tensor and that is a constant. If it is
+one for some constexprs only, the kernel has no value for them (`Typing/Required.lean`). -/
 private def requireTensor (what : String) (node : Node) : R Unit := do
   let value ← outcomes node
-  unless value.yes || value.no do return
-  unless value.tensor do reject node s!"{what} is known when the kernel is compiled; Triton rejects this"
-  reject node s!"{what} is a constant for some values of the constexprs, and Triton rejects those kernels; \
-    the DSL reads one kernel for every value. Write `|` for `or` and `&` for `and`, or an `if` on the constexprs"
+  if (value.yes || value.no) && !value.tensor then
+    reject node s!"{what} is known when the kernel is compiled; Triton rejects this"
 
 private def isMessage (tokens : Array Token) (node : Node) : Bool :=
   node.kind == .prefixed || (node.kind == .atom && tokens[node.first]?.any (·.kind == .string))

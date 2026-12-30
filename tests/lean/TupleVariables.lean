@@ -139,9 +139,9 @@ abbrev components (values : List (String × Int)) : ComputeStmt :=
   .ifThen (.constBool Bool.true) (values.map fun (name, value) =>
     .assign .int [] name (.alg (.constInt value)))
 
-/-- The statement of a path on which Triton rejects the kernel. -/
-abbrev noValue : ComputeStmt :=
-  .alg (.ifThen (.lt .nat .nil (.natRequire (.constBool (decide False)) (.constNat 1)) (.constNat 0)) [])
+/-- The first statement: a required condition. -/
+abbrev requires (c : Op .bool []) : ComputeStmt :=
+  .ifThen (.lt .nat .nil (.natRequire c (.constNat 1)) (.constNat 0)) []
 
 abbrev storeName (L : RegionName) (name : String) : ComputeStmt :=
   .store .int [] (.region (Region.cast L) (.constNat 0)) (.alg (.ref .int [] name)) .none
@@ -190,14 +190,12 @@ def third (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
 }
 
 example (L : RegionName) (n : Nat) : (third L n).surfaceBody = [
+    requires (.ge .nat .nil (.constNat n) (.constNat 10)),
     components [("__tuple_x_0", 4), ("__tuple_x_1", 2)],
-    .ifThenElse (.gt .nat .nil (.constNat n) (.constNat 9))
-      [components [("__tuple_x_0", 5), ("__tuple_x_1", 2), ("__tuple_x_2", 3)],
-        storeName L "__tuple_x_2"]
-      [noValue]] := rfl
+    components [("__tuple_x_0", 5), ("__tuple_x_1", 2), ("__tuple_x_2", 3)],
+    storeName L "__tuple_x_2"] := rfl
 
-/-- A conflict of the run-time paths for `n > 3` only. The kernel does not read
-`x` after it. -/
+/-- A conflict of the run-time paths for `n > 3` only. The kernel has no value there. -/
 def conflictInside (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   p = tl.program_id(0)
   x = (4, 2)
@@ -211,14 +209,13 @@ abbrev storeThree (L : RegionName) : ComputeStmt :=
   .store .int [] (.region (Region.cast L) (.constNat 0)) (.alg (.castNatToInt (.constNat 3))) .none
 
 example (L : RegionName) (n : Nat) : (conflictInside L n).surfaceBody = [
+    requires (.le .nat .nil (.constNat n) (.constNat 3)),
     .assign .nat [] "p" (.alg (.programId 0)),
     components [("__tuple_x_0", 4), ("__tuple_x_1", 2)],
-    .ifThen (.gt .nat .nil (.ref .nat [] "p") (.constNat 0))
-      [.ifThen (.gt .nat .nil (.constNat n) (.constNat 3)) [.assign .int [] "x" (.alg (.constInt 3))]],
+    .ifThen (.gt .nat .nil (.ref .nat [] "p") (.constNat 0)) [],
     storeThree L] := rfl
 
-/-- error: a condition that Triton decides when it compiles the kernel chooses what `x` holds here, and the DSL does not support this statement for more than one of the choices -/
-#guard_msgs (error) in
+/-- So `x[1]` is the component of the tuple. -/
 def readAfterConflict (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   p = tl.program_id(0)
   x = (4, 2)
@@ -227,6 +224,8 @@ def readAfterConflict (L : RegionName) (n : Nat) : ComputeKernel := triton (L : 
       x = 3
   tl.store(L, x[1])
 }
+
+example (L : RegionName) (n : Nat) : (readAfterConflict L n).surfaceBody.getLast? = some (storeName L "__tuple_x_1") := rfl
 
 /-- Triton leaves the `if` out for `n ≤ 9`. -/
 def partlyKnown (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
@@ -313,7 +312,8 @@ def indexInCount (L : RegionName) : ComputeKernel := triton (L : *i64) {
     tl.store(L + tl.arange(0, 2 * s), 1)
 }
 
-/-- Conditions that no read depends on do not multiply the statements. -/
+/-- Conditions that no read depends on do not multiply the statements. The first one is that
+of `n` for which Triton compiles the kernel. -/
 def manyConditions (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   p = tl.program_id(0)
   x = (4, 2)
@@ -337,7 +337,7 @@ def manyConditions (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i6
   tl.store(L, 3)
 }
 
-example (L : RegionName) (n : Nat) : (manyConditions L n).surfaceBody.length = 4 := rfl
+example (L : RegionName) (n : Nat) : (manyConditions L n).surfaceBody.length = 5 := rfl
 
 /- A function of Triton returns a tensor also for numbers, so this condition is
 not known when Triton compiles the kernel. -/

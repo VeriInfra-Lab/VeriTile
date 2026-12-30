@@ -131,8 +131,6 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
   let names := arguments.map (·[0].getId)
   let context ← getLCtx
   let parameters := targets.filter fun name => (context.findFromUserName? name).any (!·.isImplementationDetail)
-  discard <| liftMacroM <| SourceBinding.checkConstexprs
-    {names := names ++ parameters, runtime := names} (stmts.toList.map (·.raw))
   withDefinitions (read.filter fun name => !names.contains name) do
   let scope ← SourceBinding.initial scalars targets read
   let pointers := (← pointersInScope).map Name.mkSimple

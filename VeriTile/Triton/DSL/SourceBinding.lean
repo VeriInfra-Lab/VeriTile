@@ -76,9 +76,9 @@ def header (raw : Syntax) : List Syntax :=
   let args := raw.getArgs
   (List.range args.size).filterMap fun i => if isSuite args i then none else some args[i]!
 
-/-- The index of a `for` statement. -/
+/-- The index of a `for` statement. A call writes `range` with a known count as `tl.for`. -/
 def loopIndex? (raw : Syntax) : Option Name :=
-  if atomText (raw.getArg 0) == "for" && (raw.getArg 1).isIdent then some (raw.getArg 1).getId else none
+  if ["for", "tl.for"].contains (atomText (raw.getArg 0)) && (raw.getArg 1).isIdent then some (raw.getArg 1).getId else none
 
 def isStaticRange (raw : Syntax) : Bool :=
   (loopIndex? raw).isSome && raw.getArgs.any fun arg => (atomText arg).startsWith "tl.static_range"
@@ -247,14 +247,14 @@ def isConstexprAnnotation (raw : Syntax) : Bool :=
 private partial def annotates (raw : Syntax) : Bool := isConstexprAnnotation raw || raw.getArgs.any annotates
 
 /-- The suite that Triton visits of an `if` whose conditions it knows, when they
-are written with numbers only. A Python float selects none: Triton rejects it as a
-condition, and so does the reader of the statement. -/
+are written with numbers only. A Python float selects none, also one that is a float for
+some constexprs only: Triton rejects it as a condition, and so does the reader of the statement. -/
 def knownSuite? (raw : Syntax) : MacroM (Option (List Syntax)) := do
   unless atomText (raw.getArg 0) == "if" do return none
   let (conditions, last) := branches raw
   for (condition, suite) in conditions do
     let condition : TSyntax `tritonExpr := ⟨← foldPythonLiterals condition⟩
-    if floatCondition? [] condition == some Bool.true then return none
+    unless floatCondition? [] condition == some Bool.false do return none
     match literalTruth? condition with
     | some Bool.true => return some suite
     | some Bool.false => continue
@@ -295,50 +295,6 @@ partial def unrollAnnotated (statements : List Syntax) : MacroM (List Syntax) :=
       let written ← RangeForms.iterations index [value] (iteration.toArray.map (⟨·⟩))
       out := out ++ (← unrollAnnotated (written.toList.map (·.raw)))
   return out
-
-/-- The names that Triton has bound at one place of the body. -/
-structure Bound where
-  names : List Name
-  /-- Those among them that are variables of the kernel. -/
-  runtime : List Name
-
-private def Bound.add (bound : Bound) (names : List Name) : Bound :=
-  {names := names ++ bound.names, runtime := names ++ bound.runtime}
-
-/-- Triton rejects `s: tl.constexpr = v` where `s` is bound already. A
-`tl.static_range` loop with such an annotation is written out before
-(`unrollAnnotated`), so its second iteration finds the names of the first. A path of a runtime `if`, and the body of a `for` or `while`, binds its
-names for itself; after an `if` only a variable that every path assigns remains. -/
-partial def checkConstexprs (bound : Bound) (statements : List Syntax) : MacroM Bound := do
-  let mut bound := bound
-  for st in statements do
-    if st.getKind == ``tritonReturn then break
-    let inner := suites st
-    let index := (loopIndex? st).toList
-    if isConstexprAnnotation st then
-      let name := st[0].getId
-      if bound.names.contains name then
-        Macro.throwErrorAt st s!"`{name}` is already defined here, by an earlier statement or iteration or as \
-          an argument; Triton rejects a constexpr annotation there"
-      bound := {bound with names := name :: bound.names}
-    else if inner.isEmpty then bound := bound.add (assignedNames st)
-    else if isStaticRange st then
-      let start : Bound := {names := index ++ bound.names, runtime := bound.runtime.filter (!index.contains ·)}
-      bound ← checkConstexprs start inner.flatten
-    else if atomText (st.getArg 0) == "if" then
-      let (conditions, last) := branches st
-      let paths ← (conditions.map (·.2) ++ [last]).mapM (checkConstexprs bound)
-      let scope : Scope := {constants := [], runtime := bound.runtime}
-      if conditions.all (isStatic scope ·.1) then
-        bound := {names := (paths.flatMap (·.names)).eraseDups, runtime := (paths.flatMap (·.runtime)).eraseDups}
-      else
-        let common := (paths.flatMap (·.runtime)).eraseDups.filter fun name =>
-          paths.all (·.runtime.contains name)
-        bound := bound.add (common.filter (!bound.names.contains ·))
-    else
-      bound := bound.add index
-      discard <| checkConstexprs bound inner.flatten
-  return bound
 
 private partial def assigning? (name : Name) (statements : List Syntax) : Option Syntax := Id.run do
   for st in statements do

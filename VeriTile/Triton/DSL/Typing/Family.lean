@@ -214,9 +214,10 @@ local instance : Nonempty (Build α Part) := ⟨pure (.result 0)⟩
 local instance {σ : Type} : Nonempty (StateT σ (Build α) Part) := ⟨pure (.result 0)⟩
 
 /-- Some values of an integer, with the part for them. -/
-private abbrev Piece := Interval.Set × Part
+abbrev Piece := Interval.Set × Part
 
-private def pieces (f : Fork) : List Piece := f.next.toList.zipIdx.map fun (part, i) => ([f.interval i], part)
+/-- The parts of a question about an integer with the values for which each counts. -/
+def pieces (f : Fork) : List Piece := f.next.toList.zipIdx.map fun (part, i) => ([f.interval i], part)
 
 mutual
 /-- The part for the values of `e` in `known`, which may decide questions about its remainders. -/
@@ -488,17 +489,38 @@ private def _root_.VeriTile.Triton.DSL.Question.readsIndex (index : Lean.Name) (
 /-- A question of the family reads the index of the loop `index`. -/
 def readsIndex (index : Lean.Name) (x : Family α) : Bool := x.nodes.any (·.question.readsIndex index)
 
+/-- The family without the questions `open_`. A part that has one becomes the parts for its
+answers, put together with `join`, which begins with `start`. -/
+def answerAll [Distinct β] (open_ : Question → Bool) (start : β) (join : Family β → Family β → Family β) (f : α → β) (x : Family α) : Family β :=
+  let parts := x.results.zipIdx.foldl (init := ({} : Std.HashMap Part (Family β))) fun parts (a, i) =>
+    parts.insert (.result i) (one (f a))
+  let parts := x.nodes.zipIdx.foldl (init := parts) fun parts (n, i) =>
+    parts.insert (.node i) <| if open_ n.question then
+        -- Many answers lead to the same part once other questions are gone.
+        let answers := (n.next.toList.eraseDups.filterMap (parts[·]?)).foldl (init := []) fun known x =>
+          if known.any (sameTable x) then known else known ++ [x]
+        match answers with
+        | [only] => only
+        | answers => answers.foldl join (one start)
+      else build do
+        let next ← n.next.mapM fun part => addFamily (some inferInstance) (parts[part]?.getD (one start))
+        (choose { n with next }).run' {}
+  parts[x.root]?.getD (one start)
+
+/-- Both hold. -/
+private def both (x y : Family Bool) : Family Bool :=
+  let holds (x : Family Bool) (truth : Bool) : Bool := x.results.all (· == truth)
+  if holds x Bool.true || holds y Bool.false then y
+  else if holds y Bool.true || holds x Bool.false then x
+  else map₂ (· && ·) x y
+
+/-- What holds for every answer to the questions `open_`. -/
+def certain (open_ : Question → Bool) (x : Family Bool) : Family Bool := x.answerAll open_ Bool.true both id
+
 /-- The values that the family may have if the index of the loop is any of its
 indices, without repetition. -/
 def possible [Distinct α] (index : Lean.Name) (x : Family α) : Family (List α) :=
-  let parts := x.results.zipIdx.foldl (init := ({} : Std.HashMap Part (Family (List α)))) fun parts (a, i) =>
-    parts.insert (.result i) (one [a])
-  let parts := x.nodes.zipIdx.foldl (init := parts) fun parts (n, i) =>
-    parts.insert (.node i) <| if n.question.readsIndex index then (n.next.toList.eraseDups.filterMap (parts[·]?)).foldl (map₂ union) (one []) else
-      build do
-        let next ← n.next.mapM fun part => addFamily (some inferInstance) (parts[part]?.getD (one []))
-        (choose { n with next }).run' {}
-  parts[x.root]?.getD (one [])
+  x.answerAll (·.readsIndex index) [] (map₂ union) fun a => [a]
 where
   union (l m : List α) : List α := l ++ m.filter (!l.contains ·)
 

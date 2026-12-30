@@ -298,8 +298,7 @@ def rangeIndexBecomesIndex (L : RegionName) (a : Int) : ComputeKernel := triton 
           tl.store(L + i, 2)
 }
 
-/-- error: `i` is the index of a `tl.static_range` loop, and a path of a runtime `if` makes it a tensor; Triton rejects this. Use another name -/
-#guard_msgs (error) in
+/-- Triton rejects the tensor `i` where the first loop has left an index in it: for every `n` but 0. -/
 def namedCountIndexInBranch (L : RegionName) (a : Int) (n : Nat) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for i in tl.static_range(n):
       tl.store(L + i, 1)
@@ -307,6 +306,9 @@ def namedCountIndexInBranch (L : RegionName) (a : Int) (n : Nat) : ComputeKernel
       i = A
       tl.store(L, i)
 }
+
+example (L : RegionName) (a : Int) (n : Nat) : (namedCountIndexInBranch L a n).surfaceBody[0]? = some
+    (.ifThen (.lt .nat .nil (.natRequire (.eq .nat .nil (.constNat n) (.constNat 0)) (.constNat 1)) (.constNat 0)) []) := rfl
 
 /-! ## A number held by a variable is a tensor -/
 
@@ -408,15 +410,14 @@ def floatAfterTensor (L : RegionName) (a : Int) : ComputeKernel := triton (L : *
       tl.store(L, 1)
 }
 
-/-- For `n` above 5 the condition is 1.5, which Triton rejects: that path does not run. -/
+/-- For `n` above 5 the condition is 1.5, which Triton rejects: the kernel has no value. -/
 def floatForSomeNames (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   if n > 5 and 1.5:
       tl.store(L, 1)
 }
 
 example (L : RegionName) (n : Nat) : (floatForSomeNames L n).body =
-    [.ifThenElse (.gt .nat .nil (.constNat n) (.constNat 5))
-      [.ifThen (.lt .nat .nil (.natRequire (.constBool Bool.false) (.constNat 1)) (.constNat 0)) []] []] := rfl
+    [.ifThen (.lt .nat .nil (.natRequire (.le .nat .nil (.constNat n) (.constNat 5)) (.constNat 1)) (.constNat 0)) []] := rfl
 
 /-! ## A name after the index of a loop -/
 

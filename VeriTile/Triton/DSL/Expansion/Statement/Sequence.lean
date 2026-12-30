@@ -487,8 +487,10 @@ where
     | .constant value => return .py value
     | _ => return .tensor .int1
 
-/-- Reject an atomic with a mask that Triton does not take, for all values of the
-constexprs or for some. -/
+/-- Reject an atomic with a mask that Triton does not take. Where the types of the pointer and
+the mask decide, the walk (`Typing/Walk.lean`) has seen it, and the kernel has no value for the
+constexprs that Triton rejects. The walk does not know shapes: that only a pointer to one
+number may have a constant as its mask is asked here. -/
 def checkAtomicMask (env : Env) (fpSource : FPSourceContext) (facts : StaticBoolFacts) (call : Syntax) : MacroM Unit := do
   let head := if call[0].isAtom then call[0].getAtomVal.trimAscii.toString else ""
   let some op := [Types.AtomicOp.add, .max, .min, .and, .or, .xor, .xchg].find? fun op =>
@@ -505,12 +507,13 @@ def checkAtomicMask (env : Env) (fpSource : FPSourceContext) (facts : StaticBool
     | some place => pure place.shape
     | none => pure (← expandExpr env pointer).shape
   let .dims dims := shape
-  let rule : Types.Rule Unit := do Types.atomicMask op (← element) dims.isEmpty (← type)
-  match rule.cases with
-  | .error error => Macro.throwErrorAt mask error.message
-  | .ok cases =>
-      let error? := cases.findSome? fun c => match c.result with | .error e => some e | .ok _ => none
-      if let some error := error? then
+  let errors (scalar : Bool) : MacroM (List Types.Reject) := do
+    let rule : Types.Rule Unit := do Types.atomicMask op (← element) scalar (← type)
+    match rule.cases with
+    | .error error => Macro.throwErrorAt mask error.message
+    | .ok cases => return cases.filterMap fun c => match c.result with | .error e => some e | .ok _ => none
+  if let error :: rest := ← errors dims.isEmpty then
+      if rest.length + 1 > (← errors Bool.true).length then
         Macro.throwErrorAt mask (error.message ++ ". The DSL reads one kernel for every value of the constexprs. \
           Write `&` for `and` and `|` for `or`, or an `if` on the constexprs")
 

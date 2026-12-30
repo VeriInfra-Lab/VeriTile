@@ -9,14 +9,14 @@ namespace VeriTile.TritonTest.PastedErrorPlaces
 def signature : CallSignature := {pointers := [("X", .fp32)], constexpr := ["A"]}
 
 /--
-@ +4:32...35
-error: tl.load mask: a Bool is needed here, got a float
+@ +4:16...36
+error: Triton rejects tl.load from a pointer to fp32 with mask=the Python float 1.0: the mask is the Python float 1.0, and it must be int1
 -/
 #guard_msgs (positions := true) in
 example (X : RegionName) (A : Nat) : ComputeKernel := with_triton_call signature call_args [] in triton {
   x = tl.load(X)
   # A suite on the line of its header becomes a block.
-  if A > 1: x = tl.load(X, mask=1.0)
+  if x > 1: x = tl.load(X, mask=1.0)
   tl.store(X, x)
 }
 

@@ -153,6 +153,12 @@ def expandCheckStatement (site : StatementSite) (otherwise : MacroM StatementOut
       -- Printing changes no value.
       let (stmt, compute) ← readingOnly site.env (args ++ hex?.toArray) reads?
       pure (stmt, compute, site.env, Bool.false)
+  | `(tritonStmt| tl.__required($cond:tritonExpr)) => do
+      -- The statement of `tl.static_assert`, as a `ComputeStmt` that has a value in every
+      -- semantics of a kernel. The kernel has none if the condition is false.
+      let cond' ← site.expandBoolCondition site.env cond
+      let test ← `(Op.lt ComparableDType.nat Broadcast.nil (Op.natRequire $cond'.term (Op.constNat 1)) (Op.constNat 0))
+      pure (← `(Stmt.ifThen $test []), ← `(ComputeStmt.ifThen $test []), site.env, Bool.false)
   | `(tritonStmt| tl.static_assert($cond:tritonExpr $[, $_msg:str]?)) => do
       -- Triton 3.7.1 rejects an assertion that is false, one that is a bare
       -- integer, and one that reads the launch. Those written with literals

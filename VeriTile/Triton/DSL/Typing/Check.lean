@@ -1,4 +1,4 @@
-import VeriTile.Triton.DSL.Typing.Walk
+import VeriTile.Triton.DSL.Typing.Required
 import VeriTile.Triton.DSL.SourceBinding
 
 /-
@@ -6,8 +6,9 @@ The walk over the kernel that is being elaborated.
 
 Here the names of the surrounding Lean context get their types: a number is a named
 constant of the kernel, a region a pointer, and a `FloatDType` a dtype parameter.
-`rejectKernel` gives the error of `Walk.kernelError?` at its place in the kernel. It
-runs before the lowering and changes nothing.
+`checkKernel` throws the error of the walk at its place in the kernel. A kernel that Triton
+rejects for some constants only gets an assertion about them (`Typing/Required.lean`). Every
+other kernel goes to the lowering as it is.
 -/
 
 open Lean Meta Elab Term
@@ -19,6 +20,13 @@ open Types View
 def noElementType (name : String) : String :=
   s!"pointer `{name}` has no element type. Triton takes it from the call: declare it before the body, \
     `triton ({name} : *fp32) \{ … }`, or in the call signature"
+
+/-- The Lean values of the constants, by the names that the walk gives them. -/
+private abbrev Constants := IO.Ref (NameMap Expr)
+
+private def Constants.add (constants : Constants) (name : Name) (value : Expr) : TermElabM Unit := do
+  let value ← instantiateMVars value
+  unless value.hasMVar do constants.modify fun all => if all.contains name then all else all.insert name value
 
 /-- What a Lean value is for the kernel, or why it cannot be read. -/
 private inductive Meaning where
@@ -53,16 +61,19 @@ private def optional {α} (find : TermElabM (Option α)) : TermElabM (Option α)
   tryCatchRuntimeEx (withCurrHeartbeats <| withTheReader Core.Context limited <| withoutModifyingState find) fun _ => return none
 
 /-- A `FloatDType` that is known or a parameter. -/
-private def dtypeMeaning (e : Expr) (text : String) (f : Elem → TTy) : TermElabM Meaning := do
+private def dtypeMeaning (constants : Constants) (e : Expr) (text : String) (f : Elem → TTy) : TermElabM Meaning := do
   let e := (← optional do return some (← whnf (← zetaReduce e))).getD e
   match floatDType? e with
   | some d => return .of (f (.ofFloatDType d))
-  | none => return eachDType (← nameOf e text) f
+  | none =>
+      let name ← nameOf e text
+      constants.add name e
+      return eachDType name f
 
 /-- A pointer to a region, by the element type of the region. -/
-private def pointerMeaning (type : Expr) (text : String) : TermElabM Meaning := do
+private def pointerMeaning (constants : Constants) (type : Expr) (text : String) : TermElabM Meaning := do
   let elem ← instantiateMVars type
-  if elem.isAppOfArity ``FloatDType.toTileDType 1 then return ← dtypeMeaning elem.appArg! text .ptr
+  if elem.isAppOfArity ``FloatDType.toTileDType 1 then return ← dtypeMeaning constants elem.appArg! text .ptr
   match (← whnf elem).constName? with
   | some ``TileDType.fp32 => return .of (.ptr .fp32)
   | some ``TileDType.fp16 => return .of (.ptr .fp16)
@@ -94,7 +105,7 @@ private def integer? (kind : ConstantKind) (value : Expr) : TermElabM (Option Py
 /-- A natural number or an integer of Lean, as Python computes it. So `n + 1` in a term
 is known to be positive, and is the same number as `n + 1` in the kernel. What is no sum,
 product or the like is a constant with its text. -/
-private partial def integerExpr (value : Expr) : TermElabM PyExpr := do
+private partial def integerExpr (constants : Constants) (value : Expr) : TermElabM PyExpr := do
   let value := (← zetaReduce (← instantiateMVars value)).consumeMData
   let isNat := (← whnfR (← inferType value)).isConstOf ``Nat
   let kind : ConstantKind := if isNat then .natural else .integer
@@ -103,9 +114,10 @@ private partial def integerExpr (value : Expr) : TermElabM PyExpr := do
     let text ← match value with
       | .fvar id => pure (ErrorText.nameText (← id.getDecl).userName)
       | _ => pure s!"{← ppExpr value}"
+    constants.add (.mkSimple text) value
     return .name (.mkSimple text) kind
   let args := value.getAppArgs
-  let two (f : PyExpr → PyExpr → PyExpr) (a b : Expr) : TermElabM PyExpr := return f (← integerExpr a) (← integerExpr b)
+  let two (f : PyExpr → PyExpr → PyExpr) (a b : Expr) : TermElabM PyExpr := return f (← integerExpr constants a) (← integerExpr constants b)
   match value.getAppFn.constName?, args with
   | some ``HAdd.hAdd, #[_, _, _, _, a, b] => two (.binary .add) a b
   | some ``HMul.hMul, #[_, _, _, _, a, b] => two (.binary .mul) a b
@@ -114,20 +126,21 @@ private partial def integerExpr (value : Expr) : TermElabM PyExpr := do
       let difference ← two (.binary .sub) a b
       return if isNat then .extremum Bool.true difference (.int 0) else difference
   | some ``HDiv.hDiv, #[_, _, _, _, a, b] | some ``HMod.hMod, #[_, _, _, _, a, b] =>
-      let .int divisor ← integerExpr b | atom ()
+      let .int divisor ← integerExpr constants b | atom ()
       if divisor ≤ 0 then return ← atom ()
-      return .binary (if value.getAppFn.constName? == some ``HDiv.hDiv then .floordiv else .mod) (← integerExpr a) (.int divisor)
-  | some ``Neg.neg, #[_, _, a] => return .neg (← integerExpr a)
+      return .binary (if value.getAppFn.constName? == some ``HDiv.hDiv then .floordiv else .mod) (← integerExpr constants a) (.int divisor)
+  | some ``Neg.neg, #[_, _, a] => return .neg (← integerExpr constants a)
   | some ``Max.max, #[_, _, a, b] => two (.extremum Bool.true) a b
   | some ``Min.min, #[_, _, a, b] => two (.extremum Bool.false) a b
-  | some ``Nat.succ, #[a] => return .binary .add (← integerExpr a) (.int 1)
-  | some ``Nat.cast, #[_, _, a] | some ``Int.ofNat, #[a] => integerExpr a
+  | some ``Nat.succ, #[a] => return .binary .add (← integerExpr constants a) (.int 1)
+  | some ``Nat.cast, #[_, _, a] | some ``Int.ofNat, #[a] => integerExpr constants a
   | _, _ => atom ()
 
 /-- A number whose type Lean does not know yet, such as `m` of `let m := 4` or of
 `fun m => …`. The lowering decides the type, by what the number is: a natural number
 if nothing in it says more. -/
-private def untypedNumber (type value : Expr) (text : String) : TermElabM Meaning := do
+private def untypedNumber (constants : Constants) (type value : Expr) (text : String) : TermElabM Meaning := do
+  constants.add (.mkSimple text) value
   let whole ← zetaReduce (← instantiateMVars value)
   let uses (name : Name) : Bool := (whole.find? (·.isConstOf name)).isSome
   if uses ``OfScientific.ofScientific then return .of (constantType .float text)
@@ -145,28 +158,31 @@ value of another type. -/
 private def numberTypes : List (Name × ConstantKind) :=
   [(``Nat, .natural), (``Int, .integer), (``Real, .float), (``Bool, .bool)]
 
-private def meaning (value : Expr) (text : String) : TermElabM Meaning := do
+private def meaning (constants : Constants) (value : Expr) (text : String) : TermElabM Meaning := do
   let written ← instantiateMVars (← inferType value)
   -- `def Size := Nat` is `Nat` too.
   let type ← whnfR written
-  if type.getAppFn.isMVar then return ← untypedNumber type value text
+  if type.getAppFn.isMVar then return ← untypedNumber constants type value text
   let type ← if numberTypes.any (type.isConstOf ·.1) || type.isAppOf ``Region then pure type else whnf type
   let constant (value : Expr) (kind : ConstantKind) : TermElabM Meaning := do
     match ← integer? kind value with
     | some n => return .of (.py n)
     | none =>
         if kind matches .natural | .integer then
-          if let some e ← optional (some <$> integerExpr value) then
+          if let some e ← optional (some <$> integerExpr constants value) then
             -- A natural number `n` stays the same constant where Lean makes it an integer.
             let isOwnName := match e with
               | .name _ own => own == kind
               | _ => Bool.false
             unless isOwnName do return .of (.py (.int (.unknown e)))
+        constants.add (.mkSimple text) value
         return .of (constantType kind text)
   match type.getAppFn.constName? with
-  | some ``String => return .of (constantType .string text)
-  | some ``FloatDType => dtypeMeaning value text .dtype
-  | some ``Region => pointerMeaning type.appArg! text
+  | some ``String =>
+      constants.add (.mkSimple text) value
+      return .of (constantType .string text)
+  | some ``FloatDType => dtypeMeaning constants value text .dtype
+  | some ``Region => pointerMeaning constants type.appArg! text
   | _ =>
       for (name, kind) in numberTypes do
         if type.isConstOf name then return ← constant value kind
@@ -208,7 +224,7 @@ private partial def terms (stx : Syntax) (found : Std.HashMap String Syntax) : S
           | .constant .. | .untyped _ => found.insertIfNew (termText arg) arg
 
 /-- What the names of the Lean context are for the kernel. -/
-private def readNames (statements : Array (TSyntax `tritonStmt)) :
+private def readNames (constants : Constants) (statements : Array (TSyntax `tritonStmt)) :
     TermElabM (List (Name × Family Slot) × NameMap String) := do
   let context ← getLCtx
   let mut slots := []
@@ -222,31 +238,72 @@ private def readNames (statements : Array (TSyntax `tritonStmt)) :
         | some decl => pure (some decl.toExpr)
         | none => if name.isAtomic && (← resolveGlobalName name).isEmpty then pure none else valueOf? (mkIdent name)
       let some value := value? | continue
-      match ← meaning value (ErrorText.nameText name) with
+      match ← meaning constants value (ErrorText.nameText name) with
       | .slot value => slots := (name, value) :: slots
       -- The definition that Lean elaborates has its own name in the context.
       | .unreadable reason => unless decl?.any (·.isAuxDecl) do unreadable := unreadable.insert name reason
   -- The grammar has words of its own for two dtype parameters.
   for (word, name) in [(`DTYPE, `dtype), (`OUT_DTYPE, `out_dtype)] do
     if let some decl := context.findFromUserName? name then
-      if let .slot value ← meaning decl.toExpr (ErrorText.nameText word) then slots := (word, value) :: slots
+      if let .slot value ← meaning constants decl.toExpr (ErrorText.nameText word) then slots := (word, value) :: slots
   return (slots, unreadable)
 
-/-- Throws the error of the kernel, if Triton rejects it for every value of its
-constants. The result are the reads of names that have no value for some of them. -/
-def rejectKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM (List Failure) := do
+/-- A Lean value as a term, by its name where it has one that says which value it is. -/
+private def valueSyntax (value : Expr) : TermElabM Term := do
+  if let .fvar id := value then
+    let name ← id.getUserName
+    if ((← getLCtx).findFromUserName? name).any (·.fvarId == id) then return mkIdent name
+  exprToSyntax value
+
+/-- A constant in a kernel. The DSL reads the name of an integer or a real number as the
+constant that it is, and the name of a Bool only where it stands alone. -/
+private def constantSyntax (value : Expr) : TermElabM (Option Node) := do
+  let term ← valueSyntax value
+  let type ← whnfR (← instantiateMVars (← inferType value))
+  let named := term.raw.isIdent && (type.isMVar || [``String, ``Nat, ``Int, ``Real].any (type.isConstOf ·))
+  if named then
+    let name : Ident := ⟨term.raw⟩
+    return some (← `(tritonExpr| $name:ident))
+  let is (name : Name) : TermElabM Bool := withoutModifyingState (isDefEq type (mkConst name))
+  if ← is ``Bool then return some (← `(tritonExpr| $(($term : Bool))))
+  if ← is ``Nat then return some (← `(tritonExpr| $(($term : Nat))))
+  if ← is ``Int then return some (← `(tritonExpr| $(($term : Int))))
+  if ← is ``Real then return some (← `(tritonExpr| $(($term : ℝ))))
+  return none
+
+/-- A kernel that the walk accepts. -/
+structure Checked where
+  /-- The reads of names that have no value for some constants. -/
+  unbound : List Failure
+  /-- The kernel that is lowered, if it is not the one that was given. -/
+  statements : Option (Array (TSyntax `tritonStmt))
+
+/-- Throws the error of the kernel, if Triton rejects it for every value of its constants. -/
+def checkKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM Checked := do
   profileitM Exception "triton typing" (← getOptions) do
-  let (slots, unreadable) ← readNames statements
+  let constants : Constants ← IO.mkRef {}
+  let (slots, unreadable) ← readNames constants statements
   let mut types := {}
   for (text, term) in (statements.foldl (fun found st => terms st.raw found) {}).toList do
     if let some value ← valueOf? term then
-      types := types.insert text <| match ← meaning value text with
+      types := types.insert text <| match ← meaning constants value text with
         | .slot slot => .ok slot
         | .unreadable reason => .error reason
-  let state := walkKernel { terms := types, unreadable } slots statements.toList
+  let ctx : Context := { terms := types, unreadable }
+  let state := walkKernel ctx slots statements.toList
   if let some failure := state.rejection? then
     throwErrorAt failure.place "{failure.error.message}"
-  return state.unboundReads
+  let unbound := state.unboundReads
+  let mut names : NameMap Node := {}
+  let mut dtypes : NameMap Term := {}
+  let cases := state.rejectedCases
+  if cases.any (·.unstated.any id) then
+    for (name, value) in (← constants.get).toList do
+      if (← whnfR (← inferType value)).isConstOf ``FloatDType then dtypes := dtypes.insert name (← valueSyntax value)
+      else if let some constant ← constantSyntax value then names := names.insert name constant
+  return {
+    unbound
+    statements := ← liftMacroM (requiring ctx slots cases (names.find? ·) (dtypes.find? ·) statements) }
 
 /-- Runs `lower`, the lowering of a kernel with these reads of names that have no value
 for some constants. The lowering has no such constants, and takes the name for a term

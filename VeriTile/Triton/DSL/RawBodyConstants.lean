@@ -48,11 +48,16 @@ private def futureAliases (body : List (TSyntax `tritonStmt)) : List Name :=
 
 /-- The aliases are Lean lets outside the kernel IR, like the source's
 compile-time bindings. The value stays in the body for the check of the types. An annotation that is no natural number of constexpr
-names stays in the body, and so does one of a name that a block annotates too. -/
-def prepare (constants aliases : List Name) (body : List (TSyntax `tritonStmt)) :
+names stays in the body, and so does one of a name that a block annotates too. One of a
+name that has a value already stays as well, and the walk of the types rejects it.
+`arguments` are the names that have one before the body. -/
+def prepare (constants aliases arguments : List Name) (body : List (TSyntax `tritonStmt)) :
     MacroM (List (Ident × TSyntax `term) × List (TSyntax `tritonStmt)) := do
   let blocks := body.flatMap fun stmt => ConstexprAnnotations.nested stmt.raw
-  let rec go (aliases : List Name) :
+  -- A constexpr argument that the body assigns has another name here.
+  let isConstant (name : Name) : Bool :=
+    constants.any fun c => c == name || c == .mkSimple ((SourceBinding.argumentName name).toString (escape := Bool.false))
+  let rec go (aliases defined : List Name) :
       List (TSyntax `tritonStmt) → MacroM (List (Ident × TSyntax `term) × List (TSyntax `tritonStmt))
     | [] => return ([],[])
     | stmt :: tail => do
@@ -60,17 +65,21 @@ def prepare (constants aliases : List Name) (body : List (TSyntax `tritonStmt)) 
         let key := name.getId.eraseMacroScopes
         let evaluated ← withRef stmt `(tritonStmt| tl.evaluated $value:tritonExpr)
         if JitArguments.unreadPrefix.isPrefixOf key.toString then
-          let (bindings,tail) ← go aliases tail
+          let (bindings,tail) ← go aliases defined tail
           return (bindings,evaluated::tail)
+        if (defined ++ aliases).contains key || isConstant key then
+          let (bindings,tail) ← go aliases defined tail
+          return (bindings,stmt::tail)
         if !blocks.contains key then
           if let some value := ← (expression (constants++aliases) value).run then
-            let (bindings,tail) ← go (key::aliases) tail
+            let (bindings,tail) ← go (key::aliases) defined tail
             return ((name,value)::bindings,evaluated::tail)
       checkRuntime (constants++aliases) stmt.raw
-      let later := (futureAliases tail).filter (!blocks.contains ·)
+      let defined := (Constants.assignedNames stmt.raw).map (·.eraseMacroScopes) ++ defined
+      let later := (futureAliases tail).filter fun name => !(blocks ++ defined).contains name
       if let some name := (identifiers stmt.raw).find? later.contains then
         Macro.throwErrorAt stmt s!"`{name}` is read before the statement that defines it"
-      let (bindings,tail) ← go aliases tail
+      let (bindings,tail) ← go aliases defined tail
       return (bindings,stmt::tail)
-  go aliases body
+  go aliases arguments body
 end VeriTile.Triton.DSL.RawBodyConstants

@@ -259,11 +259,15 @@ example (C I : RegionName) (b : Bool) (n : Nat) : (triton (C : *i8, I : *i32) {
             tl.store(I, c * 2)
   }).surfaceBody := rfl
 
-/-! ### Python has no quotient by zero, and that path has no value -/
+/-! ### Python has no quotient by zero, and the kernel has no value there -/
+
+/-- The first statement: a required condition. -/
+def requires (c : Op .bool []) : ComputeStmt :=
+  .ifThen (.lt .nat .nil (.natRequire c (.constNat 1)) (.constNat 0)) []
 
 example (X : RegionName) (b : Bool) : (triton (X : *fp32) {
     tl.store(X, 0.1 / (0 if b else 2))
-  }).surfaceBody = [.ifThenElse (.constBool b)
+  }).surfaceBody = [requires (.boolNot (.constBool b)), .ifThenElse (.constBool b)
     [.store .real [] (.region X (.constNat 0))
       (.compute (.alg .fp32 (.castFloat .real .real
         (.intToReal (.intRequire (.constBool Bool.false) (.constInt 0)))))) .none]
@@ -419,39 +423,32 @@ example (X : RegionName) (n m k : Nat) : ComputeKernel := triton (X : *fp32) {
     + (0.1 if n > 7 else 0.7) + (0.1 if m > 7 else 0.7)))
 }
 
-/-! ### A path that Triton rejects has no value -/
-
-/-- What stands in place of the statement on that path: a required condition that is false. -/
-def rejected : ComputeStmt :=
-  .alg (.ifThen (.lt .nat .nil (.natRequire (.constBool Bool.false) (.constNat 1)) (.constNat 0)) [])
+/-! ### The kernel has no value where Triton rejects it -/
 
 /-- The integer becomes a float in the loop. -/
-example (X : RegionName) (b : Bool) : ((triton (X : *fp32) {
+example (X : RegionName) (b : Bool) : (triton (X : *fp32) {
     f = tl.load(X)
     v = 1 if b else 0.5
     for j in range(3):
         v = v * f
     tl.store(X, v)
-  }).surfaceBody[2]?.map fun s => match s with | .ifThenElse c a _ => some (c, a) | _ => none) =
-    some (some (.constBool b, [rejected])) := rfl
+  }).surfaceBody[0]? = some (requires (.boolNot (.constBool b))) := rfl
 
 /-- The paths of an `if` on a tensor join for each value of the constexpr. -/
-example (G : RegionName) (b : Bool) : ((triton (G : *fp64) {
+example (G : RegionName) (b : Bool) : (triton (G : *fp64) {
     g = tl.load(G)
     if g > 1:
         v = g if b else 0.1
     else:
         v = g
     tl.store(G, v * 0.7)
-  }).surfaceBody[1]?.map fun s => match s with | .ifThenElse c _ a => some (c, a) | _ => none) =
-    some (some (.constBool b, [rejected])) := rfl
+  }).surfaceBody[0]? = some (requires (.constBool b)) := rfl
 
 /-- A block pointer to fp64 takes no fp32 number. -/
-example (G : RegionName) (b : Bool) : ((triton (G : *fp64) {
+example (G : RegionName) (b : Bool) : (triton (G : *fp64) {
     p = tl.make_block_ptr(G, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
     tl.store(p, tl.load(G + tl.arange(0, 4)) if b else 0.1)
-  }).surfaceBody.getLast?.map fun s => match s with | .ifThenElse c _ a => some (c, a) | _ => none) =
-    some (some (.constBool b, [rejected])) := rfl
+  }).surfaceBody[0]? = some (requires (.constBool b)) := rfl
 
 /-- `tl.clamp` takes no integers, `tl.broadcast_to` no number, and int32 no 3000000000. -/
 example (I X : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32, X : *fp32) {

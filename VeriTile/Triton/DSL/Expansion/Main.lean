@@ -307,8 +307,13 @@ elab_rules : term
       liftMacroM <| ConstexprAnnotations.check [] (stmts.map (·.raw))
       -- The walk sees the text before a pass puts a constant in the place of a test
       -- for `None` or of an annotated constexpr.
-      let unbound ← Walk.rejectKernel (← stmts.mapM fun st => do return ⟨← lowerConversions st.raw⟩)
-      Walk.explainingUnbound unbound do
+      let kernel ← Walk.checkKernel (← stmts.mapM fun st => do return ⟨← lowerConversions st.raw⟩)
+      Walk.explainingUnbound kernel.unbound do
+      -- The reader checks this for the whole text. Without the parts that the walk leaves out,
+      -- a loop may be the last one that gives its index a value.
+      if let some kept := kernel.statements then
+        SourceBinding.checkFinishedIndices (runtimeArguments kept) (kept.toList.map (·.raw))
+      let stmts := kernel.statements.getD stmts
       let stmts ← PythonForms.lower (withoutTypeNotes stmts)
       let stmts ← liftMacroM <| lowerSplitStatements stmts
       let pointers := (stmts.toList.flatMap fun st => declaredPointerNames st.raw).map (·.getId)

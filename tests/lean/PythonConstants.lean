@@ -54,13 +54,8 @@ def constexprMask (I : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32
   tl.store(I, tl.load(I) & min(n, 4))
 }
 
-/-! One kernel is read for every value of the constexprs. -/
+/-! One kernel is read for every value of the constexprs. For `n ≤ 3` this one has no value. -/
 
-/--
-@ +4:27...38
-error: Triton rejects tl.atomic_add at a pointer to int32 with mask=the Python bool `n > 3`: the mask must be an int1 tensor. This is so if `n > 3` is false. The DSL reads one kernel for every value of the constexprs. Write `&` for `and` and `|` for `or`, or an `if` on the constexprs
--/
-#guard_msgs (positions := true) in
 example (I : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32) {
   x = tl.load(I) > 0
   tl.store(I, 1)
@@ -133,7 +128,7 @@ noncomputable example (I X : RegionName) (n : Nat) : ComputeKernel :=
     tl.store(X, half)
   }
 
-/-- error: `n` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
+/-- error: Triton rejects the definition of `n`: it has a value already, and a constexpr is defined once -/
 #guard_msgs in
 example (I X : RegionName) (n : Nat) : ComputeKernel :=
   with_triton_signature annotated in triton {
@@ -141,14 +136,14 @@ example (I X : RegionName) (n : Nat) : ComputeKernel :=
     tl.store(I, n)
   }
 
-/-- error: `n` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
+/-- error: Triton rejects the definition of `n`: it has a value already, and a constexpr is defined once -/
 #guard_msgs in
 example (I : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32) {
   n: tl.constexpr = 4
   tl.store(I, n)
 }
 
-/-- error: `j` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
+/-- error: Triton rejects the definition of `j`: it has a value already, and a constexpr is defined once -/
 #guard_msgs in
 example (I : RegionName) : ComputeKernel := triton (I : *i32) {
   for j in range(3):
@@ -157,7 +152,7 @@ example (I : RegionName) : ComputeKernel := triton (I : *i32) {
 }
 
 /--
-error: `c` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there
+error: Triton rejects the definition of `c`: it has a value already, and a constexpr is defined once
 -/
 #guard_msgs in
 example (I : RegionName) : ComputeKernel := triton (I : *i32) {

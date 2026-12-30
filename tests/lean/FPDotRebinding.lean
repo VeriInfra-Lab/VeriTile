@@ -38,10 +38,11 @@ def isFloatAssignment (dtype : TileDType) : Option ComputeStmt → Bool
   | _ => Bool.false
 
 /-- Reusing a signed packed-word name for an explicitly converted half value
-must not force the floating expression back through Nat address inference. -/
+must not force the floating expression back through Nat address inference. The first
+statement excludes fp8, which Triton rejects here. -/
 theorem rebound_registers_keep_float16 (A B Z S : RegionName) (count : Nat) :
-    isFloatAssignment .fp16 ((reboundSource .fp16 A B Z S count).surfaceBody[6]?) = Bool.true ∧
-    isFloatAssignment .fp16 ((reboundSource .fp16 A B Z S count).surfaceBody[7]?) = Bool.true := ⟨rfl,rfl⟩
+    isFloatAssignment .fp16 ((reboundSource .fp16 A B Z S count).surfaceBody[7]?) = Bool.true ∧
+    isFloatAssignment .fp16 ((reboundSource .fp16 A B Z S count).surfaceBody[8]?) = Bool.true := ⟨rfl,rfl⟩
 
 #axiomsClean dot_and_result_keep_precision
 #axiomsClean rebound_registers_keep_float16

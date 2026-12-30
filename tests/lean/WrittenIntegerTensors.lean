@@ -196,6 +196,10 @@ example (H X : RegionName) :
       tl.store(X, tl.clamp(tl.load(H), tl.cast(2049, tl.float32), 3000.5))
     } : ComputeKernel).surfaceBody := rfl
 
+/-- The first statement: a required condition. -/
+abbrev requires (c : Op .bool []) : ComputeStmt :=
+  .ifThen (.lt .nat .nil (.natRequire c (.constNat 1)) (.constNat 0)) []
+
 /-- `tl.fdiv` takes no fp32 tensor beside an fp64 one, and a Python float is an
 fp32 tensor: there the kernel has no value. -/
 def quotientOfChoice (G X : RegionName) (b : Bool) : ComputeKernel := triton (G : *fp64, X : *fp32) {
@@ -204,12 +208,12 @@ def quotientOfChoice (G X : RegionName) (b : Bool) : ComputeKernel := triton (G 
   q = tl.fdiv(g, (g if b else 3.0))
 }
 
-example (G X : RegionName) (b : Bool) : (quotientOfChoice G X b).surfaceBody.drop 2 =
-    ((lowered_triton (G : *fp64, X : *fp32) {
+example (G X : RegionName) (b : Bool) : (quotientOfChoice G X b).surfaceBody =
+    requires (.constBool b) :: ((lowered_triton (G : *fp64, X : *fp32) {
       g = tl.load(G)
       x = tl.load(X)
       q = g / (g if b else tl.cast(tl.__python_integer(-1, tl.uint32), tl.float64))
-    } : ComputeKernel).surfaceBody.drop 2) := rfl
+    } : ComputeKernel).surfaceBody) := rfl
 
 def choiceOfDividend (G X : RegionName) (b : Bool) : ComputeKernel := triton (G : *fp64, X : *fp32) {
   g = tl.load(G)
@@ -217,12 +221,12 @@ def choiceOfDividend (G X : RegionName) (b : Bool) : ComputeKernel := triton (G 
   r = tl.fdiv((x if b else g), g)
 }
 
-example (G X : RegionName) (b : Bool) : (choiceOfDividend G X b).surfaceBody.drop 2 =
-    ((lowered_triton (G : *fp64, X : *fp32) {
+example (G X : RegionName) (b : Bool) : (choiceOfDividend G X b).surfaceBody =
+    requires (.boolNot (.constBool b)) :: ((lowered_triton (G : *fp64, X : *fp32) {
       g = tl.load(G)
       x = tl.load(X)
       r = (tl.cast(tl.__python_integer(-1, tl.uint32), tl.float64) if b else g) / g
-    } : ComputeKernel).surfaceBody.drop 2) := rfl
+    } : ComputeKernel).surfaceBody) := rfl
 
 /-- A computed Python float is a float too. -/
 def quotientOfComputed (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {

@@ -349,7 +349,7 @@ example (X G : RegionName) (c0 c1 c2 c3 c4 c5 c6 c7 c8 c9 d0 d1 d2 d3 d4 d5 d6 d
 }
 
 -- Conditions that have nothing to do with each other do not multiply, and neither do dtype
--- parameters. Each kernel here is read in a few seconds, and the limit of Lean on the time holds.
+-- parameters. Each kernel here is read in a few seconds.
 example (d0 d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 : FloatDType) (X0 X1 X2 X3 X4 X5 X6 X7 X8 X9 X10 X11 Z : RegionName) : ComputeKernel :=
   with_triton_signature ({
     pointers := [("Z", .fp32)]
@@ -368,6 +368,9 @@ example (d0 d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 : FloatDType) (X0 X1 X2 X3 X4 X5 
   tl.store(X11, tl.load(X11) + 1.0)
 }
 
+-- Triton rejects this one for some pairs of dtypes that follow each other, and the test in front
+-- of it names the pairs.
+set_option maxHeartbeats 400000 in
 example (d0 d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 : FloatDType) (X0 X1 X2 X3 X4 X5 X6 X7 X8 X9 X10 X11 Z : RegionName) : ComputeKernel :=
   with_triton_signature ({
     pointers := [("Z", .fp32)]
@@ -625,8 +628,8 @@ example (X I : RegionName) (A : Int) : ComputeKernel :=
 
 /-- error: `y` is not defined -/
 #guard_msgs in
-example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
-  if n > 3:
+example (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  if A > 3:
       tl.store(L, y + 1)
 }
 

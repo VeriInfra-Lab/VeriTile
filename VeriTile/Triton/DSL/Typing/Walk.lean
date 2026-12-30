@@ -7,9 +7,9 @@ import VeriTile.Triton.DSL.ErrorText
 The type of every expression of a kernel, and of every name after every statement.
 
 `typeExpr` and `visit` go through a kernel as Triton 3.7.1 does and apply the rule of
-`Types` for each form of `View`. The result of `kernelError?` is the reason why Triton
-rejects the kernel for every value of its named constants, if it does. A kernel that
-Triton compiles for some values has none.
+`Types` for each form of `View`. The errors are in the state that `walkKernel` gives:
+`TypeState.rejection?` is the reason why Triton rejects the kernel for every value of its
+named constants, if it does, and `rejectedCases` has the values for which it does.
 
 Shapes are not a part of this. An argument that needs one, such as an axis, only has to
 be known while Triton compiles.
@@ -37,6 +37,8 @@ structure Context where
   depth : Nat := 0
   /-- The statement stands in a `for` over `range` or in a `while`. -/
   inLoop : Bool := Bool.false
+  /-- The program may run without the statement: a condition at run time decides about it. -/
+  optional : Bool := Bool.false
 
 /-! ## Errors -/
 
@@ -69,9 +71,12 @@ private def readValue (ctx : Context) (s : TypeState) (name : Name) : Typing Typ
         fail "Triton leaves it undefined after the loop; give the last index a name in the loop"
           s!"`{shownName name}`, the index of a `range` loop that has ended," .unsupported facts place
     | .unbound =>
-        let text := if s.names.contains name then s!"`{shownName name}` is not defined on every path to this place"
-          else ((ctx.unreadable.find? name).or (ofModule? name)).getD s!"`{shownName name}` is not defined"
-        .one (.error { error := { kind := .tritonRejects, subject := "", reason := text }, place, unbound := some name })
+        let error (kind : RejectKind) (reason : String) : Result _ :=
+          .one (.error { error := { kind, subject := "", reason }, place, unbound := some name })
+        if s.names.contains name then error .tritonRejects s!"`{shownName name}` is not defined on every path to this place"
+        else match ctx.unreadable.find? name with
+          | some reason => error .unsupported reason
+          | none => error .tritonRejects ((ofModule? name).getD s!"`{shownName name}` is not defined")
 
 /-- The type of the value of a name. What is made of it depends on the value. -/
 private def readName (ctx : Context) (s : TypeState) (name : Name) : Typing TTy := do
@@ -221,7 +226,7 @@ private def typeTerm (ctx : Context) (term : Syntax) : Typing TTy := do
   let known (kind : ConstantKind) (value : Syntax) : Typing TTy := do
     match ctx.terms.get? (termText term) with
     | none => return constantType kind (termText value)
-    | some (.error reason) => fail reason
+    | some (.error reason) => fail reason "" .unsupported
     | some (.ok slot) =>
         let slot ← Typing.family slot
         return (slot.held?.map (·.type)).getD (constantType kind (termText value))
@@ -721,6 +726,19 @@ private def storedByte? (value : Node) : Option Node := do
 /-- An action whose value does not matter. -/
 private def runUnit (facts : Facts) (place : Syntax) (action : Typing Unit) : Result Unit := action.run facts place
 
+/-- The first `return` in the statements, also in a part that Triton does not visit (G 132-210). -/
+private partial def returnIn? (statements : List (TSyntax `tritonStmt)) : Option Syntax :=
+  statements.findSome? fun st => match viewStmt st with
+    | .ok (.return_ _) => some st.raw
+    | .ok (.branch arms otherwise) =>
+        (arms.findSome? fun arm => returnIn? arm.2.toList) <|> returnIn? otherwise.toList
+    | .ok (.while_ _ body) | .ok (.for_ _ _ _ _ body) | .ok (.staticFor _ _ _ _ body) => returnIn? body.toList
+    | _ => none
+
+private def returnInLoop (place : Syntax) : Failure :=
+  { error := { kind := .tritonRejects, subject := "a `return` inside a `for` or `while` loop"
+               reason := "the loop has no way out before its end" }, place }
+
 mutual
 /-- The state after a statement. -/
 partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax `tritonStmt) (view : StmtView) : TypeState :=
@@ -829,7 +847,12 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
         visitAll { ctx with depth := ctx.depth + 1 } facts s body.toList
   | .staticAssert test =>
       let test := expr test
-      check do staticAssert (← .of test)
+      let result := runUnit facts place do staticAssert (← .of test)
+      -- The lowered statement has no value where the test is false.
+      let stated := !ctx.optional && !ctx.inLoop && !s.returned && test.all fun
+        | .ok x => (x.type matches .py (.bool _))
+        | .error _ => Bool.false
+      s.check facts (if stated then { result with results := result.results.map (·.mapError ({ · with stated })) } else result)
   | .deviceAssert test mask =>
       let (test, mask) := (expr test, typeExpr.option ctx s facts mask)
       check do
@@ -839,8 +862,7 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
       let test := expr test
       perform do assume (← .of test)
   | .return_ values =>
-      let s := check do
-        require (!ctx.inLoop) "a `return` inside a `for` or `while` loop" "the loop has no way out before its end"
+      let s := if ctx.inLoop then s.check (α := Unit) facts (.one (.error (returnInLoop place))) else s
       let s := values.foldl (init := s) fun s value =>
         let type := typeExpr ctx s facts value
         s.check facts <| runUnit facts place do
@@ -863,7 +885,10 @@ partial def branches (ctx : Context) (facts : Facts) (s : TypeState) (arms : Lis
   match arms with
   | [] => visitAll ctx facts s otherwise.toList
   | (test, body) :: rest =>
-      s.visitIf facts test.raw (typeExpr ctx s facts test) fun truth facts s =>
+      let stops := if !ctx.inLoop then none else
+        ((arms.findSome? fun arm => returnIn? arm.2.toList) <|> returnIn? otherwise.toList).map returnInLoop
+      s.visitIf facts test.raw (typeExpr ctx s facts test) (stops := stops) fun optional truth facts s =>
+        let ctx := { ctx with optional := ctx.optional || optional }
         if truth then visitAll ctx facts s body.toList else branches ctx facts s rest otherwise
 
 /-- The state after a list of statements. -/
@@ -899,15 +924,12 @@ where
     | _ => ctx
 
 /-- The state after the kernel. `names` is what the names of the surrounding Lean
-context hold. -/
-def walkKernel (ctx : Context) (names : List (Name × Family Slot)) (statements : List (TSyntax `tritonStmt)) : TypeState :=
+context hold, and `failing` the cases in which the kernel has no value. -/
+def walkKernel (ctx : Context) (names : List (Name × Family Slot)) (statements : List (TSyntax `tritonStmt))
+    (failing : List (Family Bool) := []) : TypeState :=
   -- Two reads of one argument are one value.
   let names := names.map fun (name, slot) => (name, slot.map (Slot.filled { place := 0, name }))
-  let start : TypeState := { names := names.foldl (fun all (name, slot) => all.insert name slot) {} }
+  let start : TypeState := { names := names.foldl (fun all (name, slot) => all.insert name slot) {}, failing }
   visitAll (declarations ctx statements) [] start statements
-
-/-- Why Triton rejects the kernel for all values of its named constants. -/
-def kernelError? (ctx : Context) (names : List (Name × Family Slot)) (statements : List (TSyntax `tritonStmt)) : Option Failure :=
-  (walkKernel ctx names statements).rejection?
 
 end VeriTile.Triton.DSL.Walk

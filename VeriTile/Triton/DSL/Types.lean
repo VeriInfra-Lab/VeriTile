@@ -1610,7 +1610,7 @@ after the test failed and ignores an error in it, so this rule does not take it.
 def staticAssert (test : TTy) : Rule Unit :=
   within s!"tl.static_assert of {test}" do
     let .py (.bool test) := test | reject "the test must be a Python bool"
-    unless ← holds test (.expect true) do reject "the test is false"
+    unless ← holds test .both do reject "the test is false"
 
 /-- `assert test, message` and `tl.device_assert(test, message, mask)`
 (G 1310-1313, C 3079-3101, S 1850-1855). Triton visits all operands. Only `debug`

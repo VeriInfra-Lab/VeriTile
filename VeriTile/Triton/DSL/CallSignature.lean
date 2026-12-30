@@ -453,8 +453,6 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       liftMacroM <| ConstexprAnnotations.check runtime (stmts.map (·.raw))
       for st in stmts do
         liftMacroM <| RangeForms.rejectRuntimeCounts runtime st.raw
-      discard <| liftMacroM <| SourceBinding.checkConstexprs
-        {names := names.map Name.mkSimple, runtime} (stmts.toList.map (·.raw))
       let changed := (constants.map Name.mkSimple).filter assigned.contains
       let flags ← (constants.map Name.mkSimple).filterM fun name => do
         let some decl := (← getLCtx).findFromUserName? name | return Bool.false
@@ -537,7 +535,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       let stmts ← liftMacroM <| bindInvocationStatements bodyValues captured stmts
       let stmts := starts.toArray ++ stmts
       let (constantBindings,prepared) ← liftMacroM <|
-        RawBodyConstants.prepare (constants.map Name.mkSimple) [] stmts.toList
+        RawBodyConstants.prepare (constants.map Name.mkSimple) [] (pointerNames ++ scalars.map (.mkSimple ·.1)) stmts.toList
       let mut weakConstants : List (Name × TSyntax `tritonExpr) := []
       for constant in constants do
         -- An assigned constexpr is written out already.
