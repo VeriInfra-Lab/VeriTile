@@ -242,6 +242,19 @@ partial def assignedRegisters (name : String) (term : Syntax) : List DInfo :=
     else []
   own ++ term.getArgs.toList.flatMap (assignedRegisters name)
 
+/-- Whether `name` holds something else than an int32 number, which the register of an index
+has. An int32 tensor is the same number there. -/
+def holdsOtherType (env : Env) (name : String) : Bool :=
+  (env.find? (·.1 == name)).any fun held =>
+    if [DInfo.nat, .int, .int32, .int8].contains held.2.1 then
+      (variableIntegerType? env name).any (· != (Bool.true, 32))
+    else Bool.true
+
+/-- `index` is that of a loop inside the loop `st`, and the name held another type before `st`.
+An iteration of `st` need not run the loop inside it, so the name has no one type then. -/
+def innerIndexOfOtherType (st : Syntax) (env : Env) (index : Name) : Bool :=
+  st[1].getId != index && holdsOtherType env index.toString
+
 /-- The environment where an iteration of the kept `tl.static_range` loop `st` has run if `ran`
 holds. The indices of `range` loops in its body are undefined then. The index of a
 `tl.static_range` loop is a number then, also where the name held something else than an
@@ -249,11 +262,6 @@ int32 number before. Where the body assigns the index, the value is in the regis
 assignments in `lowered?`, the loop as a term. -/
 def leaveStaticLoop (st : Syntax) (ran : TSyntax `tritonExpr) (indices : List (Name × Bool)) (env : Env)
     (lowered? : Option Syntax := none) : Env :=
-  -- An int32 tensor is the same number in the register of the index.
-  let otherType (name : String) (register : DInfo) : Bool :=
-    if [DInfo.nat, .int, .int32, .int8].contains register then
-      (variableIntegerType? env name).any (· != (Bool.true, 32))
-    else Bool.true
   indices.foldr (init := env) fun (index, constexpr) env =>
     let name := index.toString
     -- A new binding, so that nothing is known of the values before.
@@ -264,6 +272,7 @@ def leaveStaticLoop (st : Syntax) (ran : TSyntax `tritonExpr) (indices : List (N
         if !constexpr then
           if envIsFinishedLoopIndex env name then env
           else markUndecidedVariable ran.raw (markFinishedLoopIndex env name) env name env
+        else if innerIndexOfOtherType st env index then unknown
         else if assignsInBody index st then
           match lowered?.map fun lowered => (assignedRegisters name lowered).eraseDups with
           | some [register] =>
@@ -273,7 +282,7 @@ def leaveStaticLoop (st : Syntax) (ran : TSyntax `tritonExpr) (indices : List (N
               else unknown
           | _ => unknown
         -- The natural register does not have the number of a loop with a signed one.
-        else if !undecidedVariable env name && !otherType name before.2.1 &&
+        else if !undecidedVariable env name && !holdsOtherType env name &&
             !(before.2.1 == .nat && staticIndexCarrier? st index == some .int) then env
         else match staticIndexCarrier? st index with
           | some carrier =>
@@ -342,7 +351,12 @@ def enterSuite (env : Env) (st : Syntax) (inner : Env) : MacroM Env := do
   let start ← match ← laterIteration? st with
     | some later => pure (leaveStaticLoop st later indices inner)
     | none => pure inner
-  return leaveLoops st (indices.filter fun (index, _) => !undecidedVariable start index.toString) start
+  let start := leaveLoops st (indices.filter fun (index, _) => !undecidedVariable start index.toString) start
+  -- No iteration needs the value that the one before gives such an index.
+  return indices.foldl (init := start) fun start (index, constexpr) =>
+    if constexpr && innerIndexOfOtherType st inner index then
+      (restartedIndexKey index.toString, .nat, .dims [], none) :: start
+    else start
 
 /-- Triton 3.7.1 lets no path of a runtime `if`, and no `for` or `while` loop,
 turn a constexpr into a tensor or a tensor into a constexpr

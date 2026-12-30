@@ -1563,7 +1563,8 @@ Supported stores:
   Triton 3.7.1 converts them: the first two to their common type, then the
   third with the first, then the third with the second. A constexpr integer
   beside a float is converted from its own value; only two integers have an
-  integer type first. In
+  integer type first, and a named one of `2 ** 63` or more beside a signed
+  integer has no value. In
   `tl.fma(h, i, x)` with fp16 `h`, integer `i` and fp32 `x`, `i` is rounded
   to fp16 and then widened to fp32.
   `tl.fma` turns a Python literal into a tensor before promotion, so it is
@@ -2750,7 +2751,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `range(b or n)` and `tl.static_range(b or n)` for a constexpr Bool `b` | For some values the bound is True, which Triton reads as -1 in `range`. | the integer, `(1 if b else n)` |
 | `p.dtype.element_ty` of a block pointer `p` as the `dtype` of `tl.sum` or with `bitcast=True` | It is a block type. The DSL reads it as the target of a plain conversion and in a comparison. | the element type of the pointer to the memory |
 | `K and tl.atomic_add(p, 1) > 0` in a helper function, for a parameter `K` | Whether the atomic runs depends on whether the call gives a constant for `K`; one body stands for every call. | an `if` statement |
-| `x.shape` and `x.dtype` as a value (`s = x.shape`, `t = x.dtype`), a test of `x.dtype` for a loaded value (`x.dtype == tl.float32`), and `x.dtype.is_fp32()` | A shape or a type is known when the kernel is read and is not a value of the model. | `x.shape[0]` or `a, b = x.shape`; `x.to(y.dtype)`; a test of `X.dtype.element_ty` for the pointer `X` |
+| `x.shape` and `x.dtype` as a value (`s = x.shape`, `t = x.dtype`), a test of `x.dtype` for a loaded value (`x.dtype == tl.float32`), `x.dtype.is_fp32()`, and the dtype of an integer expression, `(A + 1).dtype` | A shape or a type is known when the kernel is read and is not a value of the model. | `x.shape[0]` or `a, b = x.shape`; `x.to(y.dtype)`; a test of `X.dtype.element_ty` for the pointer `X` |
 | `d.dtype` and `d.block_shape` of a tensor descriptor `d` | The model of a descriptor keeps its memory, shape and strides only. | the dtype or the length itself |
 | `tl.expand_dims(m, (0, -1))`, several axes of which some are negative and some are not, or that are names | Their order depends on the rank of `m`, which the reader of a call does not know. | one call for each axis |
 | `tl.sum(m, axis=n - 6)`, `keep_dims=n > 100`, `return_indices=n > 3` | The shape of the result, or the number of results, depends on the value of a constexpr; one Lean definition covers every value. | the number, `True` or `False` |
@@ -2763,6 +2764,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | A call of a helper function inside a `while` or a `tl.static_range` loop; in a helper function a `return` before its end or without a value, a `while` or `tl.static_range` loop, an `assert`, `//=`, the bitwise assignments (`&=`, `<<=`) and a call of another helper | A call is replaced by the statements of the function, written once in the kernel. | the statements in the kernel |
 | `j += 1` after the loop `for j in range(n)` | The index of a finished loop has no defined value in Triton. | an assignment of `j` before it |
 | `j` after a run-time `if` that uses it as the index of a `tl.static_range` loop on both paths, where `j` was a variable before | Triton gives `j` its earlier value after the `if`, not the one that its last loop leaves. | another name for the index |
+| `x` after `for t in tl.static_range(m):` around `for x in tl.static_range(n):`, or in a later iteration, where `x` was a tensor, a float or a Bool before | It has its earlier value if `n` is 0, and an integer otherwise. | another name for the index |
 | A read of `t` that depends on the iterations of a `tl.static_range(n)` loop with a constexpr `n`: `t[0]` in the loop when an iteration makes `t` something other than a tuple, `t[-1]` after the loop when it gives `t` another length | The body is read once for every count. | a written count; another name; `t[1]` for `t[-1]` when the tuples share it |
 | `t[-1]` after more than about four `if`s on constexprs that each give `t` another length | The statements after such an `if` are repeated in both of its suites, and the DSL limits the copies. | another name on each path |
 | `t = ()`, `t = (a, (b, c))` | A tuple is one variable for each component, and a component is one value. | variables for the inner values |

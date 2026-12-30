@@ -175,6 +175,19 @@ example (L : RegionName) (n : Nat) :
           [.store .int [] (.region (Region.cast L) (.constNat 0)) (.castNatToInt (.constNat 1)) .none]]
         [noExecution]]] := rfl
 
+/-- The same for the condition of a choice. -/
+example (L : RegionName) (b : Bool) :
+    (triton (L : *i64) { tl.store(L, 1 if b and 1.5 else 2) } : ComputeKernel).body =
+      [.ifThenElse (.constBool b) [noExecution]
+        [.store .int [] (.region (Region.cast L) (.constNat 0))
+          (.castNatToInt (.ite (.constBool Bool.false) (.constNat 1) (.constNat 2))) .none]] := rfl
+
+example (X : RegionName) (r : ℝ) (n : Nat) : ComputeKernel := triton (X : *fp32) {
+  tl.store(X, 1 if r and n else 3)
+  if 1 if r and (n or 2.5) else 3:
+      tl.store(X + 1, 1.0)
+}
+
 /-- error: a Python float is not a condition in Triton: `if` takes an integer, a Bool or a tensor -/
 #guard_msgs in
 example (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
@@ -272,6 +285,34 @@ example (X : RegionName) (n : Nat) :
       some (.ifThenElse (.ne .nat .nil (.constNat n) (.constNat 0))
         [.store .real [] (.region X (.constNat 0)) (.natToReal (.ref .nat [] "x")) .none]
         [.store .real [] (.region X (.constNat 0)) (.ref .real [] "x") .none]) := rfl
+
+/-- The loop over `x` is inside another loop and nothing reads `x`, so its float does no harm. -/
+example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
+  x = 1.5
+  for t in tl.static_range(m, 0, -1):
+      for x in tl.static_range(n):
+          tl.store(L, t)
+}
+
+/-- The body reads `x` only where it is assigned in the same iteration. -/
+example (X L : RegionName) (n m : Nat) : ComputeKernel := triton (X : *fp32, L : *i64) {
+  x = 1.5
+  for t in tl.static_range(m):
+      x = tl.load(X)
+      tl.store(X + 1, x)
+      for x in tl.static_range(n):
+          tl.store(L, t)
+}
+
+/-- error: `x`, the index of a `tl.static_range` loop, also gets a value from another loop or an assignment, and the DSL has no register for the one that Triton takes here. Use another name there -/
+#guard_msgs in
+example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
+  x = 1.5
+  for t in tl.static_range(m):
+      for x in tl.static_range(n):
+          tl.store(L, t)
+  tl.store(L + 1, x)
+}
 
 /-- The body gives the index a value in another register than the name had before. -/
 example (L : RegionName) (n : Nat) :

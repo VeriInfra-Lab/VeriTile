@@ -420,6 +420,10 @@ def unknownIndexKey (name : String) : String := "index of a static loop with no 
 def envIsUnknownIndex (env : Env) (name : String) : Bool :=
   (env.find? fun entry => entry.1 == name || entry.1 == unknownIndexKey name).any (·.1 != name)
 
+/-- The key of the entry at the start of the body of a kept `tl.static_range` loop where an
+iteration cannot read what the one before left in `name`, the index of a loop in the body. -/
+def restartedIndexKey (name : String) : String := "index without a value from the last iteration: " ++ name
+
 /-- The key of the entry where the number of the index `name` is known and its register
 holds another one. -/
 def staleIndexKey (name : String) : String := "stale register of a loop index: " ++ name

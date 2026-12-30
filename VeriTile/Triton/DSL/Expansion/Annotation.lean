@@ -1686,6 +1686,9 @@ def choicePaths? (env : Env) (st : TSyntax `tritonStmt) (choice? : Option Syntax
   let conditions := choiceConditions env st
   let own? := choice?.bind fun choice => (choicesConditions env choice).find? fun c => conditions.any (·.raw == c.raw)
   let some condition := own? <|> conditions.head? | return none
+  -- A condition that is a Python float on some path, which Triton rejects, is decided itself first.
+  let condition := if floatCondition? env condition == some Bool.false then condition
+    else ((choicesConditions env condition).head?).getD condition
   let path (holds : Bool) : MacroM (TSyntax `tritonStmt) := do
     let head := (statementHead st.raw).length
     let mut args := st.raw.getArgs

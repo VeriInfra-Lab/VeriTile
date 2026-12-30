@@ -1411,7 +1411,10 @@ partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
   -- and rejects a body that assigns it a float. A `tl.static_range` loop is
   -- unrolled and accepts it.
   let staticRange := entry.head?.any fun fact => fact.1.startsWith "python integer index: "
-  let carried := (assigned.map (·.1)).filter fun name => (name.splitOn ": ").length == 1 && entry.any (·.1 == name)
+  -- An index that the body reads only where it is assigned in the same iteration.
+  let unread (name : String) : Bool := assigned.any (·.1 == restartedIndexKey name)
+  let carried := (assigned.map (·.1)).filter fun name =>
+    (name.splitOn ": ").length == 1 && entry.any (·.1 == name) && !unread name
   let decides := carried.findSome? fun name => [entry, exit].findSome? fun env =>
     if undecidedVariable env name then undecidedCondition? env name else none
   if let some decides := decides then
@@ -1449,7 +1452,7 @@ partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
   let mut seen : List String := []
   for binding in assigned do
     let name := binding.1
-    if seen.contains name then continue
+    if seen.contains name || unread name then continue
     seen := name :: seen
     -- An internal name (the local of an inlined helper, for example) that
     -- enters the loop is carried like any other variable: left alone, the
