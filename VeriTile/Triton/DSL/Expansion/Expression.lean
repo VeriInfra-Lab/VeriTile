@@ -332,18 +332,6 @@ def loopLostPointerPrefix : String := "__loop_lost_pointer:"
 copies or moves it, and the variable that it assigns is lost in turn. -/
 def lostPointerCopyKey : String := "copy of a lost block pointer"
 
-/-- The fact that a loop's own index is assigned a signed value in its body. -/
-def loopIndexRetypedPrefix : String := "loop index retyped: "
-
-/-- The fact that the loop which that fact is about has ended. -/
-def loopIndexEndedPrefix : String := "loop index ended: "
-
-/-- Whether the kernel is inside a loop over `name` whose body assigns the index
-a signed value. -/
-def envIndexRetyped (env : Env) (name : String) : Bool :=
-  (env.find? fun entry => entry.1 == loopIndexRetypedPrefix ++ name || entry.1 == loopIndexEndedPrefix ++ name).any
-    (·.1 == loopIndexRetypedPrefix ++ name)
-
 /-- The message of the internal exception a runtime `if` raises when one path
 assigns a signed int32 value to a variable that is a natural int32 value
 before the `if` and the other path leaves it alone. `expandStmts` converts the
@@ -1404,9 +1392,13 @@ different types there although they share the DSL's `.real` register. A
 keeps it as a loop over typed registers, where the next iteration would read
 the register of the old type and the statements after the loop would read the
 type it had before the loop. `expandStmts` expands such a loop iteration by
-iteration when its count is a literal. -/
-partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
-  let assigned := exit.take (exit.length - entry.length)
+iteration when its count is a literal.
+
+`index?` is the index of this loop. Each iteration binds it anew, so the body may
+leave it with any type and in any register (`_find_carries` of Triton leaves it
+out). A loop inside this one carries it like any other variable. -/
+partial def checkLoopCarried (index? : Option String) (entry exit : Env) : MacroM Unit := do
+  let assigned := (exit.take (exit.length - entry.length)).filter fun fact => index? != some fact.1
   -- Triton 3.7.1 makes a Python integer that a `range` loop carries int32,
   -- and rejects a body that assigns it a float. A `tl.static_range` loop is
   -- unrolled and accepts it.
@@ -1419,9 +1411,9 @@ partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
     if undecidedVariable env name then undecidedCondition? env name else none
   if let some decides := decides then
     discard <| onEachPath decides fun holds =>
-      checkLoopCarried (resolvePath decides holds entry)
+      checkLoopCarried index? (resolvePath decides holds entry)
         (resolvePath decides holds (decidedPart decides [entry, exit] Bool.true entry exit))
-    return ← checkLoopCarried entry (decidedPart decides [entry, exit] Bool.false entry exit)
+    return ← checkLoopCarried index? entry (decidedPart decides [entry, exit] Bool.false entry exit)
   for name in carried do
     if undecidedVariable exit name then
       Macro.throwError ("loop: " ++ variableShown name ++ " has a value before the loop, and a compile-time condition \
@@ -1477,8 +1469,6 @@ partial def checkLoopCarried (entry exit : Env) : MacroM Unit := do
           -- Both are one Triton integer type; only the register differs.
           if carrier before.2.1 == .nat && carrier binding.2.1 == .int && sameWidth &&
               bindingTypesAgree (lift (before.1, .int, before.2.2.1, before.2.2.2)) (lift binding) then
-            -- The index is bound anew by each iteration.
-            if envIndexRetyped entry name then continue
             throw (Macro.Exception.error Syntax.missing (loopSignedCarryPrefix ++ name))
           if carrier before.2.1 == .int && carrier binding.2.1 == .nat && sameWidth &&
               (variableIntegerType? exit name).any (·.1) &&
@@ -1500,7 +1490,7 @@ partial def checkRestored (env : Env) (st : TSyntax `tritonStmt) : MacroM Unit :
     else if key.endsWith (": " ++ first) then some ((key.dropEnd first.length).toString ++ name, fact)
     else none
   let own : Env := env.filter fun fact => fact.1 == name || fact.1.endsWith (": " ++ name)
-  try checkLoopCarried entry (own ++ entry)
+  try checkLoopCarried none entry (own ++ entry)
   catch
     -- The register that holds one Triton type may differ.
     | .error at' message => unless message.startsWith "__loop_" do throw (.error at' message)

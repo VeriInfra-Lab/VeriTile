@@ -2136,7 +2136,10 @@ Supported stores:
   the entry type before the end of the body is accepted. Triton unrolls a
   `tl.static_range` loop and accepts the change there; the DSL then expands
   the iterations when the count is a literal, and rejects the loop when the
-  count is a named constant.
+  count is a named constant. The index of a loop is not such a variable: each
+  iteration binds it anew, so the body may give it any type. A loop inside
+  the body carries it like any other variable
+  (`tests/lean/LoopCarriedVariableTypes.lean`).
 - **After a `range` loop its index is undefined.** Triton 3.7.1 leaves the
   name `ub.poison` after the loop, whatever it held before. The DSL rejects a
   read of it until it is assigned again. A `while` loop is different: its
