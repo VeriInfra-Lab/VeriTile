@@ -354,11 +354,33 @@ where Triton looks. They pass the types of the names to every arm and every loop
 body, so an arm never starts from what another arm left.
 
 The types of a whole kernel are not listed case by case. `DSL/Typing/Family.lean`
-has the table of a value over the named constants, in which equal results are one
-result. `DSL/Typing/State.lean` holds such a table for each name. After an `if` on
-a named constant it joins the two arms name by name, so the rest of the kernel is
-visited once, and twenty independent conditions do not make 2^20 visits. An error
-is a part of the state, and a kernel is rejected if every case has one.
+has the table of a value over the named constants, an ordered decision diagram: the
+questions stand in one order, equal parts are there once, and a question that does
+not matter is left out. `DSL/Typing/State.lean` holds such a table for each name.
+After an `if` on a named constant it joins the two arms name by name, so the rest of
+the kernel is visited once, and forty independent conditions do not make 2^40 visits.
+An error is a part of the state, in a table for its place, and a kernel is rejected if
+every case has one. Only the tables that ask about the same constants are put together.
+
+What bounds the time:
+
+- An operation on two values takes at most the product of the sizes of their tables.
+  A table grows with the number of different types, not with the number of constants.
+- A Python number with more than 64 values, such as a sum of twenty conditional
+  numbers, counts as a constant of its own.
+- `tl.static_range` with an unknown count is visited until the types repeat: about three
+  visits, and at most 64. `x, y = y, x` repeats after two, and the table then asks
+  whether the count is odd. A known count is visited up to that point too. So loops
+  around each other multiply by about three for each level, and by the count if a
+  known count is small, as in Triton.
+- A `range` or `while` loop is visited twice at least, for a value that a later
+  iteration reads.
+
+A result may depend on an operation that the backend does not have. Triton removes an
+operation whose result reaches no effect: a write to memory, an atomic, a volatile
+load, `tl.device_print`, `tl.assume`, or a condition or bound that decides whether one
+of them runs. So the value carries this limit (`Trace`) through operations, names,
+joins and loops, and `TypeState.perform` makes it an error at the effect.
 
 `DSL/Typing/View.lean` says what an expression or a statement means, with one
 constructor for each meaning and not for each spelling. It covers every form of
@@ -375,6 +397,10 @@ expansion does not read the types yet. Shapes are not a part of the walk: it ask
 only that a length or an axis is known while Triton compiles, and the expansion
 checks the numbers. A pointer without an element type is an error of the walk where
 Triton reads it in every case, and `requirePointerTypes` finds the others.
+The walk sees the text before the passes that drop something from it: the tests for
+`None` (`PythonForms.lower`), an annotation `K: tl.constexpr = …`, of which
+`tl.evaluated …` stays, and a number for an argument that a helper function does not
+read (`JitArguments.place`).
 `tests/lean/TypingWalk.lean` tests the walk.
 `tests/lean/TypingFamily.lean` tests the tables and states.
 `tests/lean/TypingView.lean` builds an example of every parser of `tritonExpr` and

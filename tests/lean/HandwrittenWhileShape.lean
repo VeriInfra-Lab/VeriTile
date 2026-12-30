@@ -25,7 +25,7 @@ def whileCounter (stride : Nat) : ComputeKernel :=
 example (stride : Nat) : (whileCounter stride).surfaceBody.getLast? =
     some (.assign .nat [] "after" (.alg (.ref .nat [] "i"))) := rfl
 
-/-- error: `i` was the index of a `range` loop that has ended; Triton leaves it undefined after the loop. Assign it before reading it -/
+/-- error: `i`, the index of a `range` loop that has ended, is not supported: Triton leaves it undefined after the loop; give the last index a name in the loop -/
 #guard_msgs (error) in
 def rangeIndex (stride : Nat) : ComputeKernel :=
   with_triton_signature signature in triton {

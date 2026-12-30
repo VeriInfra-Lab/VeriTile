@@ -145,14 +145,14 @@ theorem fp32_tuple_uses_indexed_backend : fp32Tuple.surfaceBody[1]? = some
        .assign .nat [] "index" (.alg (.argMaxTyped .real ⟨0, by simp⟩
         (.ref .real [4] "x") (some .fp32)))]) := rfl
 
-/-- error: tl.max with indices on fp8e4nv is not supported: the backend cannot combine fp8; cast to a wider type. Triton compiles this only where its optimizer removes the operation -/
+/-- error: tl.max return_indices: Triton cannot compile this operation on fp8 operands; widen them with .to(tl.float16) or .to(tl.float32) -/
 #guard_msgs in
 example : ComputeKernel := triton {
   x = tl.zeros([4], dtype=tl.float8e4nv)
   value, index = tl.max(x, axis=0, return_indices=True)
 }
 
-/-- error: tl.max with indices on fp8e5 is not supported: the backend cannot combine fp8; cast to a wider type. Triton compiles this only where its optimizer removes the operation -/
+/-- error: tl.max return_indices: Triton cannot compile this operation on fp8 operands; widen them with .to(tl.float16) or .to(tl.float32) -/
 #guard_msgs in
 example : ComputeKernel := triton {
   x = tl.zeros([4], dtype=tl.float8e5)

@@ -22,6 +22,7 @@ def calleeError (name : Name) : String :=
       match (name.splitOn ".").reverse with
       | [_] => s!"`{name}` is not defined; a helper function is given to the call, \
           `with_triton_call … pure_functions […]`"
+      | "to" :: _ :: _ => s!"`{name}`: the DSL does not read these arguments; write the dtype itself, as in `{name}(tl.float32)`"
       | _ => s!"`{name}` is not defined"
 
 /-- What is wrong where a kernel reads the pointer `name` as a value. -/

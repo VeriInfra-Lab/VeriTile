@@ -5,7 +5,7 @@ import VeriTile.Triton.DSL.Typing.State
 
 A family has the result of its rule for every value of the constants, asks no
 question twice, and stays small where many constants meet. The states of a kernel
-are joined after each `if`, so twenty independent conditions cost twenty visits.
+are joined after each `if`, so forty independent conditions cost forty visits.
 -/
 
 open VeriTile.Triton VeriTile.Triton.DSL VeriTile.Triton.DSL.Types
@@ -20,13 +20,20 @@ def between (low high : Int) : Condition := .between (.name `k .integer) (some l
 /-- `Nat` results without an error. -/
 def ofCases (rule : Cases Unit Nat) : Family (Except Unit Nat) := (rule.family (fun _ e => e) []).restrict []
 
-/-- No path asks a question whose answer the questions above it decide. -/
-def onlyOpen {α} (facts : Facts) : Family α → Bool
-  | .one _ => true
-  | .ask c a b => (facts.answer c).isNone && onlyOpen (facts ++ [.condition c true]) a && onlyOpen (facts ++ [.condition c false]) b
-  | .askDType p a b c d e f => (facts.dtype p).isNone && onlyOpen (facts ++ [.dtype p .real]) a &&
-      onlyOpen (facts ++ [.dtype p .fp32]) b && onlyOpen (facts ++ [.dtype p .fp16]) c && onlyOpen (facts ++ [.dtype p .bf16]) d &&
-      onlyOpen (facts ++ [.dtype p .f8e4]) e && onlyOpen (facts ++ [.dtype p .f8e5]) f
+/-- No path asks a question whose answer the questions above it decide, and every path
+asks in the one order. -/
+def onlyOpen {α} (x : Family α) : Bool := x.leaves.all fun (facts, _) =>
+  let question : Fact → Option Question
+    | .condition c _ => some (.condition c)
+    | .dtype p _ => some (.dtype p)
+    | .mixed _ => none
+  let asked := facts.filterMap question
+  (List.range asked.length).all (fun i => (asked[i]?.map (·.answer (facts.take i))) == some none) &&
+    (asked.zip (asked.drop 1)).all fun (p, q) => p.compare q == .lt
+
+/-- No two nodes of the table are equal, and no result stands there twice. -/
+def shared {α} [BEq α] (x : Family α) : Bool :=
+  x.nodes.toList.eraseDups.length == x.nodes.size && x.results.toList.eraseDups.length == x.results.size
 
 /-- A rule that asks five conditions and a dtype in an order that `seed` decides. -/
 def scrambled (seed : Nat) : Nat → Nat → Cases Unit Nat
@@ -46,21 +53,25 @@ def holds (values : Nat) : Condition → Bool
 #guard (List.range 200).all fun seed =>
   let rule := scrambled (seed * 7919 + 13) 6 1
   let family := ofCases rule
-  onlyOpen [] family && (List.range 96).all fun values => [FloatDType.fp16, .real].all fun d =>
-    family.resolve (holds values) (fun _ => d) == rule.resolve (holds values) (fun _ => d)
+  onlyOpen family && shared family && (List.range 96).all fun values => [FloatDType.fp16, .real].all fun d =>
+    family.resolve (holds values) (fun _ => d) == some (rule.resolve (holds values) (fun _ => d))
 
 -- A question whose answers lead to one result is left out.
-#guard ofCases (.ask (flag 0) .both fun _ => .ok 1) == .one (.ok 1)
+#guard ofCases (.ask (flag 0) .both fun _ => .ok 1) |>.sameTable (.one (.ok 1))
 -- An usual answer is not asked, unless only the other one has a result.
-#guard ofCases (.ask (flag 0) (.expect true) fun b => if b then .ok 1 else .error ()) == .one (.ok 1)
-#guard (ofCases (.ask (flag 0) (.expect true) fun b => if b then .error () else .ok 1)).size == 2
+#guard ofCases (.ask (flag 0) (.expect true) fun b => if b then .ok 1 else .error ()) |>.sameTable (.one (.ok 1))
+#guard (ofCases (.ask (flag 0) (.expect true) fun b => if b then .error () else .ok 1)).size == 3
+-- What the question decides about a remainder: an odd number is not zero.
+def odd : Condition := .between (.binary .mod (.name `n .natural) (.int 2)) (some 1) (some 1)
+#guard (ofCases (.ask (.between (.name `n .natural) (some 1) none) .both fun b =>
+  if b then .ask odd .both fun b => .ok b.toNat else .ok 0)).size == 3
 
 /-- int32 or int64, as the condition says. -/
-def someInteger (n : Nat) : Family TTy := .ask (flag n) (.one (.tensor .int32)) (.one (.tensor .int64))
+def someInteger (n : Nat) : Family TTy := .choice (.condition (flag n)) [.one (.tensor .int32), .one (.tensor .int64)]
 
 def binaryOf (op : BinaryOp) (a b : Family TTy) (facts : Facts := []) : Result TTy :=
   Typing.run (facts := facts) (place := .missing) do
-    let get (x : Family TTy) : Typing TTy := Typing.of (x.map .ok)
+    let get (x : Family TTy) : Typing TTy := Typing.family x
     return (← binary op (← get a) (← get b)).type
 
 def valueOr {α} [BEq α] (other : α) (x : Result α) : Family α := x.map fun | .ok a => a | .error _ => other
@@ -69,51 +80,69 @@ def valueOr {α} [BEq α] (other : α) (x : Result α) : Family α := x.map fun 
 def sum (n : Nat) : Family TTy :=
   (List.range n).foldl (init := .one (.tensor .int8)) fun all n => valueOr .none (binaryOf .add all (someInteger n))
 
--- One result more for each name, not twice as many.
-#guard (sum 12).size == 13
-#guard (sum 40).size == 41
-#guard (sum 5).resolve (fun _ => true) (fun _ => .fp32) == .tensor .int32
-#guard (List.range 5).all fun n => (sum 5).resolve (· != flag n) (fun _ => .fp32) == .tensor .int64
+-- Two results, and a question for each name.
+#guard (sum 12).size == 14
+#guard (sum 40).size == 42
+#guard (sum 5).resolve (fun _ => true) (fun _ => .fp32) == some (.tensor .int32)
+#guard (List.range 5).all fun n => (sum 5).resolve (· != flag n) (fun _ => .fp32) == some (.tensor .int64)
 -- The same name twice asks once.
-#guard (valueOr .none (binaryOf .mul (someInteger 0) (someInteger 0))).size == 2
-#guard binaryOf .add (someInteger 0) (someInteger 1) [.condition (flag 0) false] == .one (.ok (.tensor .int64))
+#guard (valueOr .none (binaryOf .mul (someInteger 0) (someInteger 0))).size == 3
+#guard binaryOf .add (someInteger 0) (someInteger 1) [.condition (flag 0) false] |>.sameTable (.one (.ok (.tensor .int64)))
+
+/-- A tensor of the dtype parameter with this number. -/
+def ofParameter (n : Nat) : Family TTy := valueOr .none (Typing.run (facts := []) (place := .missing) do
+  return .tensor (← dtypeParameter (.num `E n)))
+-- The sum of values of twelve dtype parameters: a few types, not `6 ^ 12` cases.
+def parameters (n : Nat) : Family TTy :=
+  (List.range n).foldl (init := ofParameter 0) fun all n => valueOr .none (binaryOf .add all (ofParameter n))
+#guard (parameters 12).results.size ≤ 7
+#guard (parameters 12).size ≤ 2 * (parameters 6).size
 
 /-! ## States -/
 
-def held (t : TTy) : Result Held := .one (.ok { type := t })
-def test (n : Nat) : Result TTy := .one (.ok (.py (.bool (.unknown (.name (.num `c n) .bool)))))
-def atRuntime : Result TTy := .one (.ok (.tensor .int1))
-def failing (reason : String) : Result Held :=
+def held (t : TTy) : Result Slot := .one (.ok (.held { type := t }))
+def test (n : Nat) : Result Typed := .one (.ok { type := .py (.bool (.unknown (.name (.num `c n) .bool))) })
+def atRuntime : Result Typed := .one (.ok { type := .tensor .int1 })
+def failing (reason : String) : Result Slot :=
   .one (.error { error := { kind := .tritonRejects, subject := "the test", reason }, place := .missing })
 
-def assign (name : Lean.Name) (t : TTy) (facts : Facts) (s : TypeState) : TypeState := s.assign facts name (held t)
+/-- A place in the kernel. Assignments of different types stand at different places. -/
+def at_ (n : Nat) : Lean.Syntax := .atom (.synthetic ⟨n⟩ ⟨n + 1⟩) ""
+def assign (name : Lean.Name) (t : TTy) (facts : Facts) (s : TypeState) : TypeState :=
+  s.assign facts (at_ (100 + (hash t.describe).toNat % 1000)) name (held t)
 def bad (reason : String) (facts : Facts) (s : TypeState) : TypeState := s.check facts (failing reason)
 
 /-- `if test: yes else: no`. -/
-def when_ (test : Result TTy) (yes : Facts → TypeState → TypeState) (no : Facts → TypeState → TypeState := fun _ s => s)
+def when_ (test : Result Typed) (yes : Facts → TypeState → TypeState) (no : Facts → TypeState → TypeState := fun _ s => s)
     (facts : Facts := []) (s : TypeState := {}) : TypeState :=
   s.visitIf facts .missing test fun truth => if truth then yes else no
 
 def show_ (s : TypeState) (name : Lean.Name) : List String := (s.slot name).leaves.map fun (_, slot) => match slot with
   | .unbound => "-"
-  | .held h => h.type.describe
+  | .held h _ => h.type.describe
   | .finishedIndex e => s!"index {e}"
 
 def rejected (s : TypeState) : Option String := s.rejection?.map (·.error.message)
+
+/-- The tables of errors that say something. -/
+def errors (s : TypeState) : List Failures := s.failures
 
 -- Twenty independent conditions, each of which changes `x` and a name of its own.
 def twenty : TypeState := (List.range 20).foldl (init := {}) fun s n =>
   let s := when_ (test n) (assign (.num `y n) (.tensor .fp16)) (assign (.num `y n) (.tensor .fp32)) [] s
   let s := when_ (test n) (assign `x (.tensor (if n % 2 == 0 then .int32 else .int64))) (s := s)
   if n % 3 == 0 then when_ (test n) (bad s!"error {n}") (s := s) else s
-#guard (twenty.slot `x).size == 21
-#guard twenty.failure.size == 8
-#guard (List.range 20).all fun n => (twenty.slot (.num `y n)).size == 2
+-- `x` has the type of the last arm that was visited: two types after each question.
+#guard (twenty.slot `x).size == 42
+-- Each error has a table of its own.
+#guard (errors twenty).length == 7
+#guard (errors twenty).all (·.size == 3)
+#guard (List.range 20).all fun n => (twenty.slot (.num `y n)).size == 3
 #guard (rejected twenty).isNone
 
 -- A later `if` on the same condition finds the name bound.
-#guard show_ (when_ (test 0) (fun facts s => s.assign facts `y ((s.slot `x).map fun
-    | .held h => .ok h
+#guard show_ (when_ (test 0) (fun facts s => s.assign facts .missing `y ((s.slot `x).map fun
+    | .held h trace => .ok (.held h trace)
     | _ => .error { error := { kind := .tritonRejects, subject := "", reason := "" }, place := .missing }))
   (s := when_ (test 0) (assign `x (.tensor .fp32)))) `y == ["fp32", "-"]
 
@@ -132,21 +161,21 @@ def twenty : TypeState := (List.range 20).foldl (init := {}) fun s n =>
 -- An error in one case only, and an error in every case.
 #guard (rejected (when_ (test 0) (bad "a"))).isNone
 #guard rejected (when_ (test 0) (bad "a") (bad "b")) ==
-  some "Triton rejects the test: a. This is so if `c.0` is true; Triton rejects the kernel in every other case too"
+  some "Triton rejects the test: a. This is so if `c` is true; Triton rejects the kernel in every other case too"
 #guard rejected (when_ (test 0) (bad "a") (bad "a")) == some "Triton rejects the test: a"
 -- The first error of a case counts.
 #guard rejected (bad "second" [] (bad "first" [] {})) == some "Triton rejects the test: first"
 -- The condition decides which arm is an error at run time.
 #guard rejected (when_ atRuntime (fun facts s => when_ (test 0) (bad "a") (facts := facts) (s := s))
     (fun facts s => when_ (test 0) (fun _ s => s) (bad "b") facts s)) ==
-  some "Triton rejects the test: a. This is so if `c.0` is true; Triton rejects the kernel in every other case too"
-#guard rejected (when_ (.one (.ok (.py (.float (.known 1.0))))) (bad "a")) ==
+  some "Triton rejects the test: a. This is so if `c` is true; Triton rejects the kernel in every other case too"
+#guard rejected (when_ (.one (.ok { type := .py (.float (.known 1.0)) })) (bad "a")) ==
   some "Triton rejects the Python float 1.0 as a condition: a Python float cannot decide a branch"
 
 /-! ## Loops in the kernel -/
 
-def for_ (body : TypeState → TypeState) (s : TypeState) (index : Result Elem := .one (.ok .int32)) : TypeState :=
-  s.visitLoop [] .missing (some (`i, index)) body
+def for_ (body : TypeState → TypeState) (s : TypeState) (index : Elem := .int32) : TypeState :=
+  s.visitLoop [] .missing (.inl (`i, .one (.ok (index, none)))) body
 
 #guard show_ (for_ (assign `x (.tensor .fp32) []) {}) `x == ["-"]
 #guard show_ (for_ id {}) `i == ["index int32"]
@@ -154,8 +183,8 @@ def for_ (body : TypeState → TypeState) (s : TypeState) (index : Result Elem :
 #guard rejected (for_ (assign `x (.tensor .fp32) []) (assign `x (.tensor .fp16) [] {})) ==
   some "Triton rejects the change of `x` in this loop: it is fp16 before the loop and becomes fp32"
 -- The index is a tensor for the rules, also after its loop.
-#guard rejected (for_ (for_ (index := .one (.ok .int64)) id) {} (.one (.ok .int32))) == none
-#guard rejected (TypeState.visitLoop (for_ id {}) [] .missing (some (`j, .one (.ok .int32))) (for_ (index := .one (.ok .int64)) id)) ==
+#guard rejected (for_ (for_ (index := .int64) id) {}) == none
+#guard rejected (TypeState.visitLoop (for_ id {}) [] .missing (.inl (`j, .one (.ok (.int32, none)))) (for_ (index := .int64) id)) ==
   some "Triton rejects the change of `i` in this loop: it is int32 before the loop and becomes int64"
 -- The type before the loop depends on a constant, and only one case agrees.
 #guard (rejected (for_ (assign `x (.tensor .fp32) [])
@@ -170,12 +199,12 @@ def static (stop : TTy) (body : Facts → TypeState → TypeState) (s : TypeStat
   s.visitStatic [] .missing `i 0 (Typing.run (staticRange stop : Rule StaticRange) [] .missing) body
 
 /-- Types of an expression in the index. -/
-def index (f : TTy → Rule TTy) (facts : Facts) (s : TypeState) : Result TTy := Typing.run (facts := facts) (place := .missing) do
-  match ← Typing.of ((s.slot `i).map .ok) with
-  | .held h => f h.type
+def index (f : TTy → Rule TTy) (facts : Facts) (s : TypeState) : Result Typed := Typing.value (facts := facts) (place := .missing) do
+  match ← Typing.family (s.slot `i) with
+  | .held h _ => f h.type
   | _ => return .none
 
-def isIndex (n : Int) : Facts → TypeState → Result TTy :=
+def isIndex (n : Int) : Facts → TypeState → Result Typed :=
   index fun i => do return (← Types.compare .eq i (number n)).type
 
 -- The index of a loop with known ends is known in every visit, and after the loop.
@@ -196,19 +225,63 @@ def alternating (s : TypeState) : TypeState := static (natural `n) (fun facts s 
     (assign `x (.tensor .fp32)) (assign `x (.tensor .fp16)) facts s) s
 #guard (show_ (alternating {}) `x).eraseDups == ["fp16", "fp32", "-"]
 #guard (rejected (alternating {})).isNone
--- An error at every index is an error if the loop has one.
-#guard rejected (static (natural `n) (bad "a") {} |> bad "b" []) ==
+-- An error at every index is an error if the loop has one. An error in every case needs no other.
+#guard rejected (static (natural `n) (bad "a") {} |> bad "b" []) == some "Triton rejects the test: b"
+#guard rejected (static (natural `n) (bad "a") {} |> fun s => static (natural `n) (fun _ s => s) s |> fun s =>
+    when_ (Typing.value (facts := []) (place := .missing) do return (← Types.compare .eq (natural `n) (number 0)).type) (bad "b") (s := s)) ==
   some "Triton rejects the test: a. This is so if `n` is at least 1; Triton rejects the kernel in every other case too"
 -- A type that grows with every visit.
-#guard ((static (natural `n) (fun facts s => s.assign facts `x ((s.slot `x).map fun
-    | .held h => .ok { type := .tuple [h.type] }
-    | _ => .ok { type := .none })) {}).failure.any (·.any (·.error.kind == .unsupported)))
+#guard (static (natural `n) (fun facts s => s.assign facts .missing `x ((s.slot `x).map fun
+    | .held h _ => .ok (.held { type := .tuple [h.type] })
+    | _ => .ok (.held { type := .none }))) {}).failures.any (·.any (·.any (·.error.kind == .unsupported)))
+
+/-- `x, y = y, x` -/
+def swap (facts : Facts) (s : TypeState) : TypeState :=
+  let (x, y) := (s.slot `x, s.slot `y)
+  (s.set `x (y.restrict facts)).set `y (x.restrict facts)
+def unlike : TypeState := assign `y (.tensor .fp16) [] (assign `x (.tensor .fp32) [] {})
+-- The types go round in a circle: an even and an odd number of visits.
+#guard show_ (static (natural `n) swap unlike) `x == ["fp16", "fp32"]
+#guard show_ (static (number 7) swap unlike) `x == ["fp16"]
+#guard show_ (static (number (10 ^ 9)) swap unlike) `x == ["fp32"]
+-- Loops around each other. The table asks only whether each number is odd.
+def nested (counts : List Lean.Name) : Facts → TypeState → TypeState :=
+  counts.foldl (init := swap) fun body count facts s =>
+    s.visitStatic facts .missing (.str count "i") 0 (Typing.run (staticRange (natural count) : Rule StaticRange) facts .missing) body
+#guard (nested [`n, `m] [] unlike |>.slot `x).size == 4
+#guard (nested [`n, `m, `k, `l] [] unlike |>.slot `x).size == 6
 -- A number computed from the index of the visit before is not the index of this one.
 #guard (rejected (static (number 9) (fun facts s =>
-    let s := if s.slot `j == s.slot `i then bad "the same" facts s else s
+    let s := if (s.slot `j).same (s.slot `i) then bad "the same" facts s else s
     s.set `j (s.slot `i)) {})).isNone
 #guard (static (natural `n) (fun facts s =>
-    let s := if s.slot `j == s.slot `i then bad "the same" facts s else s
-    s.set `j (s.slot `i)) {}).failure == .one none
+    let s := if (s.slot `j).same (s.slot `i) then bad "the same" facts s else s
+    s.set `j (s.slot `i)) {}).failures.isEmpty
+
+/-! ## Operations without a backend
+
+Triton removes an operation that nothing uses. So a value carries its limit, and the
+statement that uses it has the error. -/
+
+def limit : Failure :=
+  { error := { kind := .rejectedUnlessRemoved, subject := "the sum", reason := "no backend" }, place := .missing }
+def limited (t : TTy) (facts : Facts) (s : TypeState) : TypeState :=
+  s.assign facts .missing `x (.one (.ok (.held { type := t } (.one none (some limit)))))
+/-- `tl.store(p, name)` -/
+def stores (name : Lean.Name) (facts : Facts) (s : TypeState) : TypeState := s.perform facts .missing do
+  Typing.needs ((← Typing.family (s.slot name)).trace.limit?)
+
+#guard (rejected (limited (.tensor .fp32) [] {})).isNone
+#guard (rejected (stores `y [] (limited (.tensor .fp32) [] unlike))).isNone
+#guard rejected (stores `x [] (limited (.tensor .fp32) [] {})) == some (limit.error.message)
+-- One arm that is stored is enough; an arm that no constant chooses is not.
+#guard rejected (stores `x [] (when_ atRuntime (limited (.tensor .fp32)) (s := unlike))) == some (limit.error.message)
+#guard (rejected (stores `x [] (when_ (test 0) (limited (.tensor .fp32)) (s := unlike)))).isNone
+-- A store in an arm that a value with a limit chooses.
+def badTest : Result Typed := .one (.ok { type := .tensor .int1, trace := .one none (some limit) })
+#guard rejected (when_ badTest (stores `y) (s := unlike)) == some (limit.error.message)
+#guard (rejected (when_ badTest (assign `x (.tensor .fp32)) (s := unlike))).isNone
+-- A value that a later visit of a loop stores.
+#guard rejected (for_ (fun s => limited (.tensor .fp32) [] (stores `x [] s)) unlike) == some (limit.error.message)
 
 end VeriTile.Tests.TypingFamily

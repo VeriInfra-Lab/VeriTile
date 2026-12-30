@@ -1,19 +1,26 @@
 import VeriTile.Triton.DSL.NamedConstant
+import Std.Data.HashMap
+import Std.Data.HashSet
 
 /-
 Values that depend on the named constants of a kernel.
 
 A `Cases` is a program: whoever reads it answers one question after the other, and
 what follows a question exists once for each answer. A `Family` is the table of
-its results: a question whose answers lead to the same result is left out, and so
-is one that the questions above it decide. So the type of a sum of twelve names,
-each int32 or int64, is a table with thirteen results and not with 2^12, and a
-part of a kernel that comes after an `if` is visited once, with tables for the
-types of its names.
+its results, an ordered decision diagram: the questions stand in one order that all
+families share, a part that several answers lead to is there once, and a question
+whose answers lead to the same result is left out. So the type of a sum of twelve
+names, each int32 or int64, is a table with two results and twelve questions, and a
+part of a kernel that comes after an `if` is visited once, with tables for the types
+of its names.
 
-The question that was asked last stands on top. So a name that twenty statements
-`if c: x = ...` change, each with its own `c`, has a table with 21 results: the last
-`c` that is true decides, whatever the others are.
+Questions about one integer expression stand next to each other, because the answer
+of one may decide another: `n > 5`, `n > 3` and `n % 2 == 1`.
+
+Two families meet in time and size of at most the product of their sizes. The number
+of questions is not the bound but the number of parts that differ. What remains is a
+table whose results differ in many ways at once, such as the sums of twenty different
+powers of two; `Typing/State.lean` says what is done about it.
 -/
 
 namespace VeriTile.Triton.DSL
@@ -48,135 +55,326 @@ end PyExpr
 
 /-! ## Families -/
 
-/-- A value for each case of the named constants and dtype parameters. -/
-inductive Family (α : Type) where
-  | one (value : α)
-  | ask (condition : Condition) (yes no : Family α)
-  /-- One result for each of the six dtypes. -/
-  | askDType (parameter : Lean.Name) (fp64 fp32 fp16 bf16 fp8e4nv fp8e5 : Family α)
-  deriving DecidableEq, BEq, Repr
+local instance : Ord Lean.Name := ⟨Lean.Name.cmp⟩
+
+/-- What a family depends on. -/
+inductive Question where
+  | condition (condition : Condition)
+  | dtype (parameter : Lean.Name)
+  deriving DecidableEq, Hashable, Repr
+
+namespace Question
+
+/-- The order in every family: first by the expression that a question is about. -/
+def compare : Question → Question → Ordering
+  | .condition a, .condition b =>
+      if a.expr == b.expr then Ord.compare a b else
+        let (x, y) := (a.expr.base, b.expr.base)
+        ((Ord.compare x y).then (Ord.compare (a.expr != x) (b.expr != y))).then (Ord.compare a.expr b.expr)
+  | .condition _, .dtype _ => .lt
+  | .dtype _, .condition _ => .gt
+  | .dtype p, .dtype q => Ord.compare p q
+
+/-- The facts for the answers, in their order. -/
+def answers : Question → List Fact
+  | .condition c => [.condition c true, .condition c false]
+  | .dtype p => [FloatDType.real, .fp32, .fp16, .bf16, .f8e4, .f8e5].map (.dtype p)
+
+/-- The place among `answers` of the answer that the facts give. -/
+def answer (q : Question) (facts : Facts) : Option Nat :=
+  match q with
+  | .condition c => (facts.answer c).map fun holds => if holds then 0 else 1
+  | .dtype p => (facts.dtype p).bind fun d => q.answers.findIdx? (· == .dtype p d)
+
+/-- The questions are about the same expression or its remainders, so facts for one may
+answer the other. -/
+def related : Question → Question → Bool
+  | .condition a, .condition b => a.expr.base == b.expr.base
+  | .dtype p, .dtype q => p == q
+  | _, _ => false
+
+end Question
+
+/-- A part of a family: one of its results, or one of its questions. -/
+inductive Part where
+  | result (place : Nat)
+  | node (place : Nat)
+  deriving DecidableEq, Hashable, Repr
+
+/-- A question with a part for each answer. -/
+structure Fork where
+  question : Question
+  next : Array Part
+  deriving BEq, Hashable, Repr
+
+/-- A value for each case of the named constants and dtype parameters. A node leads
+to nodes that stand before it and have later questions. -/
+structure Family (α : Type) where
+  results : Array α
+  nodes : Array Fork
+  root : Part
+  deriving Repr
 
 namespace Family
 variable {α β γ : Type}
 
+def one (value : α) : Family α := ⟨#[value], #[], .result 0⟩
+
+/-- The value, if it does not depend on anything. -/
+def only? (x : Family α) : Option α := match x.root with
+  | .result i => x.results[i]?
+  | .node _ => none
+
+/-! ### Building -/
+
+/-- The parts of a family that is being built. -/
+private structure Store (α : Type) where
+  results : Array α := #[]
+  nodes : Array Fork := #[]
+  places : Std.HashMap Fork Nat := {}
+
+private abbrev Build (α : Type) := StateM (Store α)
+
+private def addResult (same : α → α → Bool) (a : α) : Build α Part := do
+  let s ← get
+  match s.results.findIdx? (same a) with
+  | some i => return .result i
+  | none =>
+      set { s with results := s.results.push a }
+      return .result s.results.size
+
+private def addNode (n : Fork) : Build α Part := do
+  let s ← get
+  match s.places[n]? with
+  | some i => return .node i
+  | none =>
+      set { s with nodes := s.nodes.push n, places := s.places.insert n s.nodes.size }
+      return .node s.nodes.size
+
+private def nodeOf? (part : Part) : Build α (Option Fork) := do
+  match part with
+  | .result _ => return none
+  | .node i => return (← get).nodes[i]?
+
+/- Lean asks for a value of the type of a function that calls itself. -/
+local instance : Nonempty (Build α Part) := ⟨pure (.result 0)⟩
+local instance {σ : Type} : Nonempty (StateT σ (Build α) Part) := ⟨pure (.result 0)⟩
+
+mutual
+/-- The part without the questions that `facts` answer. They are about the
+expression of `about`. -/
+private partial def narrow (about : Question) (facts : Facts) (part : Part) : Build α Part := do
+  let some n ← nodeOf? part | return part
+  unless n.question.related about do return part
+  match n.question.answer facts with
+  | some i => narrow about facts (n.next[i]?.getD part)
+  | none => ask n.question facts n.next
+
+/-- The question with these parts for its answers, unless it does not matter. No part
+has a question that stands before it. -/
+private partial def ask (q : Question) (facts : Facts) (next : Array Part) : Build α Part := do
+  let next ← (next.zip q.answers.toArray).mapM fun (part, fact) => narrow q (facts ++ [fact]) part
+  let first := next[0]?.getD (.result 0)
+  if next.all (· == first) then return first
+  -- A part with a question about the same expression may do for both answers.
+  if let (some second, [yes, no]) := (next[1]?, q.answers) then
+    let asks (part : Part) : Build α Bool := do return (← nodeOf? part).any (·.question.related q)
+    if (← asks second) && (← narrow q (facts ++ [yes]) second) == first then return second
+    if (← asks first) && (← narrow q (facts ++ [no]) first) == second then return first
+  addNode ⟨q, next⟩
+end
+
+/-- The question with these parts for its answers. The parts may begin with questions
+that stand before it. `facts` are the answers so far about the last expression. -/
+private partial def choose (q : Question) (next : Array Part) (last : Question := q) (facts : Facts := []) :
+    StateT (Std.HashMap (Array Part × Facts) Part) (Build α) Part := do
+  let mut top := q
+  for part in next do
+    if let some n ← nodeOf? (α := α) part then
+      if n.question.compare top == .lt then top := n.question
+  let facts := if last.related top then facts else []
+  if let some done := (← get)[(next, facts)]? then return done
+  let found ← if top == q then match q.answer facts with
+      | some i => match next[i]? with
+          | some part => narrow (α := α) q facts part
+          | none => ask (α := α) q facts next
+      | none => ask (α := α) q facts next
+    else do
+      let below (i : Nat) : Build α (Array Part) := next.mapM fun part => do
+        let some n ← nodeOf? (α := α) part | return part
+        return if n.question == top then n.next[i]?.getD part else part
+      match top.answer facts with
+      | some i => choose q (← below i) top facts
+      | none => do
+          let parts ← top.answers.toArray.mapIdxM fun i fact => do choose q (← below i) top (facts ++ [fact])
+          ask (α := α) top facts parts
+  modify (·.insert (next, facts) found)
+  return found
+
+/-- The family with this root, without the parts that it does not reach. -/
+private def Store.family (s : Store α) (root : Part) : Family α :=
+  -- A node leads only to nodes before it, so one pass from the end finds all.
+  let used := s.nodes.size.fold (init := (Std.HashSet.ofList [root] : Std.HashSet Part)) fun k _ used =>
+    let i := s.nodes.size - 1 - k
+    if used.contains (.node i) then (s.nodes[i]?.map (·.next)).getD #[] |>.foldl (·.insert ·) used else used
+  let (results, places) := s.results.zipIdx.foldl (init := ((#[] : Array α), ({} : Std.HashMap Part Part)))
+    fun (results, places) (a, i) =>
+      if used.contains (.result i) then (results.push a, places.insert (.result i) (.result results.size)) else (results, places)
+  let (nodes, places) := s.nodes.zipIdx.foldl (init := ((#[] : Array Fork), places)) fun (nodes, places) (n, i) =>
+    if used.contains (.node i) then
+      (nodes.push { n with next := n.next.map fun part => places.getD part part }, places.insert (.node i) (.node nodes.size))
+    else (nodes, places)
+  ⟨results, nodes, places.getD root root⟩
+
+private def build (action : Build α Part) : Family α :=
+  let (root, s) := action.run {}
+  s.family root
+
+/-- The parts of `x` that are left if `facts` hold, each once, from the end to the
+root. Every result keeps its place. -/
+private partial def copy (same : α → α → Bool) (facts : Facts) (x : Family α) : Build α Part := do
+  return (← (go x.root [] none).run {}).1
+where
+  /-- `own` are the answers so far about the expression of the question `last`. -/
+  go (part : Part) (own : Facts) (last : Option Question) : StateT (Std.HashMap (Part × Facts) Part) (Build α) Part := do
+    let question? : Option Question := match part with
+      | .result _ => none
+      | .node i => x.nodes[i]?.map (·.question)
+    let own := if question?.any fun q => last.any q.related then own else []
+    if let some done := (← get)[(part, own)]? then return done
+    let found ← match part with
+      | .result i => match x.results[i]? with
+          | some a => addResult (α := α) same a
+          | none => pure part
+      | .node i => match x.nodes[i]? with
+          | none => pure part
+          | some n => match n.question.answer (facts ++ own) with
+              | some k => go (n.next[k]?.getD part) own (some n.question)
+              | none => do
+                  let next ← (n.next.zip n.question.answers.toArray).mapM fun (part, fact) =>
+                    go part (own ++ [fact]) (some n.question)
+                  ask (α := α) n.question (facts ++ own) next
+    modify (·.insert (part, own) found)
+    return found
+
+/-- The part for a whole family. -/
+private def addFamily (same : α → α → Bool) (x : Family α) : Build α Part := copy same [] x
+
+/-- `next i` is the family for the answer `i` of the question. -/
+def choice [BEq α] (q : Question) (next : List (Family α)) : Family α := build do
+  let parts ← next.toArray.mapM (addFamily (· == ·))
+  return (← (choose q parts).run {}).1
+
+/-! ### Reading -/
+
 /-- The value where every condition and dtype parameter has the given value. -/
-def resolve (holds : Condition → Bool) (dtype : Lean.Name → FloatDType) : Family α → α
-  | .one a => a
-  | .ask c yes no => bif holds c then yes.resolve holds dtype else no.resolve holds dtype
-  | .askDType p a b c d e f => match dtype p with
-      | .real => a.resolve holds dtype | .fp32 => b.resolve holds dtype | .fp16 => c.resolve holds dtype
-      | .bf16 => d.resolve holds dtype | .f8e4 => e.resolve holds dtype | .f8e5 => f.resolve holds dtype
+def resolve (holds : Condition → Bool) (dtype : Lean.Name → FloatDType) (x : Family α) : Option α :=
+  let answer (q : Question) : Option Nat := match q with
+    | .condition c => q.answer [.condition c (holds c)]
+    | .dtype p => q.answer [.dtype p (dtype p)]
+  -- The path goes to nodes that stand before.
+  let root := x.nodes.size.fold (init := x.root) fun k _ part =>
+    let i := x.nodes.size - 1 - k
+    if part != .node i then part else ((x.nodes[i]?.bind fun n => do n.next[← answer n.question]?)).getD part
+  match root with
+  | .result i => x.results[i]?
+  | .node _ => none
 
-/-- The number of results, equal ones counted again. -/
-def size : Family α → Nat
-  | .one _ => 1
-  | .ask _ yes no => yes.size + no.size
-  | .askDType _ a b c d e f => a.size + b.size + c.size + d.size + e.size + f.size
+/-- What the table takes: its results and its questions. -/
+def size (x : Family α) : Nat := x.results.size + x.nodes.size
 
-/-- The two are the same table. -/
-def sameTable (same : α → α → Bool) : Family α → Family α → Bool
-  | .one a, .one b => same a b
-  | .ask c y n, .ask d y' n' => c == d && sameTable same y y' && sameTable same n n'
-  | .askDType p a b c d e f, .askDType q a' b' c' d' e' f' =>
-      p == q && sameTable same a a' && sameTable same b b' && sameTable same c c' && sameTable same d d' &&
-        sameTable same e e' && sameTable same f f'
-  | _, _ => false
+/-- Each result with the facts that hold in all its cases. -/
+def common (x : Family α) : List (Facts × α) :=
+  let meet (a : Facts) : Option Facts → Facts
+    | none => a
+    | some b => a.filter (b.contains ·)
+  -- From the root to the results, each node after all that lead to it.
+  let paths := x.nodes.size.fold (init := (Std.HashMap.ofList [(x.root, ([] : Facts))])) fun k _ paths =>
+    let i := x.nodes.size - 1 - k
+    match x.nodes[i]?, paths[Part.node i]? with
+    | some n, some facts => (n.next.zip n.question.answers.toArray).foldl (init := paths) fun paths (part, fact) =>
+        paths.insert part (meet (facts ++ [fact]) paths[part]?)
+    | _, _ => paths
+  x.results.toList.zipIdx.filterMap fun (a, i) => paths[Part.result i]?.map (·, a)
 
-/-- The family that asks the condition, unless its answer does not matter. -/
-private def askWith (same : α → α → Bool) (c : Condition) (yes no : Family α) : Family α :=
-  if sameTable same yes no then yes else .ask c yes no
+/-- Every path to a result. Their number may be much larger than the table, so this is
+for a small one. -/
+partial def leaves (x : Family α) : List (Facts × α) := go x.root []
+where
+  go (part : Part) (facts : Facts) : List (Facts × α) := match part with
+    | .result i => (x.results[i]?.map (facts, ·)).toList
+    | .node i => match x.nodes[i]? with
+        | some n => (n.next.toList.zip n.question.answers).flatMap fun (part, fact) => go part (facts ++ [fact])
+        | none => []
 
-private def askDTypeWith (same : α → α → Bool) (p : Lean.Name) (a b c d e f : Family α) : Family α :=
-  if [b, c, d, e, f].all (sameTable same a) then a else .askDType p a b c d e f
+/-! ### Rules on families -/
 
-/-- `f` of every result, with what holds there. A question that the facts decide is
-not asked again. `same` says which results are equal; without it they are not
-compared. -/
+/-- `f` of every result, with what holds there. `f` is called once for each result, with
+the facts that all its cases share. `same` says which new results are equal; without
+it they are not compared. -/
 def bindWith (same : β → β → Bool) (facts : Facts) (x : Family α) (f : Facts → α → Family β) : Family β :=
-  match x with
-  | .one a => f facts a
-  | .ask c yes no =>
-      let yes' (facts : Facts) := bindWith same facts yes f
-      let no' (facts : Facts) := bindWith same facts no f
-      match facts.answer c with
-      | some true => yes' facts
-      | some false => no' facts
-      | none => askWith same c (yes' (facts ++ [.condition c true])) (no' (facts ++ [.condition c false]))
-  | .askDType p a b c d e g =>
-      match facts.dtype p with
-      | some .real => bindWith same facts a f
-      | some .fp32 => bindWith same facts b f
-      | some .fp16 => bindWith same facts c f
-      | some .bf16 => bindWith same facts d f
-      | some .f8e4 => bindWith same facts e f
-      | some .f8e5 => bindWith same facts g f
-      | none =>
-          let under (value : FloatDType) := facts ++ [.dtype p value]
-          askDTypeWith same p (bindWith same (under .real) a f) (bindWith same (under .fp32) b f)
-            (bindWith same (under .fp16) c f) (bindWith same (under .bf16) d f)
-            (bindWith same (under .f8e4) e f) (bindWith same (under .f8e5) g f)
+  let x := build (copy (fun _ _ => false) facts x)
+  let results := x.common.map fun (own, a) => f (facts ++ own) a
+  match x.nodes.size, results with
+  | 0, [only] => only
+  | _, _ => build do
+      let mut parts : Std.HashMap Part Part := {}
+      for (result, i) in results.zipIdx do parts := parts.insert (.result i) (← addFamily same result)
+      for (n, i) in x.nodes.zipIdx do
+        let part ← (choose n.question (n.next.map fun part => parts.getD part part)).run' {}
+        parts := parts.insert (.node i) part
+      return parts.getD x.root x.root
+
+/-- Only what the facts leave open, with equal results merged. -/
+def restrict [BEq α] (facts : Facts) (x : Family α) : Family α :=
+  if x.nodes.isEmpty then x else build (copy (· == ·) facts x)
 
 /-- `bindWith` for results that can be compared. -/
 def bind [BEq β] (x : Family α) (f : Facts → α → Family β) (facts : Facts := []) : Family β :=
-  bindWith (· == ·) facts x f
+  (bindWith (· == ·) facts x f).restrict []
 
 def map [BEq β] (f : α → β) (x : Family α) (facts : Facts := []) : Family β :=
-  x.bind (fun _ a => .one (f a)) facts
-
-/-- Only what the facts leave open, with equal results merged. -/
-def restrict [BEq α] (facts : Facts) (x : Family α) : Family α := x.map id facts
+  let x := build (copy (fun _ _ => false) facts x)
+  restrict [] { x with results := x.results.map f }
 
 def map₂ [BEq γ] (f : α → β → γ) (x : Family α) (y : Family β) (facts : Facts := []) : Family γ :=
   x.bind (fun facts a => y.map (f a) facts) facts
 
-/-- The results, each with what holds there. -/
-def leaves (x : Family α) (facts : Facts := []) : List (Facts × α) :=
-  match x with
-  | .one a => [(facts, a)]
-  | .ask c yes no => match facts.answer c with
-      | some true => yes.leaves facts
-      | some false => no.leaves facts
-      | none => yes.leaves (facts ++ [.condition c true]) ++ no.leaves (facts ++ [.condition c false])
-  | .askDType p a b c d e f =>
-      let under (value : FloatDType) := facts ++ [.dtype p value]
-      match facts.dtype p with
-      | some .real => a.leaves facts | some .fp32 => b.leaves facts | some .fp16 => c.leaves facts
-      | some .bf16 => d.leaves facts | some .f8e4 => e.leaves facts | some .f8e5 => f.leaves facts
-      | none => a.leaves (under .real) ++ b.leaves (under .fp32) ++ c.leaves (under .fp16) ++
-          d.leaves (under .bf16) ++ e.leaves (under .f8e4) ++ f.leaves (under .f8e5)
+def any (test : α → Bool) (x : Family α) : Bool := x.results.any test
+def all (test : α → Bool) (x : Family α) : Bool := x.results.all test
 
-def any (test : α → Bool) (x : Family α) : Bool := x.leaves.any (test ·.2)
-def all (test : α → Bool) (x : Family α) : Bool := x.leaves.all (test ·.2)
+/-- The same table. It is quick, and equal families may have two tables. -/
+def sameTable [BEq α] (x y : Family α) : Bool :=
+  x.root == y.root && x.results.size == y.results.size && x.nodes == y.nodes &&
+    (x.results.zip y.results).all fun (a, b) => a == b
 
 /-- The two have the same result in every case. -/
 def same [BEq α] (x y : Family α) (facts : Facts := []) : Bool :=
-  (x.leaves facts).all fun (facts, a) => (y.leaves facts).all fun (_, b) => a == b
+  sameTable x y || (map₂ (· == ·) x y facts).all id
 
 /-- What holds in every case in which `region` does. -/
-def common (region : Family Bool) : Facts :=
-  match (region.leaves.filter (·.2)).map (·.1) with
-  | [] => []
-  | first :: rest => first.filter fun fact => rest.all (·.contains fact)
+def holding (region : Family Bool) : Facts :=
+  ((region.restrict []).common.find? (·.2)).elim [] (·.1)
 
-/-! ## The indices of a loop -/
+/-! ### The indices of a loop -/
 
 /-- A question of the family reads the index of the loop `index`. -/
-def readsIndex (index : Lean.Name) : Family α → Bool
-  | .one _ => false
-  | .ask c yes no => c.expr.readsIndex index || yes.readsIndex index || no.readsIndex index
-  | .askDType _ a b c d e f => a.readsIndex index || b.readsIndex index || c.readsIndex index ||
-      d.readsIndex index || e.readsIndex index || f.readsIndex index
+def readsIndex (index : Lean.Name) (x : Family α) : Bool := x.nodes.any fun n => match n.question with
+  | .condition c => c.expr.readsIndex index
+  | .dtype _ => false
 
 /-- The values that the family may have if the index of the loop is any of its
 indices, without repetition. -/
 def possible [BEq α] (index : Lean.Name) (x : Family α) : Family (List α) :=
-  match x with
-  | .one a => .one [a]
-  | .ask c yes no =>
-      if c.expr.readsIndex index then map₂ union (possible index yes) (possible index no)
-      else askWith (· == ·) c (possible index yes) (possible index no)
-  | .askDType p a b c d e f => askDTypeWith (· == ·) p (possible index a) (possible index b)
-      (possible index c) (possible index d) (possible index e) (possible index f)
+  let parts := x.results.zipIdx.foldl (init := ({} : Std.HashMap Part (Family (List α)))) fun parts (a, i) =>
+    parts.insert (.result i) (one [a])
+  let parts := x.nodes.zipIdx.foldl (init := parts) fun parts (n, i) =>
+    let next := n.next.toList.filterMap (parts[·]?)
+    let reads : Bool := match n.question with
+      | .condition c => c.expr.readsIndex index
+      | .dtype _ => false
+    parts.insert (.node i) <| if reads then next.foldl (map₂ union) (one []) else choice n.question next
+  parts[x.root]?.getD (one [])
 where
   union (l m : List α) : List α := l ++ m.filter (!l.contains ·)
 
@@ -190,13 +388,12 @@ have for some index, or that `before` may have. Which one is a question about
 of `before` come first, so repeated visits add values at the end and come to rest. -/
 def forgetIndex [BEq α] (index owner : Lean.Name) (before after : Family α) : Family α :=
   if !after.readsIndex index then after else
-  (possible index before).bind fun facts l => ((possible index after).restrict facts).bind (facts := facts) fun _ m =>
-    chain 0 (possible.union l m)
+  (map₂ possible.union (possible index before) (possible index after)).bind fun _ => chain 0
 where
   chain (k : Nat) : List α → Family α
     | [] => after
-    | [a] => .one a
-    | a :: rest => .ask (.truth (.index (.num (index ++ owner) k) (.int 0) (.int 0) (.int 1))) (.one a) (chain (k + 1) rest)
+    | [a] => one a
+    | a :: rest => choice (.condition (.truth (.index (.num (index ++ owner) k) (.int 0) (.int 0) (.int 1)))) [one a, chain (k + 1) rest]
 
 end Family
 
@@ -212,33 +409,35 @@ instance {ε α : Type} [BEq ε] [BEq α] : BEq (Except ε α) where
 
 A question with `Role.both` stays a question. One with `Role.expect` has its usual
 answer, which the caller of the kernel has to ensure (`Kernel.ConstantsFit`). The
-other answer counts only if the usual one gives no result. `note` adds the usual
-answers that were taken to an error.
+other answer counts only if the usual one gives no result that a program can use, as
+`usable` says. `note` adds the usual answers that were taken to a result.
 
 Equal results are not merged here, because a rule may have results that cannot be
 compared; `Family.restrict` does it. -/
-def Cases.family {ε α : Type} (note : Facts → ε → ε) (facts : Facts) (rule : Cases ε α) : Family (Except ε α) :=
+def Cases.family {ε α : Type} (note : Facts → Except ε α → Except ε α) (facts : Facts) (rule : Cases ε α)
+    (usable : α → Bool := fun _ => true) : Family (Except ε α) :=
   go facts [] rule
 where
+  /-- No result is compared, so none is lost. -/
+  choice (q : Question) (next : List (Family (Except ε α))) : Family (Except ε α) :=
+    letI : BEq (Except ε α) := ⟨fun _ _ => false⟩
+    Family.choice q next
   go (facts taken : Facts) : Cases ε α → Family (Except ε α)
-    | .ok a => .one (.ok a)
-    | .error e => .one (.error (note taken e))
+    | .ok a => .one (note taken (.ok a))
+    | .error e => .one (note taken (.error e))
     | .ask c role next => match facts.answer c with
         | some b => go facts taken (next b)
         | none =>
-            let both (_ : Unit) := .ask c (go (facts ++ [.condition c true]) taken (next true))
-              (go (facts ++ [.condition c false]) taken (next false))
+            let both (_ : Unit) := choice (.condition c) [go (facts ++ [.condition c true]) taken (next true),
+              go (facts ++ [.condition c false]) taken (next false)]
             match role with
             | .both => both ()
             | .expect b =>
                 let usual := go (facts ++ [.condition c b]) (taken ++ [.condition c b]) (next b)
-                if usual.any (· matches .ok _) then usual else both ()
+                if usual.any (fun | .ok a => usable a | .error _ => false) then usual else both ()
     | .askDType p next => match facts.dtype p with
         | some d => go facts taken (next d)
-        | none =>
-            let under (d : FloatDType) := facts ++ [.dtype p d]
-            .askDType p (go (under .real) taken (next .real)) (go (under .fp32) taken (next .fp32))
-              (go (under .fp16) taken (next .fp16)) (go (under .bf16) taken (next .bf16))
-              (go (under .f8e4) taken (next .f8e4)) (go (under .f8e5) taken (next .f8e5))
+        | none => choice (.dtype p) ([FloatDType.real, .fp32, .fp16, .bf16, .f8e4, .f8e5].map fun d =>
+            go (facts ++ [.dtype p d]) taken (next d))
 
 end VeriTile.Triton.DSL

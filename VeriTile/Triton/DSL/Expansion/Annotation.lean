@@ -1397,8 +1397,8 @@ private def elementTypeTest? (env : Env) (raw : Syntax) : MacroM (Option Bool) :
   unless equal || raw.getKind == ``tritonElementTypeIsNot do return none
   let target := raw[0].getId.eraseMacroScopes
   let some type ← castTarget? env target
-    | Macro.throwErrorAt raw ("the DSL cannot tell the type that `" ++ target.toString ++
-        "` names here: declare the pointer in the header")
+    | Macro.throwErrorAt raw ("the DSL does not support this test of `" ++ target.toString ++
+        "`; compare the element type of a pointer, as in `X.dtype.element_ty == tl.float32`")
   let text (dtype : Syntax) : String := (dtype.find? (·.isAtom)).elim "" (·.getAtomVal.trimAscii.toString)
   let (left, right) := (text type.raw, text raw[2])
   -- A type parameter stands for a floating type.

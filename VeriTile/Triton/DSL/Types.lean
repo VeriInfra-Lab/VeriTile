@@ -16,7 +16,7 @@ operand, and calls it only where Triton looks.
 
 The value of a named constant and the dtype of a dtype parameter are not known.
 Where one of them decides, a rule asks, and its result has a case for each answer
-(`Cases`). `Cases.cases` lists the cases with what they need.
+(`Cases`). `Rule.cases` lists the cases with what they need.
 
 Shapes are not part of these rules, except that the mask of an atomic asks whether
 the pointer is a scalar.
@@ -142,9 +142,8 @@ instance : ToString TTy := ⟨TTy.describe⟩
 inductive RejectKind where
   /-- Triton does not compile the kernel. -/
   | tritonRejects
-  /-- Triton compiles the kernel only where its optimizer removes the operation,
-  for example because the result is not used. The DSL does not follow the
-  optimizer and rejects every such kernel. -/
+  /-- The backend has no such operation. Triton compiles the kernel only where its
+  optimizer removes the operation, because nothing uses the result. -/
   | rejectedUnlessRemoved
   /-- A limit of the DSL: Triton may compile the kernel. -/
   | unsupported
@@ -195,33 +194,53 @@ def Reject.or (r s : Reject) : Reject :=
     { r with kind := weaker, one := some (r.one.getD r.kind) }
 
 /-- The answer of a rule, for each case of the named constants and dtype
-parameters on which it depends. -/
-abbrev Rule := Cases Reject
+parameters on which it depends. A result may come with a limit of the backend:
+Triton compiles the operation only if nothing uses the result. The state is the
+first limit, and the caller decides what uses a result (`Typing/State.lean`). -/
+abbrev Rule := StateT (Option Reject) (Cases Reject)
+
+namespace Rule
+variable {α : Type}
+
+def ok (value : α) : Rule α := pure value
+def error (reason : Reject) : Rule α := fun _ => .error reason
+
+/-- The result for a program that uses it: a limit is an error. -/
+def used (rule : Rule α) : Cases Reject α := do
+  match ← rule.run none with
+  | (_, some limit) => .error limit
+  | (x, none) => .ok x
+
+/-- The used result where every condition and dtype parameter has the given value. -/
+def resolve (holds : Condition → Bool) (dtype : Lean.Name → FloatDType) (rule : Rule α) : Except Reject α :=
+  rule.used.resolve holds dtype
+
+protected def map {β : Type} (f : α → β) (rule : Rule α) : Rule β := f <$> rule
+
+end Rule
 
 private def reject {α} (reason : String) : Rule α := .error { kind := .tritonRejects, subject := "", reason }
 
-/-- A rule at work. A later pass of Triton runs only if the frontend accepts the
-whole operation, so the reason why it fails waits in the state. -/
-abbrev Check := StateT (Option String) Rule
-
-private def backendRejects (reason : String) : Check Unit := modify (·.or (some reason))
+/-- A later pass of Triton does not know the operation. It runs only if the
+frontend accepts the whole kernel, so the result has a type. -/
+private def backendRejects (reason : String) : Rule Unit :=
+  modify (·.or (some { kind := .rejectedUnlessRemoved, subject := "", reason }))
 
 private def unsupported {α} (reason : String) : Rule α := .error { kind := .unsupported, subject := "", reason }
 
-/-- The result of a rule. An error names the operation. -/
-private def within {α} (subject : String) (check : Check α) : Rule α := do
-  let (x, failure) ← (check.run none).mapError fun r => if r.subject.isEmpty then { r with subject } else r
-  match failure with
-  | some reason => .error { kind := .rejectedUnlessRemoved, subject, reason }
-  | none => return x
+/-- The result of a rule. An error or a limit names the operation. -/
+private def within {α} (subject : String) (check : Rule α) : Rule α := fun before =>
+  let named (r : Reject) := if r.subject.isEmpty then { r with subject } else r
+  ((check.run none).mapError named).bind fun (x, limit) => .ok (x, before.or (limit.map named))
 
-private def between {α} (operation : String) (a b : TTy) : Check α → Rule α :=
+private def between {α} (operation : String) (a b : TTy) : Rule α → Rule α :=
   within s!"{operation} between {a} and {b}"
 
 private def ofPython {α} (x : Python α) : Rule α :=
-  x.mapError fun
+  let error : PyError → Reject
     | .raises reason => { kind := .tritonRejects, subject := "", reason }
     | .unsupported reason => { kind := .unsupported, subject := "", reason }
+  liftM (x.mapError error)
 
 /-! ## Cases -/
 
@@ -234,7 +253,7 @@ structure Case (α : Type) where
 /-- So many cases of one rule are listed at most. -/
 def largestCases : Nat := 4096
 
-/-- The cases of one rule, from `facts`. Each result comes with the facts that it
+/-- The cases of one rule whose result is used, from `facts`. Each result comes with the facts that it
 needs. An error means that no case has a result, or that a dtype has none: a rule on
 a dtype parameter must give a result for all six.
 - `Role.both`: the cases of both answers, also where one of them is an error.
@@ -244,8 +263,8 @@ constants too, and the facts of a case say which ones it covers.
 
 This is for one rule. The types of a kernel are families (`Typing/Family.lean`),
 which do not list the cases. -/
-def _root_.VeriTile.Triton.DSL.Cases.cases {α} (rule : Rule α) (facts : Facts := []) : Except Reject (List (Case α)) :=
-  ((go rule facts).run largestCases).run.1
+def Rule.cases {α} (rule : Rule α) (facts : Facts := []) : Except Reject (List (Case α)) :=
+  ((go rule.used facts).run largestCases).run.1
 where
   tooMany (facts : Facts) : Reject :=
     { kind := .unsupported, subject := "an operation in which so many named constants decide",
@@ -253,7 +272,7 @@ where
   list : Except Reject (List (Case α)) → List (Case α)
     | .ok cases => cases
     | .error r => [⟨r.when, .error r⟩]
-  go : Rule α → Facts → StateT Nat Id (Except Reject (List (Case α)))
+  go : Cases Reject α → Facts → StateT Nat Id (Except Reject (List (Case α)))
     | .ok x, facts => return .ok [⟨facts, .ok x⟩]
     | .error r, facts => return .error { r with when := facts }
     | .askDType p next, facts => match facts.dtype p with
@@ -286,15 +305,17 @@ where
 
 /-- The integer lies in the range. A missing end is no bound. -/
 private def lies (n : PyInt) (low high : Option Int) (role : Role := .expect true) : Rule Bool :=
-  n.within low high role
+  liftM (n.within low high role : Cases Reject Bool)
 
-private def holds (value : PyValue Bool) (role : Role) : Rule Bool := value.isTrue role
+private def holds (value : PyValue Bool) (role : Role) : Rule Bool :=
+  liftM (value.isTrue role : Cases Reject Bool)
 
-private def asks (condition : Condition) : Rule Bool := .ask condition (.expect true) .ok
+private def asks (condition : Condition) : Rule Bool :=
+  liftM (.ask condition (.expect true) .ok : Cases Reject Bool)
 
 /-- The element type of a dtype parameter. -/
 def dtypeParameter (parameter : Lean.Name) : Rule Elem :=
-  .askDType parameter fun d => .ok (Elem.ofFloatDType d)
+  liftM (.askDType parameter fun d => .ok (Elem.ofFloatDType d) : Cases Reject Elem)
 
 /-! ## Constants -/
 
@@ -311,7 +332,7 @@ def toTensor : PyNum → Rule Elem
       if ← lies n (some (-2 ^ 63)) (some (2 ^ 63 - 1)) then return .int64
       if ← lies n (some (2 ^ 63)) (some (2 ^ 64 - 1)) then return .uint64
       reject "the integer does not fit 64 bits"
-  | .float (.unknown e) => .ask (.normalFloat32 e) (.expect true) fun b => .ok (if b then .fp32 else .fp64)
+  | .float (.unknown e) => return if ← asks (.normalFloat32 e) then .fp32 else .fp64
   | .float (.known x) =>
       let size := x.abs
       return if x.isNaN || x.isInf || x == 0 || (smallestNormalFloat32 ≤ size && size ≤ largestFloat32)
@@ -326,7 +347,7 @@ private def representable (x : Float) (digits : Nat) (low : Int) (largest : Floa
 
 /-- A Python number written directly in a type (S 596-608). It is not converted:
 an integer type takes no float but zero, and wraps an integer that fits 64 bits. -/
-def writeConstant (number : PyNum) (elem : Elem) : Check Unit := do
+def writeConstant (number : PyNum) (elem : Elem) : Rule Unit := do
   match elem, number with
   | .int1, _ => return
   | .int signed _, .float _ =>
@@ -362,7 +383,7 @@ structure Use where
   deriving DecidableEq, Repr
 
 /-- The conversions of a cast between element types (S 804-909). -/
-def castRoute (source target : Elem) : Check (List Elem) := do
+def castRoute (source target : Elem) : Rule (List Elem) := do
   if source == target then return []
   if source.isFp8 || target.isFp8 then
     if source.isInt || target.isInt then
@@ -389,7 +410,7 @@ def toTensorCall (x : TTy) : Rule TTy :=
     return .tensor (← ownType x).1
 
 /-- `to_tensor` and then a cast, as store, `other=`, atomics and `tl.cast` do. -/
-def castUse (source : TTy) (target : Elem) : Check Use := do
+def castUse (source : TTy) (target : Elem) : Rule Use := do
   match source with
   | .ptr _ =>
       -- S 893-899
@@ -501,7 +522,7 @@ def weakPromote (tensor : Elem) (numberKind : Nat) (divOrMod : DivOrMod := false
   else none
 
 /-- A Python number written in the common type of a binary operation (S 194-205). -/
-private def numberInCommon (n : PyNum) (common : Elem) : Check Use := do
+private def numberInCommon (n : PyNum) (common : Elem) : Rule Use := do
   let some (low, high) := common.range |
     writeConstant n common
     return { constant := some common }
@@ -531,7 +552,7 @@ structure Common where
 
 /-- `binary_op_type_checking_impl` without pointers (S 175-210). A Python number
 adapts to the tensor beside it. -/
-def weakCommon (a b : TTy) (divOrMod : DivOrMod := false) : Check Common := do
+def weakCommon (a b : TTy) (divOrMod : DivOrMod := false) : Rule Common := do
   match a, b with
   | .tensor a, .tensor b =>
       let elem ← tensorPromote a b divOrMod
@@ -550,7 +571,7 @@ def weakCommon (a b : TTy) (divOrMod : DivOrMod := false) : Check Common := do
       let bad := if a matches .tensor _ | .py _ then b else a
       reject s!"{bad} is not a tensor or a number"
 where
-  beside (tensor : Elem) (n : PyNum) : Check (Elem × Use) := do
+  beside (tensor : Elem) (n : PyNum) : Rule (Elem × Use) := do
     match weakPromote tensor (numberKind n) divOrMod with
     | some elem =>
         -- Triton gives the number a type of its own first, which matters beside a float.
@@ -563,7 +584,7 @@ where
 
 /-- The same after `to_tensor` on both operands, which fixes the type of a Python
 number first (C 1016-1079, 2543-2610). -/
-def strongCommon (a b : TTy) (divOrMod : DivOrMod := false) : Check Common := do
+def strongCommon (a b : TTy) (divOrMod : DivOrMod := false) : Rule Common := do
   let ((x, left), (y, right)) := (← ownType a, ← ownType b)
   let elem ← tensorPromote x y divOrMod
   return ⟨elem, { left with route := ← castRoute x elem }, { right with route := ← castRoute y elem }⟩
@@ -629,7 +650,7 @@ private def pointerOffset (pointer : Elem) (offset : TTy) (negate : Bool) : Rule
 
 /-- The backend has no arithmetic on fp8. It still compiles an operation that it
 can remove, such as `x * 1`. -/
-private def fp8Arithmetic (op : BinaryOp) (a b : TTy) (compute : Elem) : Check Unit := do
+private def fp8Arithmetic (op : BinaryOp) (a b : TTy) (compute : Elem) : Rule Unit := do
   unless compute.isFp8 do return
   let removed ← match op with
     | .sub => isNumber b 0
@@ -679,7 +700,7 @@ private def onSequences (op : BinaryOp) (a b : TTy) : Rule (Option TTy) := do
   | _, .tuple _, _ | _, _, .tuple _ => reject "a tuple takes only `+` with a tuple and `*` with an integer after it"
   | _, _, _ => return none
 
-private def binaryPlan (op : BinaryOp) (a b : TTy) : Check Plan := do
+private def binaryPlan (op : BinaryOp) (a b : TTy) : Rule Plan := do
   if let (.py m, .py n) := (a, b) then return .constant (← ofPython (PyNum.arith op m n))
   if let some t ← onSequences op a b then return .value t
   onBlockPointer a b
@@ -830,7 +851,7 @@ structure Ternary where
   compute : Elem
   deriving DecidableEq, Repr
 
-private def Use.next (use : Use) (own target : Elem) : Check Use :=
+private def Use.next (use : Use) (own target : Elem) : Rule Use :=
   return { use with route := use.route ++ (← castRoute own target) }
 
 /-- `tl.clamp(x, low, high)` (C 2587-2607, S 397-407): the bounds are joined
@@ -1342,31 +1363,45 @@ inductive BoolPlan (α : Type) where
   | combine (values : List α)
   deriving Repr
 
-/-- `and` and `or` (G 1442-1492). Triton visits the operands from left to right.
-A Python value that decides the result is the result, and the operands after it
-are not visited. Any other Python value is dropped. -/
-def boolOp {ε α} [HasType α] (visit : ε → m α) (isAnd : Bool) (first : ε) (rest : List ε) : m (BoolPlan α) :=
-  go [] first rest
-where
-  finish (last : α) : List α → Rule (BoolPlan α)
-    | [] => return .operand last
-    | [only] => return .operand only
-    | tensors => do
-        let types := tensors.map HasType.type
-        within s!"`{if isAnd then "and" else "or"}` of {" and ".intercalate (types.map TTy.describe)}" do
-          for t in types do
-            -- S 437-449: the value is read as int1 without a conversion.
-            unless t matches .tensor .int1 | .ptr _ do
-              reject s!"{t} is not int1; compare it with 0 first"
-          return .combine tensors
-  go (tensors : List α) (operand : ε) (rest : List ε) : m (BoolPlan α) := do
-    let value ← visit operand
-    let next (tensors : List α) : m (BoolPlan α) := match rest with
-      | [] => liftM (finish value tensors)
-      | operand :: rest => go tensors operand rest
-    match pythonTruth (HasType.type value) with
-    | none => next (tensors ++ [value])
-    | some truth => if (← decides truth) == isAnd then next tensors else return .operand value
+/-- What is known of an `and` or `or` before one of its operands. -/
+structure BoolState (α : Type) where
+  /-- An operand has decided the result, and Triton visits no other. -/
+  decided : Bool := false
+  /-- The operand before. -/
+  last : Option α := none
+  /-- The operands that are no Python values. -/
+  tensors : List α := []
+  deriving BEq
+
+/-- The next operand of `and` or `or` (G 1442-1492). Triton visits the operands from
+left to right. A Python value that decides the result is the result, and the operands
+after it are not visited. Any other Python value is dropped. -/
+def boolStep {ε α} [HasType α] (visit : ε → m α) (isAnd : Bool) (state : BoolState α) (operand : ε) : m (BoolState α) := do
+  if state.decided then return state
+  let value ← visit operand
+  match pythonTruth (HasType.type value) with
+  | none => return { last := some value, tensors := state.tensors ++ [value] }
+  | some truth =>
+      if (← decides truth) == isAnd then return { state with last := some value }
+      return { decided := true, last := some value }
+
+/-- The result after the last operand. -/
+def boolEnd {α} [HasType α] (isAnd : Bool) (state : BoolState α) : Rule (BoolPlan α) :=
+  match state.decided, state.tensors, state.last with
+  | true, _, some value | false, [], some value | false, [value], _ => return .operand value
+  | _, tensors, _ => do
+      let types := tensors.map HasType.type
+      within s!"`{if isAnd then "and" else "or"}` of {" and ".intercalate (types.map TTy.describe)}" do
+        for t in types do
+          -- S 437-449: the value is read as int1 without a conversion.
+          unless t matches .tensor .int1 | .ptr _ do
+            reject s!"{t} is not int1; compare it with 0 first"
+        return .combine tensors
+
+/-- `and` and `or` of these operands. -/
+def boolOp {ε α} [HasType α] (visit : ε → m α) (isAnd : Bool) (first : ε) (rest : List ε) : m (BoolPlan α) := do
+  let state ← (first :: rest).foldlM (boolStep visit isAnd) {}
+  liftM (boolEnd isAnd state)
 
 inductive Decided where
   /-- Decided while Triton compiles. -/
@@ -1445,7 +1480,7 @@ structure StaticRange where
 /-- `tl.static_range` of one, two or three arguments (C 3239-3270, G 1165-1173). -/
 def staticRange (first : TTy) (second third : Option TTy := none) : Rule StaticRange :=
   within s!"tl.static_range({", ".intercalate ((first :: second.toList ++ third.toList).map TTy.describe)})" do
-    let integer (t : TTy) : Check PyInt := do
+    let integer (t : TTy) : Rule PyInt := do
       let .py n := t | reject s!"{t} is not a Python integer"
       let some n := n.toInt? | reject s!"{t} is not a Python integer"
       return n
@@ -1466,19 +1501,19 @@ def StaticRange.count (r : StaticRange) : PyInt :=
   | start, stop, .known 1 => .unknown (.binary .sub stop.expr start.expr)
   | start, stop, step => .unknown (.neg (.binary .floordiv (.binary .sub start.expr stop.expr) step.expr))
 
-/-- A loop whose number of indices is not known is visited so often at most. -/
+/-- So often is a loop visited at most to find that its states repeat. -/
 def largestStaticVisits : Nat := 64
 
 /-- `for i in tl.static_range(...)` (G 1165-1173): Triton visits the body once for
 each index, which is a Python integer there, and not at all in an empty range.
 `body` takes the index and the state that the visit before left.
 
-If the number of indices is not known, it decides how many visits there are. The
-state after the loop is the same for all numbers from `n` on if one more visit,
-with an index that stands for all later ones, leaves the state of the `n` visits;
-`same` compares two states. The first visits have their own index if the start is
-known, so that `if i == 0:` is decided. The later visits of a very long loop are
-left out in the same way.
+The number of indices may be unknown, or very large. So a visit with an index that
+stands for all later ones is repeated until it leaves a state that was there before;
+`same` compares two states. From there the states go round in a circle, and the
+number of indices says where the loop ends: `x, y = y, x` has two states, for an even
+and an odd number. The first visits have their own index if the start is known, so
+that `if i == 0:` is decided.
 
 `forget before after` is what the visit that stands for several indices left,
 without its index (`TypeState.forget`). A caller for which a result holds for
@@ -1493,30 +1528,59 @@ def staticFor {σ} (index : Lean.Name) (indices : StaticRange) (body : PyInt →
     | _, _ => none
   let later (n : Nat) (state : σ) : m σ :=
     return forget state (← body (.unknown (.index index ((own n).getD start).expr stop.expr step.expr)) state)
+  /- The states of the visits from `n` on, beginning with the last of `states`, and the
+  place of the first one in the circle. -/
+  let rec circle (n : Nat) : Nat → Array σ → m (Option (Array σ × Nat))
+    | 0, _ => return none
+    | left + 1, states => match states.back? with
+        | none => return none
+        | some state => do
+            let next ← later n state
+            match states.findIdx? (same · next) with
+            | some place => return some (states, place)
+            | none => circle n left (states.push next)
   match count, start, step with
   | .known count, .known _, .known _ =>
-      let mut state := before
-      for n in [0:count.toNat] do
-        if n ≥ largestStaticVisits && n % largestStaticVisits == 0 then
-          if same state (← later n state) then return state
-        if let some i := own n then state ← body i state
-      return state
+      let count := count.toNat
+      let rec exact (left n : Nat) (state : σ) : m σ := match left with
+        | 0 => return state
+        | left + 1 => do
+            -- Few indices are visited one by one, which decides every question about them.
+            if n ≥ 2 && 2 ^ n.log2 == n && left ≥ 2 then
+              if let some (states, place) ← circle n (if n < largestStaticVisits then 2 else largestStaticVisits) #[state] then
+                if place == 0 || n ≥ largestStaticVisits then
+                  let k := if left + 1 < states.size then left + 1 else place + (left + 1 - place) % (states.size - place)
+                  if let some found := states[k]? then return found
+            match own n with
+            | some i => exact left (n + 1) (← body i state)
+            | none => return state
+      exact count 0 before
   | _, _, _ =>
       let atLeast (n : Nat) : m Bool := liftM (lies count (some n) none .both)
+      -- The state after the loop, which had at least `n` visits; `states` begins after `n` visits.
+      let rec onCircle (n place period k : Nat) : List σ → σ → m σ
+        | [], last => return last
+        | state :: rest, _ => do
+            if rest.isEmpty then return state
+            let here : Int := ((n + k) % period : Nat)
+            let ends ← if k < place then (! ·) <$> atLeast (n + k + 1)
+              else liftM (lies (.unknown (.binary .mod count.expr (.int period))) (some here) (some here) .both)
+            if ends then return state
+            onCircle n place period (k + 1) rest state
       let rec visits (left n : Nat) (state : σ) : m σ := do
         unless ← atLeast (n + 1) do return state
-        match left with
-        | 0 =>
+        let first := left > 0 && (own n).isSome
+        match ← circle n (if first then 2 else largestStaticVisits) #[state] with
+        | some (states, place) =>
+            if !first || place == 0 then return ← onCircle n place (states.size - place) 0 states.toList state
+        | none => pure ()
+        match left, own n with
+        | left + 1, some i => visits left (n + 1) (← body i state)
+        | _, _ =>
             liftM (m := Rule) <| within "this loop over tl.static_range" <|
               unsupported s!"the types after it depend on the number of indices, `{count.expr}`"
-        | left + 1 =>
-            let next ← later n state
-            if same state next then return state
-            match own n with
-            | some i => visits left (n + 1) (← if n < 4 then body i state else pure next)
-            | none => visits left (n + 1) next
       unless ← atLeast 1 do return before
-      visits largestStaticVisits 1 (← match own 0 with | some i => body i before | none => later 0 before)
+      visits 3 1 (← match own 0 with | some i => body i before | none => later 0 before)
 
 end Visits
 

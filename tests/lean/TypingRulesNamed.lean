@@ -56,8 +56,8 @@ def holds (values : Values) (c : Condition) : Option Bool :=
   | .normalFloat32 _ => match value with
       | some (.py n) => some ((toTensor n).answer.toOption == some .fp32)
       | _ => none
-  | .ordered _ => value.map fun t => (pythonExtremum true t t matches .ok _)
-  | .inFp8 e5 _ => value.map fun t => (full t (if e5 then .fp8e5 else .fp8e4nv) matches .ok _)
+  | .ordered _ => value.map fun t => ((pythonExtremum true t t).answer matches .ok _)
+  | .inFp8 e5 _ => value.map fun t => ((full t (if e5 then .fp8e5 else .fp8e4nv)).answer matches .ok _)
   | .powerOfTwo _ => integer.map fun n => n > 0 && 2 ^ n.toNat.log2 == n.toNat
   | .computes _ => some value.isSome
 
@@ -93,7 +93,7 @@ def everywhere (values : Values) (c : Condition) : Truth :=
   else .mixed
 
 /-- The result of the case that the values select, or why there is none. -/
-def select {α} (values : Values) : Rule α → Except Truth (Except Reject α)
+def select {α} (values : Values) : Cases Reject α → Except Truth (Except Reject α)
   | .ok x => .ok (.ok x)
   | .error r => .ok (.error r)
   | .ask c _ next => match everywhere values c with
@@ -239,7 +239,7 @@ def compareAt (name : String) (rule : Rule Said) (samples : List (Values × Rule
     count := count + 1
     let place := s!"{name} at {", ".intercalate (values.map fun (_, t) => t.describe)}"
     let wanted := known.answer
-    match select values rule with
+    match select values rule.used with
     | .ok found => if let some e := disagree values found wanted then wrong := wrong.push s!"{place}: {e}"
     | .error .mixed => mixed := mixed + 1
     | .error _ => pure ()
@@ -392,7 +392,7 @@ def assignsInArms {τ} [HasType τ] (test : Rule τ) : Rule (Arms (List String) 
 #guard match (assignsInArms flag).cases with
   | .ok [⟨_, .ok (.one true a)⟩, ⟨_, .ok (.one false b)⟩] => a == ["before", "true"] && b == ["before", "false"]
   | _ => false
-#guard match assignsInArms test1 with
+#guard match (assignsInArms test1).answer with
   | .ok (.both _ (a, b)) => a == ["before", "true"] && b == ["before", "false"]
   | _ => false
 

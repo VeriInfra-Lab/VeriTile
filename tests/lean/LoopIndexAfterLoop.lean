@@ -14,7 +14,7 @@ namespace VeriTile.Tests.LoopIndexAfterLoop
 
 open VeriTile.Triton
 
-/-- error: `j` was the index of a `range` loop that has ended; Triton leaves it undefined after the loop. Assign it before reading it -/
+/-- error: `j`, the index of a `range` loop that has ended, is not supported: Triton leaves it undefined after the loop; give the last index a name in the loop -/
 #guard_msgs (error) in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   acc = tl.load(X)

@@ -271,7 +271,7 @@ def checkAtomicMask (env : Env) (fpSource : FPSourceContext) (facts : StaticBool
   let some (written, _) := keywordValue? `mask call | return
   let mask : TSyntax `tritonExpr := ⟨written⟩
   let type := maskType env facts 256 mask
-  if type matches .ok (.tensor _) | .ok .none then return
+  if type.used matches .ok (.tensor _) | .ok .none then return
   let pointer : TSyntax `tritonExpr := ⟨call[1]⟩
   -- A pointer without an element type is an error of its own.
   let some element := (Inference.pointerElementType? (Inference.pointersInForce env) pointer).bind ruleElement? | return

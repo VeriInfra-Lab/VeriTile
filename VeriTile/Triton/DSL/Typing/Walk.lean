@@ -42,7 +42,7 @@ structure Context where
 
 /- Lean asks for a value of the type of a function that calls itself. These are only for
 this file: elsewhere a value of a rule comes from the rule. -/
-local instance : Nonempty (Result TTy) := ⟨.one (.ok .none)⟩
+local instance : Nonempty (Result Typed) := ⟨.one (.ok { type := .none })⟩
 local instance : Nonempty (Typing Unit) := ⟨pure ()⟩
 local instance : Nonempty TypeState := ⟨{}⟩
 
@@ -61,14 +61,26 @@ private def ofModule? (name : Name) : Option String :=
 /-! ## Names and dtypes -/
 
 /-- What a name holds. A name in the state without a value has one on some path. -/
-private def readName (ctx : Context) (s : TypeState) (name : Name) : Typing TTy := fun facts place =>
+private def readValue (ctx : Context) (s : TypeState) (name : Name) : Typing Typed := fun facts place =>
   (s.slot name).bindWith (fun _ _ => Bool.false) facts fun facts slot =>
-    match slot.held? with
-    | some held => .one (.ok held.type)
-    | none =>
+    match slot with
+    | .held held trace => .one (.ok ({ type := held.type, trace }, none))
+    | .finishedIndex _ =>
+        fail "Triton leaves it undefined after the loop; give the last index a name in the loop"
+          s!"`{shownName name}`, the index of a `range` loop that has ended," .unsupported facts place
+    | .unbound =>
         let text := if s.names.contains name then s!"`{shownName name}` is not defined on every path to this place"
           else ((ctx.unreadable.find? name).or (ofModule? name)).getD s!"`{shownName name}` is not defined"
-        fail text "" .tritonRejects facts place
+        .one (.error { error := { kind := .tritonRejects, subject := "", reason := text }, place, unbound := some name })
+
+/-- The type of the value of a name. What is made of it depends on the value. -/
+private def readName (ctx : Context) (s : TypeState) (name : Name) : Typing TTy := do
+  let x ← readValue ctx s name
+  Typing.needs x.trace.limit?
+  return x.type
+
+/-- What the element type of a block pointer is. -/
+private def blockElement : String := "it is the type of a block, and no dtype of numbers; read it from the pointer to the memory"
 
 private def typeRef (ctx : Context) (s : TypeState) (type : TypeRef) : Typing Elem := do
   match type with
@@ -79,15 +91,29 @@ private def typeRef (ctx : Context) (s : TypeState) (type : TypeRef) : Typing El
   | .ofName n => match ← readName ctx s n with
       | .tensor e => return e
       | .py n => fail "it has no members" n.describe
+      -- It is that of the numbers in memory, and Triton compiles this.
+      | .descriptor e => fail s!"it is {e}; write the dtype itself" s!"the dtype of a tensor descriptor" .unsupported
       | t => fail "it is the type of a pointer, and the type of a number is needed here; write `.dtype.element_ty`" s!"the dtype of {t}"
   | .elementOf n => match ← readName ctx s n with
-      | .ptr e | .blockPtr e | .descriptor e | .dtype e => return e
+      | .ptr e | .dtype e => return e
+      | .blockPtr e => fail blockElement s!"`{shownName n}.dtype.element_ty` of {TTy.blockPtr e}"
+      | .descriptor e => fail s!"`{shownName n}.dtype` is {e} already" s!"`{shownName n}.dtype.element_ty` of a tensor descriptor"
       | t => fail "it has no element type" s!"{t}"
   | .elementOfType n => match ← readName ctx s n with
-      | .tensor e | .ptr e | .blockPtr e | .descriptor e => return e
+      | .tensor e | .ptr e => return e
+      | .blockPtr e => fail blockElement s!"`{shownName n}.type.element_ty` of {TTy.blockPtr e}"
+      | .descriptor _ => fail s!"it is the type of a block; write `{shownName n}.dtype`" s!"`{shownName n}.type.element_ty` of a tensor descriptor"
       | t => fail "it has no element type" s!"the type of {t}"
   -- The pass knows that the integers in memory are not negative, whatever their width is.
   | .naturalView => return .int32
+
+/-- The target of a cast. For the type of a block Triton takes that of its numbers (`cast`). -/
+private def castTarget (ctx : Context) (s : TypeState) (type : TypeRef) : Typing Elem := do
+  match type with
+  | .elementOf n | .elementOfType n => match ← readName ctx s n with
+      | .blockPtr e => return e
+      | _ => typeRef ctx s type
+  | _ => typeRef ctx s type
 
 /-! ## Functions that Triton writes in its own language -/
 
@@ -165,7 +191,7 @@ private def typeTerm (ctx : Context) (term : Syntax) : Typing TTy := do
     | none => return constantType kind (termText value)
     | some (.error reason) => fail reason
     | some (.ok slot) =>
-        let slot ← fun _ _ => slot.map .ok
+        let slot ← Typing.family slot
         return (slot.held?.map (·.type)).getD (constantType kind (termText value))
   match leanValue term with
   | .argument e => return .tensor e
@@ -214,51 +240,86 @@ private def unpack (t : TTy) (size : Nat) : Typing (List TTy) := do
   | _ => fail s!"{size} names take the parts of a tuple, and the value is {t}" "this assignment"
 
 /-- `t[K]`. A tuple has the parts `0` to `n - 1`, and `-n` to `-1` from the end. -/
-private def component (t : TTy) (index : TTy) : Typing TTy := do
+private def component (x : Typed) (index : TTy) : Typing Typed := do
+  let t := x.type
   let subject := s!"{t} indexed by {index}"
   let .tuple parts := t | fail "a tensor takes `:` and `None` only, and only a tuple has parts" subject
   let some index := (match index with | .py n => n.toInt? | _ => none) | fail "it must be a Python integer" subject
   let size : Int := parts.length
-  for (part, i) in parts.zipIdx do
-    let is (n : Int) : Typing Bool := liftM (m := Rule) (index.within (some n) (some n) .both)
-    if ← is i then return part
-    if ← is (i - size) then return part
+  for (_, i) in parts.zipIdx do
+    let is (n : Int) : Typing Bool := liftM (m := Rule) (liftM (index.within (some n) (some n) .both : Cases Reject Bool))
+    if ← is i then return { type := parts[i]?.getD .none, trace := x.trace.part i }
+    if ← is (i - size) then return { type := parts[i]?.getD .none, trace := x.trace.part i }
   fail "the tuple has no such part" subject
 
-partial def typeExpr (ctx : Context) (s : TypeState) (facts : Facts) (e : Node) : Result TTy :=
+/-- So many Python numbers does an expression keep apart. -/
+def largestNumbers : Nat := 64
+
+/-- A sum such as `(1 if a else 0) + (2 if b else 0) + …` may have a different number
+for every case. If there are more than `largestNumbers`, Triton's number becomes one
+unknown constant, named by the text of the expression. This loses only what the
+conditions say of the number: no kernel is rejected for it. -/
+private def bounded (e : Node) (x : Result Typed) : Result Typed :=
+  if x.results.size ≤ largestNumbers then x else
+  -- Another table is another number, also for the same text.
+  let name := Name.num (.mkSimple (ErrorText.shown e.raw)) ((hash x.nodes).toNat % 2 ^ 32)
+  let rec unknown (name : Name) : TTy → TTy
+    | .py (.bool _) => .py (.bool (.unknown (.name name .bool)))
+    | .py (.int _) => .py (.int (.unknown (.name name .integer)))
+    | .py (.float _) => .py (.float (.unknown (.name name .float)))
+    | .tuple parts => .tuple (parts.attach.zipIdx.map fun (⟨part, _⟩, i) => unknown (.num name i) part)
+    | t => t
+  x.map fun
+    | .ok x => .ok { x with type := unknown name x.type }
+    | .error e => .error e
+
+/-- Something that stays in the program whatever its result is for. A limit of its
+operands, or of what decides whether it runs, is an error. -/
+private def effect {α} (s : TypeState) (action : Typing α) : Typing α := do
+  Typing.effect do Typing.needs (← Typing.family s.control)
+  Typing.effect action
+
+partial def typeExpr (ctx : Context) (s : TypeState) (facts : Facts) (e : Node) : Result Typed :=
   match viewExpr e ctx.descriptors with
   | .error error => .one (.error { error, place := e.raw })
   | .ok view => typeView view
 where
-  sub (x : Node) : Result TTy := typeExpr ctx s facts x
-  run (action : Typing TTy) : Result TTy := action.run facts e.raw
+  sub (x : Node) : Result Typed := typeExpr ctx s facts x
+  run (action : Typing TTy) : Result Typed := bounded e (action.value facts e.raw)
+  /-- For a value that may be one of the operands. -/
+  runTyped (action : Typing Typed) : Result Typed := bounded e (action.valueTyped facts e.raw)
   /-- Each operand is typed once, before the cases of the operation. -/
-  one (x : Node) (f : TTy → Typing TTy) : Result TTy :=
+  one (x : Node) (f : TTy → Typing TTy) : Result Typed :=
     let x := sub x
     run do f (← .of x)
-  two (a b : Node) (f : TTy → TTy → Typing TTy) : Result TTy :=
+  two (a b : Node) (f : TTy → TTy → Typing TTy) : Result Typed :=
     let (a, b) := (sub a, sub b)
     run do
       let a ← .of a
       f a (← .of b)
-  all (xs : List Node) (f : List TTy → Typing TTy) : Result TTy :=
+  all (xs : List Node) (f : List TTy → Typing TTy) : Result Typed :=
     let xs := xs.map sub
     run do f (← xs.mapM .of)
-  three (a b c : Node) (f : TTy → TTy → TTy → Typing TTy) : Result TTy :=
+  three (a b c : Node) (f : TTy → TTy → TTy → Typing TTy) : Result Typed :=
     all [a, b, c] fun | [a, b, c] => f a b c | _ => return .none
   /-- A missing argument is `None`. -/
-  option (x : Option Node) : Result TTy := (x.map sub).getD (.one (.ok .none))
+  option (x : Option Node) : Result Typed := (x.map sub).getD (.one (.ok { type := .none }))
+  tuple (parts : List Typed) : Typed := { type := .tuple (parts.map (·.type)), trace := .parts (parts.map (·.trace)) }
   tensor (e : Rule Elem) : Typing TTy := return .tensor (← e)
   dtype (type : Option TypeRef) : Typing (Option Elem) := match type with
     | none => return none
     | some type => some <$> typeRef ctx s type
   /-- A list of expressions, or one that holds a tuple. -/
-  list (xs : List Node) : Result TTy :=
+  list (xs : List Node) : Result Typed :=
     let parts := xs.map sub
-    run do
-      match ← parts.mapM .of with
-      | [.tuple parts] => return .tuple parts
-      | parts => return .tuple parts
+    runTyped do
+      match ← parts.mapM Typing.typed with
+      | [x] => return if x.type matches .tuple _ then x else tuple [x]
+      | parts => return tuple parts
+  /-- Members of Triton's objects that no other part of the DSL knows (C 870-884, 1377-1400, 1494-1505). -/
+  members : TTy → List String
+    | .descriptor _ => ["type", "dtype", "handle", "strides", "block_shape", "block_type"]
+    | _ => ["handle", "numel"]
   parts (t : TTy) : List TTy := match t with | .tuple parts => parts | t => [t]
   /-- What Triton needs while it compiles is no tensor. -/
   compileTime (x : Node) : Typing Unit :=
@@ -271,17 +332,17 @@ where
           for t in parts (← .of type) do
             if pythonTruth t == none then
               fail s!"`{ErrorText.shown x.raw}` is {t}, and Triton needs this value while it compiles the kernel"
-  typeView (view : ExprView) : Result TTy := match view with
-  | .number n => .one (.ok (.py n))
-  | .string text => .one (.ok (.string (.known text)))
-  | .none => .one (.ok .none)
+  typeView (view : ExprView) : Result Typed := match view with
+  | .number n => .one (.ok { type := .py n })
+  | .string text => .one (.ok { type := .string (.known text) })
+  | .none => .one (.ok { type := .none })
   | .dtype (.ofName name) => run do
       -- The dtype of a pointer is no dtype of numbers.
       match ← readName ctx s name with
       | .ptr _ | .blockPtr _ => fail "the DSL reads only its element type, `.dtype.element_ty`" s!"the dtype of a pointer" .unsupported
       | _ => return .dtype (← typeRef ctx s (.ofName name))
   | .dtype type => run do return .dtype (← typeRef ctx s type)
-  | .name name => run (readName ctx s name)
+  | .name name => runTyped (readValue ctx s name)
   | .member name field => run do
       let whole := Name.str name field
       if let some text := ofModule? whole then fail text
@@ -290,21 +351,26 @@ where
       match ← readName ctx s name, field with
       | .py n, "value" => return .py n
       | .py _, _ => fail s!"a Python number has no members in Triton" s!"`{shownName whole}`"
-      | _, _ =>
+      | t, _ =>
           if field == "shape" then fail "read one length of it, such as `x.shape[0]`" s!"`{shownName whole}`" .unsupported
           else if Signatures.isTensorMember field then fail "write a call of `tl`" s!"`{shownName whole}`" .unsupported
-          else fail s!"a tensor of Triton 3.7.1 has no member `{field}`"
+          else if members t |>.contains field then fail "the DSL does not read this member" s!"`{shownName whole}`" .unsupported
+          else match t with
+            | .descriptor _ => fail s!"a tensor descriptor of Triton 3.7.1 has no member `{field}`"
+            | _ => fail s!"a tensor of Triton 3.7.1 has no member `{field}`"
   | .lean term => run (typeTerm ctx term)
   | .pythonFloat negated value => run do
       let x ← toPythonFloat ctx value
       if negated then neg x else return x
-  | .same x => one x pure
+  | .same x => sub x
   | .compileTime parts view =>
       let value := typeView view
-      run do
+      runTyped do
         for part in parts do compileTime part
-        .of value
-  | .tuple parts => all parts fun parts => return .tuple parts
+        Typing.typed value
+  | .tuple parts =>
+      let parts := parts.map sub
+      runTyped do return tuple (← parts.mapM Typing.typed)
   | .component t index =>
       match shapeOf? ctx t with
       | some name => one index fun
@@ -312,7 +378,11 @@ where
               discard <| readName ctx s name
               return length s!"{shownName name}.shape[{n.expr}]"
           | index => fail "it must be a Python integer" s!"a shape indexed by {index}"
-      | none => two t index component
+      | none =>
+          let (t, index) := (sub t, sub index)
+          runTyped do
+            let t ← Typing.typed t
+            component t (← .of index)
   | .binary o a b => two a b fun a b => op o a b
   | .compare op a b => two a b fun a b => return (← compare op a b).type
   | .sameDType name equal type => run do
@@ -323,28 +393,46 @@ where
         | .dtype e => return same (e == wanted)
         | t => return (← compare (if equal then .eq else .ne) t (.dtype wanted)).type
       match name with
-      | .str (.str base "dtype") "element_ty" => return same ((← typeRef ctx s (.elementOf base)) == wanted)
+      | .str (.str base "dtype") "element_ty" =>
+          -- Triton compares the type of a block with that of a number.
+          if (← readName ctx s base) matches .blockPtr _ then
+            fail s!"{blockElement}, so the comparison is {!equal}" s!"`{shownName name}`" .unsupported
+          return same ((← typeRef ctx s (.elementOf base)) == wanted)
       | .str base "dtype" => match ← readName ctx s base with
           | .ptr _ | .blockPtr _ => return same Bool.false
           | _ => return same ((← typeRef ctx s (.ofName base)) == wanted)
       | _ => ofType
   | .boolOp isAnd first rest =>
-      let (first, rest) := (sub first, rest.map sub)
-      run do
-        match ← boolOp (m := Typing) (α := TTy) Typing.of isAnd first rest with
-        | .operand t => return t
-        | .combine _ => return .tensor .int1
+      -- The state after an operand is a table of its own: which of the tensors there are
+      -- does not matter, only their types.
+      let few (s : BoolState Typed) : BoolState Typed :=
+        let distinct := s.tensors.eraseDups
+        { s with tensors := if distinct.length > 1 then distinct else s.tensors.take 2 }
+      let state := (first :: rest).foldl (init := (.one (.ok {}) : Result (BoolState Typed))) fun state operand =>
+        let operand := sub operand
+        Typing.run (facts := facts) (place := e.raw) do
+          few <$> boolStep (m := Typing) Typing.typed isAnd (← Typing.result state) operand
+      runTyped do
+        match ← boolEnd isAnd (← Typing.result state) with
+        | .operand x => return x
+        | .combine xs =>
+            for x in xs do Typing.needs x.trace.limit?
+            return { type := .tensor .int1 }
   | .not x => one x fun x => return (← not_ x).type
   | .neg x => one x fun x => neg x
   | .invert x => one x fun x => invert x
   | .conditional test yes no =>
       let (test, yes, no) := (sub test, sub yes, sub no)
-      run do
-        match ← conditional (m := Typing) (α := TTy) Typing.of test yes no with
+      runTyped do
+        match ← conditional (m := Typing) (α := Typed) Typing.typed test yes no with
         | .one _ arm => return arm
-        | .both _ (_, _, t) => return t
-  | .isNone name equal => run do
-      return .py (.bool (.known (((← readName ctx s name) matches .none) == equal)))
+        | .both _ ((a, _), (b, _), type) =>
+            discard <| Typing.of test
+            Typing.needs (a.trace.limit?.or b.trace.limit?)
+            return { type }
+  | .isNone x equal =>
+      let x := sub x
+      run do return .py (.bool (.known (((← Typing.typed x).type matches .none) == equal)))
   | .tensorBinary o a b => two a b fun a b => do
       match a, b with
       | .py _, .py _ => op o (.tensor (← ownType a).1) (.tensor (← ownType b).1)
@@ -375,24 +463,24 @@ where
       require (e.isInt && e.bits == 32) s!"the operand {x} of `add.u32`" "it needs an integer of 32 bits"
       return .tensor e
   | .cast x type rounding => one x fun x => do
-      let e ← typeRef ctx s type
+      let e ← castTarget ctx s type
       discard <| cast x e rounding
       return .tensor e
   | .castMethod x type rounding => one x fun x => do
       -- The value has to have the method before the type is of interest.
       if x matches .py _ then discard <| castMethod x .fp32 rounding
-      let e ← typeRef ctx s type
+      let e ← castTarget ctx s type
       discard <| castMethod x e rounding
       return .tensor e
   | .bitcast x type => one x fun x => do
-      let e ← typeRef ctx s type
+      let e ← castTarget ctx s type
       discard <| bitcast x e
       return .tensor e
   | .storeCast x type | .integerAs x type => one x fun x => do
       let e ← typeRef ctx s type
       discard <| cast x e
       return .tensor e
-  | .launchIndex => .one (.ok (.tensor .int32))
+  | .launchIndex => .one (.ok { type := .tensor .int32 })
   | .arange a b => two a b fun a b => do
       discard <| arange a b
       return .tensor .int32
@@ -434,7 +522,8 @@ where
       let e ← tensorOf "tl.topk" x
       let .py k := count | fail "the number of elements must be a Python integer" s!"tl.topk with k={count}"
       -- The length of the block is a shape, so both cases stay open.
-      let partial_ ← liftM (m := Rule) (Cases.truth (.name (.mkSimple s!"tl.topk with k={k.expr} leaves elements out") .bool) .both)
+      let partial_ ← liftM (m := Rule) (liftM
+        (Cases.truth (.name (.mkSimple s!"tl.topk with k={k.expr} leaves elements out") .bool) .both : Cases Reject Bool))
       return .tensor (← reduce .topk e none partial_).result
   | .histogram x mask =>
       let (x, mask) := (sub x, option mask)
@@ -457,20 +546,21 @@ where
         | x :: mean :: _ => tensorPromote (← tensorOf "the Welford helper" x) (← ownType mean).1
         | _ => fail "it needs the values and the running mean" "the Welford helper"
       return .tuple [.tensor e, .tensor e, .tensor e]
-  | .load pointer mask other _ =>
+  | .load pointer mask other _ volatile =>
       let (pointer, mask, other) := (sub pointer, option mask, option other)
-      run do
+      let action : Typing TTy := do
         let pointer ← .of pointer
         let mask ← .of mask
         return .tensor (← load pointer mask (← .of other)).result
+      run (if volatile then effect s action else action)
   | .atomic op pointer value mask =>
       let (pointer, value, mask) := (sub pointer, sub value, option mask)
-      run do
+      run <| effect s do
         let pointer ← .of pointer
         let value ← .of value
         -- Whether the pointer is a scalar is a question of shapes, which the lowering asks.
         return .tensor (← atomic op Bool.true pointer value (← .of mask)).1
-  | .atomicCas p c v => three p c v fun p c v => return .tensor (← atomicCas p c v).1
+  | .atomicCas p c v => three p c v fun p c v => effect s do return .tensor (← atomicCas p c v).1
   | .blockPtr base shape strides offsets =>
       let (base, shape, strides, offsets) := (sub base, list shape, list strides, list offsets)
       run do
@@ -494,12 +584,12 @@ where
         return .descriptor e
   | .descriptorRead value rows =>
       let (value, rows) := (sub value, option rows)
-      run do
+      runTyped do
         discard <| .of rows
-        .of value
+        Typing.typed value
   | .descriptorCall name method args =>
       let args := args.map sub
-      run do
+      run <| (if ["load", "gather"].contains method then id else effect s) do
         let .descriptor memory ← readName ctx s name | fail s!"`{shownName name}` is no tensor descriptor here" s!"`{shownName name}.{method}`"
         let args ← args.mapM .of
         let offsets (ts : List TTy) : Typing Unit := do for t in ts.flatMap parts do discard <| blockOffset t
@@ -558,12 +648,12 @@ where
       else match ctx.helpers.lookup function, values with
       | some (parameter, body), [x] =>
           let slot : Family Slot := x.map (facts := facts) fun
-            | .ok type => .held { type }
+            | .ok x => .held { type := x.type } x.trace
             | .error _ => .unbound
           let result := typeExpr ctx (s.set parameter slot) facts body
-          run do
-            discard <| .of x
-            .of result
+          runTyped do
+            discard <| Typing.typed x
+            Typing.typed result
       | some _, _ => run (fail "it takes one argument" s!"`{shownName function}`")
       | none, _ => run (fail (ErrorText.calleeError function))
   | .isFp64 name => run do return .py (.bool (.known ((← typeRef ctx s (.ofName name)) == .fp64)))
@@ -580,13 +670,16 @@ mutual
 /-- The state after a statement. -/
 partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax `tritonStmt) (view : StmtView) : TypeState :=
   let place := st.raw
-  let expr (e : Node) : Result TTy := typeExpr ctx s facts e
+  let expr (e : Node) : Result Typed := typeExpr ctx s facts e
   let check (action : Typing Unit) : TypeState := s.check facts (runUnit facts place action)
-  let assign (s : TypeState) (name : Name) (value : Typing TTy) : TypeState :=
-    let value : Typing Held := do
+  -- The program does it when it runs.
+  let perform (action : Typing Unit) : TypeState := s.perform facts place action
+  let assign (s : TypeState) (name : Name) (value : Typing Typed) : TypeState :=
+    let value : Typing Slot := do
       unless name.isAtomic do fail "Triton does not assign attributes" s!"the assignment to `{shownName name}`"
-      return { type := ← assigned (← value) }
-    s.assign facts name (value.run facts place)
+      let x ← value
+      return .held { type := ← assigned x.type } x.trace
+    s.assign facts place name (value.slot facts place)
   match view with
   | .nothing | .helper .. | .helperAlias .. => s
   | .compileTime parts view =>
@@ -598,42 +691,50 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
       -- An iteration that a pass wrote out begins with the value of its index.
       if index then
         let held := value.map (facts := facts) fun
-          | .ok type => .ok { type, constexpr := Bool.true }
+          | .ok x => .ok (.held { type := x.type, constexpr := Bool.true })
           | .error e => .error e
-        let write := (s.write name).map fun old => if old == .kept then .index else old
-        let s := s.assign facts name held
+        let write := (s.write name).map fun old => if old == .kept then .outside else old
+        let s := s.assign facts place name held
         { s with written := s.written.insert name write }
-      else assign s name (.of value)
+      else assign s name (Typing.typed value)
   | .assign (.tuple names) value =>
       match shapeOf? ctx value with
       | some x => (names.zipIdx).foldl (init := s) fun s (name, i) => assign s name do
           discard <| readName ctx s x
-          return length s!"{shownName x}.shape[{i}]"
+          return { type := length s!"{shownName x}.shape[{i}]" }
       | none =>
           let value := expr value
           (names.zipIdx).foldl (init := s) fun s (name, i) => assign s name do
-            return (← unpack (← .of value) names.length)[i]?.getD .none
+            let x ← Typing.typed value
+            return { type := (← unpack x.type names.length)[i]?.getD .none, trace := x.trace.part i }
   | .assignConstexpr name value =>
       let value := expr value
-      s.assign facts name <| Typing.run (facts := facts) (place := place) do
-        let old ← fun facts _ => (s.slot name).bindWith (fun _ _ => Bool.false) facts fun _ slot => .one (.ok slot)
+      let state := s.assign facts place name <| Typing.slot (facts := facts) (place := place) do
+        let old ← Typing.family (s.slot name)
         unless old == .unbound do fail "it has a value already, and a constexpr is defined once" s!"the definition of `{shownName name}`"
-        return { type := ← .of value, constexpr := Bool.true }
+        let type ← .of value
+        -- Triton compiles the definition, and then no use of the name.
+        if (pythonTruth type).isNone then
+          fail s!"it is {type}, and a constexpr is known while Triton compiles; drop the annotation"
+            s!"the value of `{shownName name}`" .unsupported
+        return .held { type, constexpr := Bool.true }
+      -- Triton does not count it among the names that a part of the kernel assigns (G 678-690).
+      { state with written := state.written.insert name ((s.write name).map fun old => if old == .kept then .outside else old) }
   | .update name o value =>
       let value := expr value
       assign s name do
         let old ← readName ctx s name
-        op o old (← .of value)
+        return { type := ← op o old (← .of value) }
   | .evaluate value => s.check facts (expr value)
   | .store pointer value mask =>
       let (pointer, value, mask) := (expr pointer, expr value, typeExpr.option ctx s facts mask)
-      check do
+      perform do
         let pointer ← .of pointer
         let value ← .of value
         discard <| store pointer value (← .of mask)
   | .descriptorWrite method pointer mask value rows =>
       let (pointer, mask, value, rows) := (expr pointer, expr mask, expr value, typeExpr.option ctx s facts rows)
-      check do
+      perform do
         let pointer ← .of pointer
         discard <| .of mask
         discard <| .of rows
@@ -647,17 +748,16 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
         | t => fail "it needs a pointer" s!"a write through {t}"
   | .branch arms otherwise => branches ctx facts s arms otherwise
   | .while_ test body =>
-      let after := s.visitLoop facts place none fun s => visitAll { ctx with inLoop := Bool.true } facts s body.toList
-      let test' := typeExpr ctx after facts test
-      after.check facts <| runUnit facts test.raw do whileCondition (← .of test')
+      s.visitLoop facts test.raw (.inr fun s => typeExpr ctx s facts test) fun s =>
+        visitAll { ctx with inLoop := Bool.true } facts s body.toList
   | .for_ index start stop step body =>
-      let number (x : Option Node) (usual : Int) : Result TTy := (x.map expr).getD (.one (.ok (python usual)))
+      let number (x : Option Node) (usual : Int) : Result Typed := (x.map expr).getD (.one (.ok { type := python usual }))
       let (start, stop, step) := (number start 0, number stop 0, number step 1)
       let type : Typing Elem := do
         let start ← .of start
         let stop ← .of stop
         return (← range start stop (← .of step)).index
-      s.visitLoop facts place (some (index, type.run facts place)) fun s =>
+      s.visitLoop facts place (.inl (index, type.runLimited facts place)) fun s =>
         visitAll { ctx with inLoop := Bool.true } facts s body.toList
   | .staticFor index start stop step body =>
       let given := (start.toList ++ stop.toList ++ step.toList).map expr
@@ -681,21 +781,26 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
         deviceAssert Bool.false test (mask := ← .of mask)
   | .assume test =>
       let test := expr test
-      check do assume (← .of test)
+      perform do assume (← .of test)
   | .return_ values =>
-      let types := values.map expr
-      check do
+      let s := check do
         require (!ctx.inLoop) "a `return` inside a `for` or `while` loop" "the loop has no way out before its end"
-        for t in ← types.mapM .of do
+      let s := values.foldl (init := s) fun s value =>
+        let type := typeExpr ctx s facts value
+        s.check facts <| runUnit facts place do
+          let t := (← Typing.typed type).type
           require ((pythonTruth t).isSome) s!"a `return` of {t}" "a kernel returns nothing"
-  | .print values => values.foldl (init := s) fun s value =>
+      { s with returned := Bool.true }
+  | .print device values => values.foldl (init := s) fun s value =>
       match shapeOf? ctx value with
       | some x => s.check facts (runUnit facts value.raw do discard <| readName ctx s x)
-      | none => s.check facts (typeExpr ctx s facts value)
+      | none =>
+          let x := typeExpr ctx s facts value
+          if device then s.perform facts value.raw (discard <| Typing.of x) else s.check facts x
   | .pointers types => types.foldl (init := s) fun s (name, type) =>
-      s.assign facts name <| Typing.run (facts := facts) (place := place) do return { type := .ptr (← typeRef ctx s type) }
+      s.assign facts place name <| Typing.slot (facts := facts) (place := place) do return .held { type := .ptr (← typeRef ctx s type) }
   | .argument name type =>
-      s.assign facts name <| Typing.run (facts := facts) (place := place) do return { type := .tensor (← typeRef ctx s type) }
+      s.assign facts place name <| Typing.slot (facts := facts) (place := place) do return .held { type := .tensor (← typeRef ctx s type) }
 
 /-- `if`, then each `elif`, then `else`. -/
 partial def branches (ctx : Context) (facts : Facts) (s : TypeState) (arms : List (Node × Body)) (otherwise : Body) : TypeState :=
@@ -737,10 +842,16 @@ where
     | .compileTime _ view => of ctx view
     | _ => ctx
 
-/-- Why Triton rejects the kernel for all values of its named constants. `names` is
-what the names of the surrounding Lean context hold. -/
-def kernelError? (ctx : Context) (names : List (Name × Family Slot)) (statements : List (TSyntax `tritonStmt)) : Option Failure :=
+/-- The state after the kernel. `names` is what the names of the surrounding Lean
+context hold. -/
+def walkKernel (ctx : Context) (names : List (Name × Family Slot)) (statements : List (TSyntax `tritonStmt)) : TypeState :=
+  -- Two reads of one argument are one value.
+  let names := names.map fun (name, slot) => (name, slot.map (Slot.filled { place := 0, name }))
   let start : TypeState := { names := names.foldl (fun all (name, slot) => all.insert name slot) {} }
-  (visitAll (declarations ctx statements) [] start statements).rejection?
+  visitAll (declarations ctx statements) [] start statements
+
+/-- Why Triton rejects the kernel for all values of its named constants. -/
+def kernelError? (ctx : Context) (names : List (Name × Family Slot)) (statements : List (TSyntax `tritonStmt)) : Option Failure :=
+  (walkKernel ctx names statements).rejection?
 
 end VeriTile.Triton.DSL.Walk

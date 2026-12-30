@@ -267,7 +267,7 @@ partial def describe (view : ExprView) : String := match view with
   | .neg x => s!"neg {show_ x}"
   | .invert x => s!"invert {show_ x}"
   | .conditional c a b => list ["conditional", show_ c, show_ a, show_ b]
-  | .isNone n equal => s!"is None {n} {equal}"
+  | .isNone n equal => s!"is None {show_ n} {equal}"
   | .tensorBinary op a b => list ["tl", op.symbol, show_ a, show_ b]
   | .pythonExtremum largest a b => list ["python extremum", toString largest, show_ a, show_ b]
   | .extremum largest a b => list ["extremum", toString largest, show_ a, show_ b]
@@ -310,7 +310,7 @@ partial def describe (view : ExprView) : String := match view with
   | .associativeScan x f => list ["scan", show_ x, toString f]
   | .dot a b acc t => list ["dot", show_ a, show_ b, showOption acc, showTypeOption t]
   | .welford args => s!"welford {nodes args}"
-  | .load p m o t => list ["load", show_ p, showOption m, showOption o, showTypeOption t]
+  | .load p m o t volatile => list (["load", show_ p, showOption m, showOption o, showTypeOption t] ++ if volatile then ["volatile"] else [])
   | .atomic op p v m => list ["atomic", op.name, show_ p, show_ v, showOption m]
   | .atomicCas p c v => list ["cas", show_ p, show_ c, show_ v]
   | .blockPtr b sh st off => list ["block pointer", show_ b, nodes sh, nodes st, nodes off]
@@ -342,7 +342,7 @@ partial def describeStatement (view : StmtView) : String := match view with
   | .staticAssert t => s!"static_assert {show_ t}"
   | .deviceAssert t m => list ["device_assert", show_ t, showOption m]
   | .assume t => s!"assume {show_ t}"
-  | .print l => s!"print {nodes l}"
+  | .print device l => s!"{if device then "device print" else "print"} {nodes l}"
   | .return_ l => s!"return {nodes l}"
   | .pointers l => list ("pointers" :: l.map fun (n, t) => s!"{n}: {showType t}")
   | .argument n t => s!"argument {n}: {showType t}"
@@ -403,6 +403,7 @@ def expressions : List (String × String) := [
   -- Memory
   ("tl.load(p + i)", "load | p+i | - | - | -"), ("tl.load(p, m, 0.0)", "load | p | m | 0.0 | -"),
   ("tl.load(p, mask=m, other=0)", "load | p | m | 0 | -"), ("tl.load(p, mask=None)", "load | p | - | - | -"),
+  ("tl.load(p, volatile=True)", "load | p | - | - | - | volatile"),
   ("tl.load(p, boundary_check=(0, 1))", "load | p | - | - | -"), ("tl.load(p, mask=m).to(tl.int8)", "method cast | tl.load(p,mask=m) | int8 | none"),
   ("tl.atomic_add(p, 1, mask=m)", "atomic | add | p | 1 | m"), ("tl.atomic_cas(p, 0, 1)", "cas | p | 0 | 1"),
   ("tl.make_block_ptr(base=p, shape=(M, N), strides=(N, 1), offsets=(i, 0), block_shape=(4, 8), order=(1, 0))",
@@ -420,6 +421,7 @@ def expressions : List (String × String) := [
   ("tl.arange(8)", "Triton rejects tl.arange: the argument `end` is missing"),
   ("tl.sum(x, foo=1)", "Triton rejects tl.sum: it has no argument `foo`"),
   ("tl.dot(a, b, acc, acc=c)", "Triton rejects tl.dot: the argument `acc` is given twice"),
+  ("x.dtype.is_fp32()", "`.dtype.is_fp32()` is not supported: compare the element type of a pointer, as in `X.dtype.element_ty == tl.float32`"),
   ("x.foo(1)", "Triton rejects `.foo`: a tensor has no such method")]
 
 def statements : List (String × String) := [
@@ -434,6 +436,8 @@ def statements : List (String × String) := [
   ("tl.store(p, x)", "store | p | x | -"), ("tl.store(p, x, mask=m)", "store | p | x | m"), ("tl.store(p, x, m)", "store | p | x | m"),
   ("p.store(x)", "store | p | x | -"), ("d.store([i, 0], x)", "evaluate d.store([i,0],x)"),
   ("tl.atomic_add(p, 1)", "evaluate tl.atomic_add(p,1)"), ("tl.exp(x)", "evaluate tl.exp(x)"),
+  -- What a pass leaves of `x: tl.constexpr = 1 // 0` if nothing reads `x`.
+  ("tl.evaluated 1 // 0", "evaluate 1//0"),
   ("if c { pass }", "branch | c: 1 statements | 0 statements"),
   ("if c { pass } elif a > 0 { pass } else { pass }", "branch | c: 1 statements | a>0: 1 statements | 1 statements"),
   ("while i < n { i += 1 }", "while | i<n | 1 statements"), ("for i in range(n) { pass }", "for | i | - | n | - | 1 statements"),
@@ -442,7 +446,7 @@ def statements : List (String × String) := [
   ("tl.for i in 4 { pass }", "for | i | - | 4 | - | 1 statements"),
   ("tl.static_range i in descending $(a), $(b), $(c) { pass }", "static for | i | $(a) | $(b) | -$(c) | 1 statements"),
   ("tl.static_assert(n > 0, \"text\")", "static_assert n>0"), ("tl.assume(n > 0)", "assume n>0"),
-  ("tl.device_assert(c, \"text\", mask=m)", "device_assert | c | m"), ("tl.device_print(\"text\", x)", "print [\"text\", x]"),
+  ("tl.device_assert(c, \"text\", mask=m)", "device_assert | c | m"), ("tl.device_print(\"text\", x)", "device print [\"text\", x]"),
   ("return", "return []"), ("return None", "return []"), ("return x, y", "return [x, y]"),
   ("tl.region X = tl.float32, Y = tl.int8", "pointers | X: fp32 | Y: int8"), ("tl.param a : tl.int64", "argument a: int64"),
   ("tl.source_helper u = tl.uint_to_uniform_float", "helper u is tl.uint_to_uniform_float"),

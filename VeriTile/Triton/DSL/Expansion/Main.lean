@@ -289,11 +289,13 @@ partial def lowerConversions (stx : Syntax) : TermElabM Syntax := withRef stx do
   | other => return other
 
 /-- The statements without what only the walk of the types reads: the types of the
-arguments whose values stand in the body, and the mark of a number that `tl.cast`
+arguments whose values stand in the body, values that nothing reads, and the mark of a number that `tl.cast`
 converts, whose type the reader wrote in the form of a method. -/
 private partial def withoutTypeNotes (stmts : Array (TSyntax `tritonStmt)) : Array (TSyntax `tritonStmt) :=
-  (stmts.filter (!·.raw.isOfKind ``tritonBoundArgument)).map fun st => ⟨plain st.raw⟩
+  (stmts.filter isRead).map fun st => ⟨plain st.raw⟩
 where
+  isRead (st : TSyntax `tritonStmt) : Bool :=
+    !st.raw.isOfKind ``tritonBoundArgument && !st.raw.isOfKind ``tritonEvaluated
   plain (stx : Syntax) : Syntax :=
     if let `(tritonExpr| tl.__number($number:tritonExpr)) := (⟨stx⟩ : TSyntax `tritonExpr) then plain number.raw
     else match stx with
@@ -302,15 +304,18 @@ where
 
 elab_rules : term
   | `(lowered_triton { $stmts:tritonStmt* }) => withPlainNames stmts fun stmts => do
-      let stmts ← PythonForms.lower stmts
+      liftMacroM <| ConstexprAnnotations.check [] (stmts.map (·.raw))
+      -- The walk sees the text before a pass puts a constant in the place of a test
+      -- for `None` or of an annotated constexpr.
+      let unbound ← Walk.rejectKernel (← stmts.mapM fun st => do return ⟨← lowerConversions st.raw⟩)
+      Walk.explainingUnbound unbound do
+      let stmts ← PythonForms.lower (withoutTypeNotes stmts)
       let stmts ← liftMacroM <| lowerSplitStatements stmts
       let pointers := (stmts.toList.flatMap fun st => declaredPointerNames st.raw).map (·.getId)
       let stmts ← liftMacroM <| stmts.mapM fun st =>
         return (⟨← namePointers pointers (← PythonForms.pointersFirst pointers st.raw)⟩ : TSyntax `tritonStmt)
       let stmts : Array (TSyntax `tritonStmt) ←
         stmts.mapM fun st => do return ⟨← lowerConversions st.raw⟩
-      Walk.rejectKernel stmts
-      let stmts := withoutTypeNotes stmts
       -- Pre-pass: scan the body for identifiers that appear in `.nat`-pinning
       -- positions (offsets of static-ptr-add chains). The `expandStmt` cases
       -- for `name = tl.load(p)` / `name := tl.load(p)` consult this list

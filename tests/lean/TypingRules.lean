@@ -204,8 +204,9 @@ def showStore (pointer value : TTy) (s : Store) : String :=
 /-- An operand that Triton may skip: its type, or the error that it has. -/
 abbrev Written := Rule TTy
 
-/-- The answer of a rule that asks nothing, as for operands whose values are known. -/
-def _root_.VeriTile.Triton.DSL.Cases.answer {α} : Rule α → Except Reject α
+/-- The answer of a rule that asks nothing, as for operands whose values are known. A
+limit of the backend is an error, as for a result that the program uses. -/
+def _root_.VeriTile.Triton.DSL.Types.Rule.answer {α} (rule : Rule α) : Except Reject α := match rule.used with
   | .ok x => .ok x
   | .error r => .error r
   | .ask .. | .askDType .. => .error { kind := .unsupported, subject := "this", reason := "the rule asks" }
@@ -578,8 +579,9 @@ def compareTables (text : String) : Except String (Nat × List (String × Nat) �
         let place := s!"{t.name} {row} {column}"
         let found ← match answer t.name row column with
           | .error e => throw s!"{place}: {e}"
-          | .ok (.ask ..) | .ok (.askDType ..) => throw s!"{place}: the rule asks for a value that is known"
-          | .ok found => pure found.answer
+          | .ok rule =>
+              if rule.used matches .ask .. | .askDType .. then throw s!"{place}: the rule asks for a value that is known"
+              pure rule.answer
         if found matches .error { kind := .unsupported, .. } then unsupported := unsupported + 1
         let shown := match found with
           | .ok found => found
@@ -630,7 +632,7 @@ run_cmd do
 
 /-- `a op b` for two Python integers. -/
 def known (op : BinaryOp) (a b : Int) : Rule TTy := (binary op (fixed a) (fixed b)).map (·.type)
-def isTrue : Rule Plan → Bool
+def isTrue (rule : Rule Plan) : Bool := match rule.answer with
   | .ok (.constant (.bool (.known b))) => b
   | _ => false
 
@@ -638,16 +640,16 @@ def isTrue : Rule Plan → Bool
 #guard isTrue (do Types.compare .gt (← known .pow 3 70000) (← known .shl 1 100000))
 #guard isTrue (do Types.compare .eq (← known .pow (-1) (2 ^ 70)) (fixed 1))
 #guard isTrue (do Types.compare .eq (← known .shl 0 (2 ^ 70)) (fixed 0))
-#guard known .shl 1 (2 ^ 40) matches .error { kind := .unsupported, .. }
-#guard known .shl 1 (2 ^ 70) matches .error { kind := .tritonRejects, .. }
-#guard known .shl 1 (-1) matches .error { kind := .tritonRejects, .. }
+#guard (known .shl 1 (2 ^ 40)).answer matches .error { kind := .unsupported, .. }
+#guard (known .shl 1 (2 ^ 70)).answer matches .error { kind := .tritonRejects, .. }
+#guard (known .shl 1 (-1)).answer matches .error { kind := .tritonRejects, .. }
 -- An empty string or tuple has no parts to repeat.
 #guard (do Types.compare .eq (← (binary .mul (.string (.known "")) (fixed (2 ^ 40))).map (·.type)) (.string (.known ""))) |> isTrue
-#guard (binary .mul (.tuple []) (fixed (2 ^ 40))) matches .ok (.value (.tuple []))
+#guard (binary .mul (.tuple []) (fixed (2 ^ 40))).answer matches .ok (.value (.tuple []))
 
 /-! ## Messages -/
 
-def message {α} : Rule α → String
+def message {α} (rule : Rule α) : String := match rule.answer with
   | .error r => r.message
   | _ => ""
 

@@ -41,15 +41,17 @@ private def isInternal (text : String) : Bool :=
     "ComputeExpr", "Broadcast", "don't know how to synthesize", "FloatDType", "⊢", "Unknown constant",
     "Function expected"].any fun mark => (text.splitOn mark).length > 1
 
+private def readAfter (name : Name) : String :=
+  s!"`{name}` gets its value inside a compile-time `if` or loop, and the DSL does not support reading it \
+    after that; assign it before the `if` or loop too"
+
 /-- The message for `text`, which Lean reports at `written` in the body. -/
 private def explanation? (assigned onSomePath : List Name) (written text : String) : Option String := do
   if let some spelled := between? text "Unknown identifier `" "`" then
     if let some component := ErrorText.tupleComponent? spelled then
       return s!"`{component}` is not defined on every path to this place"
     let name := spelled.toName
-    if onSomePath.contains name then
-      return s!"`{name}` gets its value inside a compile-time `if` or loop, and the DSL does not support reading it \
-        after that; assign it before the `if` or loop too"
+    if onSomePath.contains name then return readAfter name
     if assigned.contains name then
       return s!"`{name}` is a variable of the kernel, and a length, a shape or a count needs a constexpr"
     -- The register of a load inside a larger expression.
@@ -69,6 +71,10 @@ private def explanation? (assigned onSomePath : List Name) (written text : Strin
       return if Signatures.isTensorMember member then s!"the DSL does not support `{name}`"
         else s!"a tensor of Triton 3.7.1 has no member `{member}`"
     return s!"`{name}` is not defined"
+  -- The lowering takes a name that has no value there for that of a pointer.
+  if (text.splitOn "is a pointer; Triton converts one only to int64").length > 1 then
+    let words := written.splitToList fun c => !(c.isAlphanum || c == '_')
+    if let some name := onSomePath.find? fun name => words.contains name.toString then return readAfter name
   unless isInternal text do none
   let here := if written.isEmpty then "this kernel" else s!"`{written}`"
   if let some member := between? text "Invalid field `" "`" then

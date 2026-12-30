@@ -298,7 +298,7 @@ example (X : RegionName) : (remainders X).surfaceBody[4]? =
         tl.div_rn(x, tl.full([], 1e-39, tl.float32)))), tl.full([], 1e-39, tl.float32), x))
     } : ComputeKernel).surfaceBody[1]? := rfl
 
-/-- error: tl.math.div_rn between fp32 and the Python float 1e+39 is not supported: the backend computes it in fp32, and the common type is fp64. Triton compiles this only where its optimizer removes the operation -/
+/-- error: tl.div_rn requires FP32 operands -/
 #guard_msgs in
 def quotientByDouble (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   q = tl.div_rn(tl.load(X), 1e39)

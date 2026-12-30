@@ -83,14 +83,14 @@ example (R : RoundingModel) (a : Op FloatDType.real.toTileDType [16]) (s : Block
       some ⟨fun i => R.castTowardZero .real .fp16 (va.data i)⟩) :=
   evalOpR_castFloatTowardZero R .real .fp16 a s
 
-/-- error: the cast of fp64 to fp32 is not supported: the backend cannot round this cast toward zero. Triton compiles this only where its optimizer removes the operation -/
+/-- error: fp_downcast_rounding="rtz": Triton 3.7.1 does not compile this conversion for sm_90; only fp32 to fp16, bf16 or float8e5 is supported -/
 #guard_msgs in
 def fromFP64 (X : RegionName) : ComputeKernel := triton (X : *fp64) {
   x = tl.load(X + tl.arange(0, 16))
   a = x.to(tl.float32, fp_downcast_rounding="rtz")
 }
 
-/-- error: the cast of fp32 to fp8e4nv is not supported: the backend cannot round this cast toward zero. Triton compiles this only where its optimizer removes the operation -/
+/-- error: fp_downcast_rounding="rtz": Triton 3.7.1 does not compile this conversion for sm_90; only fp32 to fp16, bf16 or float8e5 is supported -/
 #guard_msgs in
 def toE4 (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + tl.arange(0, 16))
@@ -133,7 +133,7 @@ def doubleInPlace (D X : RegionName) : ComputeKernel := triton (D : *fp64, X : *
   tl.store(X, tl.load(D).to(tl.float32, fp_downcast_rounding="rtz"))
 }
 
-/-- error: the cast of fp64 to fp16 is not supported: the backend cannot round this cast toward zero. Triton compiles this only where its optimizer removes the operation -/
+/-- error: fp_downcast_rounding="rtz": Triton 3.7.1 does not compile this conversion for sm_90; only fp32 to fp16, bf16 or float8e5 is supported -/
 #guard_msgs in
 def doubleToHalfInPlace (D H : RegionName) : ComputeKernel := triton (D : *fp64, H : *fp16) {
   h = tl.load(D).to(tl.float16, fp_downcast_rounding="rtz")

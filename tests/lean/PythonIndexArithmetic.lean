@@ -101,7 +101,7 @@ def outsideInt32Unrolled (L : RegionName) (a : Int) : ComputeKernel := triton (L
 
 /- The loop has more iterations than the DSL writes out; Triton compiles this one
 up to iteration 21. -/
-/-- error: Triton rejects `-` between int32 and the Python integer 2200000000: int32 holds only -2147483648 to 2147483647 -/
+/-- error: a number computed from the index of this `tl.static_range` loop does not fit the type of the tensor beside it in every iteration. Triton checks each iteration; the DSL writes out at most 64 iterations and cannot check a longer loop or one with a named count -/
 #guard_msgs (error) in
 def manyIterations (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for i in tl.static_range(100):

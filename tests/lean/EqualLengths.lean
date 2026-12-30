@@ -220,13 +220,13 @@ def threeLanes (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) 
   tl.store(X + tl.arange(n, n + 3), 1.0)
 }
 
-/-- error: tl.arange: the end must be greater than the start: Triton rejects this -/
+/-- error: Triton rejects tl.arange from the Python integer `n` to the Python integer `n`: the end must be greater than the start. This is so if `n` lies between 0 and 4294967295; Triton rejects the kernel in every other case too -/
 #guard_msgs (error) in
 def noLane (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
   tl.store(X + tl.arange(n, n), 1.0)
 }
 
-/-- error: tl.arange: the end must be greater than the start: Triton rejects this -/
+/-- error: Triton rejects tl.arange from the Python integer `n + 8` to the Python integer `n`: the end must be greater than the start. This is so if `n` lies between 0 and 4294967287; Triton rejects the kernel in every other case too -/
 #guard_msgs (error) in
 def fewerThanNone (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
   tl.store(X + tl.arange(n + 8, n), 1.0)

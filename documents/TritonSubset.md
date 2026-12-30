@@ -2729,7 +2729,9 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `assert c, m` and `tl.static_assert(c, m)` with a message `m` that is not one string or f-string | A message has no meaning in the model, so the reader takes its text only. | one string |
 | `b and n`, `b or n`, `min(b, n)`, `max(b, n)` for a constexpr Bool `b` and an integer constexpr or a number `n` | Python gives one of the two, a Bool or a number, and the DSL needs one type for every value of the constexprs. | `(n if b else 0)` for `b and n`, `(1 if b else n)` for `b or n` |
 | `K and tl.atomic_add(p, 1) > 0` in a helper function, for a parameter `K` | Whether the atomic runs depends on whether the call gives a constant for `K`; one body stands for every call. | an `if` statement |
-| `x.shape` and `x.dtype` as a value (`s = x.shape`, `t = x.dtype`) | A shape or a type is known when the kernel is read and is not a value of the model. | `x.shape[0]` or `a, b = x.shape`; `x.to(y.dtype)` |
+| `x.shape` and `x.dtype` as a value (`s = x.shape`, `t = x.dtype`), a test of `x.dtype` for a loaded value (`x.dtype == tl.float32`), and `x.dtype.is_fp32()` | A shape or a type is known when the kernel is read and is not a value of the model. | `x.shape[0]` or `a, b = x.shape`; `x.to(y.dtype)`; a test of `X.dtype.element_ty` for the pointer `X` |
+| `d.dtype` and `d.block_shape` of a tensor descriptor `d` | The model of a descriptor keeps its memory, shape and strides only. | the dtype or the length itself |
+| `p.dtype.element_ty == T` for a block pointer `p` | Triton compares the type of a block with that of a number, which is false for every `T`. | a test of the pointer to the memory |
 | `tl.expand_dims(m, (0, -1))`, several axes of which some are negative and some are not, or that are names | Their order depends on the rank of `m`, which the reader of a call does not know. | one call for each axis |
 | `tl.sum(m, axis=n - 6)`, `keep_dims=n > 100`, `return_indices=n > 3` | The shape of the result, or the number of results, depends on the value of a constexpr; one Lean definition covers every value. | the number, `True` or `False` |
 | `tl.static_range(len(m.shape))` | The loops are counted before the shapes of the variables are known. | the number |
@@ -2830,6 +2832,16 @@ rejected, not ignored.
 
   *Why:* the text cannot say for which values it stands. A later version gives
   such a kernel no value where Triton rejects it.
+- **An operation that the backend of Triton does not have**, such as a cast of fp64 to
+  an 8-bit float. Triton compiles a kernel that never uses the result, because it
+  removes the operation. The DSL accepts such a kernel where it has a term for the
+  operation. It has none for arithmetic, comparisons, scans and maxima with indices on
+  8-bit floats, for `tl.full` with a number that the 8-bit float does not have, and for
+  most casts with `fp_downcast_rounding="rtz"`, and rejects these also when unused. The
+  DSL rejects every such kernel if the result reaches a write to memory or another
+  effect. An operation whose result reaches one,
+  but which Triton's optimizer removes because its value does not matter there, such as
+  the operand of `r * 0` for an integer `r`, is rejected too.
 
 ### What a theorem does not cover
 

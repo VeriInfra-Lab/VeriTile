@@ -17,16 +17,18 @@ say what holds of the constants.
 
 namespace VeriTile.Triton.DSL
 
+deriving instance Hashable for FloatDType
+
 /-! ## Expressions over named constants -/
 
 /-- The binary operators that give a number, without the comparisons. -/
 inductive BinaryOp where
   | add | sub | mul | truediv | floordiv | mod | pow | and | or | xor | shl | shr
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Ord, Hashable, Repr
 
 inductive CompareOp where
   | lt | le | gt | ge | eq | ne
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Ord, Hashable, Repr
 
 def BinaryOp.symbol : BinaryOp → String
   | .add => "+" | .sub => "-" | .mul => "*" | .truediv => "/" | .floordiv => "//" | .mod => "%"
@@ -57,7 +59,9 @@ inductive ConstantKind where
   /-- A Lean `Nat`, which is not negative. -/
   | natural
   | integer | float | string
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Ord, Hashable, Repr
+
+local instance : Ord Lean.Name := ⟨Lean.Name.cmp⟩
 
 /-- A Python expression over named constants. Triton knows its value when it
 compiles the kernel, and the DSL does not. -/
@@ -77,7 +81,7 @@ inductive PyExpr where
   | not (a : PyExpr)
   | toFloat (a : PyExpr)
   | extremum (largest : Bool) (a b : PyExpr)
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Ord, Hashable, Repr
 
 namespace PyExpr
 
@@ -113,18 +117,176 @@ def nonneg : PyExpr → Bool
       | .sub | .truediv => false
   | .float _ | .string _ | .neg _ | .invert _ | .toFloat _ => false
 
-/-- The smallest value that the integer can have, if it is known. An index lies
-between the ends of its loop. -/
-def least? : PyExpr → Option Int
-  | .int n => some n
-  | .index _ start stop (.int step) => if step > 0 then start.least? else stop.least?.map (· + 1)
-  | e => if e.nonneg then some 0 else none
+end PyExpr
 
-/-- The largest value that the integer can have, if it is known. -/
-def greatest? : PyExpr → Option Int
-  | .int n => some n
-  | .index _ start stop (.int step) => if step > 0 then stop.greatest?.map (· - 1) else start.greatest?
-  | e => if e.kind == .bool then some 1 else none
+/-! ### Integers in a range, and sums
+
+`n + 1` is positive, `n - n` is zero and `n + 1 > 5` asks the same as `n > 4`. So
+a question about an integer is put to a sum of products without a constant term. -/
+
+/-- Integers from the first to the second. A missing end is no bound. -/
+structure Interval where
+  low : Option Int := none
+  high : Option Int := none
+  deriving DecidableEq, Repr
+
+namespace Interval
+
+def isEmpty : Interval → Bool
+  | ⟨some low, some high⟩ => low > high
+  | _ => false
+
+private def join (f : Int → Int → Int) : Option Int → Option Int → Option Int
+  | some x, some y => some (f x y)
+  | x, y => x.or y
+
+private def both (f : Int → Int → Int) : Option Int → Option Int → Option Int
+  | some x, some y => some (f x y)
+  | _, _ => none
+
+/-- The integers of both. -/
+def meet (a b : Interval) : Interval := ⟨join max a.low b.low, join min a.high b.high⟩
+
+/-- The integers of `a` that are not in `b`. -/
+def without (a b : Interval) : List Interval :=
+  (b.low.toList.map fun low => a.meet { high := some (low - 1) }) ++
+    (b.high.toList.map fun high => a.meet { low := some (high + 1) })
+
+/-- The sums of an integer of `a` and one of `b`; the other operations likewise. -/
+def add (a b : Interval) : Interval := ⟨both (· + ·) a.low b.low, both (· + ·) a.high b.high⟩
+
+def neg (a : Interval) : Interval := ⟨a.high.map (- ·), a.low.map (- ·)⟩
+
+def scale (n : Int) (a : Interval) : Interval :=
+  if n == 0 then ⟨some 0, some 0⟩
+  else if n > 0 then ⟨a.low.map (n * ·), a.high.map (n * ·)⟩ else ⟨a.high.map (n * ·), a.low.map (n * ·)⟩
+
+def mul (a b : Interval) : Interval := match a, b with
+  | ⟨some n, some m⟩, b => if n == m then b.scale n else general a b
+  | a, ⟨some n, some m⟩ => if n == m then a.scale n else general a b
+  | a, b => general a b
+where
+  general (a b : Interval) : Interval := match a, b with
+    | ⟨some p, some q⟩, ⟨some r, some s⟩ =>
+        ⟨some (min (min (p * r) (p * s)) (min (q * r) (q * s))), some (max (max (p * r) (p * s)) (max (q * r) (q * s)))⟩
+    | ⟨some p, _⟩, ⟨some r, _⟩ => if p ≥ 0 && r ≥ 0 then ⟨some (p * r), none⟩ else {}
+    | _, _ => {}
+
+end Interval
+
+namespace PyExpr
+
+/-- The integers that the expression may be, as far as its form says. An index lies
+between the ends of its loop. -/
+def interval : PyExpr → Interval
+  | .int n => ⟨some n, some n⟩
+  | .bool b => let n : Int := if b then 1 else 0; ⟨some n, some n⟩
+  | .index _ start stop (.int step) =>
+      if step > 0 then ⟨start.interval.low, stop.interval.high.map (· - 1)⟩
+      else ⟨stop.interval.low.map (· + 1), start.interval.high⟩
+  | .neg a => a.interval.neg
+  | .invert a => a.interval.neg.add ⟨some (-1), some (-1)⟩
+  | .extremum largest a b =>
+      let (a, b) := (a.interval, b.interval)
+      if largest then ⟨Interval.join max a.low b.low, Interval.both max a.high b.high⟩
+      else ⟨Interval.both min a.low b.low, Interval.join min a.high b.high⟩
+  | .binary op a b =>
+      let (x, y) := (a.interval, b.interval)
+      let found : Interval := match op, b with
+        | .add, _ => x.add y
+        | .sub, _ => x.add y.neg
+        | .mul, _ => x.mul y
+        | .floordiv, .int n => if n > 0 then ⟨x.low.map (·.fdiv n), x.high.map (·.fdiv n)⟩ else {}
+        | .mod, .int n => if n > 0 then ⟨some 0, some (n - 1)⟩ else if n < 0 then ⟨some (n + 1), some 0⟩ else {}
+        | _, _ => {}
+      found.meet (usual (.binary op a b))
+  | e => usual e
+where
+  usual (e : PyExpr) : Interval :=
+    if e.kind == .bool then ⟨some 0, some 1⟩ else if e.nonneg then { low := some 0 } else {}
+
+/-- A sum of products of expressions, each with its factor, without zeros, in
+order. The number without an expression comes first. -/
+abbrev Sum := List (List PyExpr × Int)
+
+namespace Sum
+
+private def order (a b : List PyExpr) : Ordering := match a, b with
+  | [], [] => .eq
+  | [], _ => .lt
+  | _, [] => .gt
+  | x :: a, y :: b => (Ord.compare x y).then (order a b)
+
+def insert (part : List PyExpr) (factor : Int) : Sum → Sum
+  | [] => if factor == 0 then [] else [(part, factor)]
+  | (other, n) :: rest => match order part other with
+      | .lt => if factor == 0 then (other, n) :: rest else (part, factor) :: (other, n) :: rest
+      | .eq => if factor + n == 0 then rest else (other, factor + n) :: rest
+      | .gt => (other, n) :: insert part factor rest
+
+def add (a b : Sum) : Sum := a.foldl (fun all (part, n) => insert part n all) b
+def scale (n : Int) (a : Sum) : Sum := if n == 0 then [] else a.map fun (part, m) => (part, n * m)
+
+def mul (a b : Sum) : Sum :=
+  a.foldl (init := []) fun all (x, n) => b.foldl (init := all) fun all (y, m) =>
+    insert ((x ++ y).mergeSort fun a b => Ord.compare a b != .gt) (n * m) all
+
+/-- The number, and the rest. -/
+def split : Sum → Int × Sum
+  | ([], n) :: rest => (n, rest)
+  | all => (0, all)
+
+/-- The integers that the sum may be. -/
+def interval (a : Sum) : Interval :=
+  a.foldl (init := ⟨some 0, some 0⟩) fun all (part, n) =>
+    let square : Bool := match part with | [x, y] => x == y | _ => false
+    let product := part.foldl (fun (all : Interval) x => all.mul x.interval) ⟨some 1, some 1⟩
+    all.add ((if square then product.meet { low := some 0 } else product).scale n)
+
+/-- The sum as Python writes it. -/
+def expr (a : Sum) : PyExpr :=
+  let product : List PyExpr → Option PyExpr
+    | [] => none
+    | x :: rest => some (rest.foldl (.binary .mul) x)
+  let positive := a.filter (·.2 > 0) ++ a.filter (·.2 < 0)
+  (positive.foldl (init := (none : Option PyExpr)) fun all (part, n) =>
+    let size := PyExpr.int n.natAbs
+    let part := match product part with
+      | none => size
+      | some x => if n.natAbs == 1 then x else .binary .mul size x
+    match all with
+    | none => some (if n < 0 then .neg part else part)
+    | some all => some (.binary (if n < 0 then .sub else .add) all part)).getD (.int 0)
+
+end Sum
+
+/-- So many products are multiplied out at most. -/
+private def largestProduct : Nat := 16
+
+/-- An integer as a sum. What is no sum or product is one expression of it. -/
+def sum (e : PyExpr) : Sum := match e with
+  | .int n => if n == 0 then [] else [([], n)]
+  | .bool b => if b then [([], 1)] else []
+  | .neg a => if isInteger a then a.sum.scale (-1) else [([e], 1)]
+  | .invert a => (a.sum.scale (-1)).add [([], -1)]
+  | .binary op a b =>
+      if !isInteger a || !isInteger b then [([e], 1)] else match op with
+      | .add => a.sum.add b.sum
+      | .sub => a.sum.add (b.sum.scale (-1))
+      | .mul => let (x, y) := (a.sum, b.sum); if x.length * y.length ≤ largestProduct then x.mul y else [([e], 1)]
+      | _ => [([e], 1)]
+  | e => [([e], 1)]
+where
+  isInteger (e : PyExpr) : Bool := e.kind matches .integer | .natural | .bool
+
+/-- The integers that the expression may be. -/
+def possible (e : PyExpr) : Interval := e.interval.meet e.sum.interval
+
+/-- What a remainder is taken of, and any other expression itself. Two expressions with
+one base know something of each other: `n` below 2 and at least 1 makes `n % 2` one. -/
+def base : PyExpr → PyExpr
+  | .binary .mod a (.int _) => a
+  | e => e
 
 /-- It stands for more than one value for given constants. -/
 def hasIndex : PyExpr → Bool
@@ -138,9 +300,14 @@ def showInt (n : Int) : String :=
   if n.natAbs.log2 < 256 then toString n
   else s!"<{if n < 0 then "a negative" else "an"} integer of {n.natAbs.log2 + 1} bits>"
 
+/-- The name without the numbers that tell it from others with the same text. -/
+private def written : Lean.Name → Lean.Name
+  | .num n _ => written n
+  | n => n
+
 /-- The expression in Python. -/
 def describe : PyExpr → String
-  | .name n _ | .index (.num n _) .. | .index n .. => n.toString (escape := false)
+  | .name n _ | .index n .. => (written n).toString (escape := false)
   | .bool b => if b then "True" else "False"
   | .int n => showInt n
   | .float bits => PyFloat.repr (Float.ofBits bits)
@@ -190,7 +357,7 @@ inductive Condition where
   /-- Python computes the expression without an error, and the result is no
   complex number. -/
   | computes (e : PyExpr)
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Ord, Hashable, Repr
 
 namespace Condition
 
@@ -297,17 +464,37 @@ theorem resolve_bind {α β} (holds : Condition → Bool) (dtype : Lean.Name →
   | ask c _ next ih => exact ih (holds c)
   | askDType p next ih => exact ih (dtype p)
 
-/-- Whether the integer lies in the range. -/
+/-- Whether the integer lies in the range. The question is about the sum without
+its number and its common factor, so two ways to write it are one question. -/
 def between (e : PyExpr) (low high : Option Int) (role : Role) : Cases ε Bool :=
-  let low := match e.least?, low with | some a, some b => some (max a b) | a, b => a.or b
-  let high := match high, e.greatest? with | some a, some b => some (min a b) | a, _ => a
-  let empty : Bool := match low, high with | some l, some h => l > h | _, _ => false
-  if empty then .ok false
-  else if low == e.least? && (high.isNone || high == e.greatest?) then .ok true
-  else .ask (.between e low high) role .ok
+  let (e, low, high) := shifted e low high
+  let (number, rest) := e.sum.split
+  let factor : Int := (rest.foldl (fun all (_, n) => Nat.gcd all n.natAbs) 0 : Nat)
+  -- The first expression of the question has a positive factor.
+  let factor := if rest.head?.any (·.2 < 0) then -factor else factor
+  if factor == 0 then .ok (low.all (· ≤ number) && high.all (number ≤ ·)) else
+  let asked := if number == 0 && factor == 1 then e else PyExpr.Sum.expr (rest.map fun (part, n) => (part, n / factor))
+  let least (n : Int) (by_ : Int) := -((-n).fdiv by_)
+  let (low, high) := (low.map (· - number), high.map (· - number))
+  let wanted : Interval := if factor > 0 then ⟨low.map (least · factor), high.map (·.fdiv factor)⟩
+    else ⟨high.map fun n => least (-n) (-factor), low.map fun n => (-n).fdiv (-factor)⟩
+  let possible := asked.possible
+  let wanted := wanted.meet possible
+  if wanted.isEmpty then .ok false
+  else if wanted == possible then .ok true
+  else if asked.kind == .bool then .ask (.truth asked) role fun b => .ok (b == (wanted.low == some 1))
+  else .ask (.between asked wanted.low wanted.high) role .ok
+where
+  /-- `(n - 1) % 2 == 0` is `n % 2 == 1`. -/
+  shifted (e : PyExpr) (low high : Option Int) : PyExpr × Option Int × Option Int := match e, low, high with
+    | .binary .mod a (.int period), some value, some other =>
+        let (number, rest) := a.sum.split
+        if number == 0 || value != other || !(0 ≤ value && value < period) then (e, low, high) else
+          let value := (value - number) % period
+          (.binary .mod (PyExpr.Sum.expr rest) (.int period), some value, some value)
+    | _, _, _ => (e, low, high)
 
-/-- Python's `bool(e)`. A comparison of an integer with a number is a question
-about a range. -/
+/-- Python's `bool(e)`. A comparison of two integers is a question about a range. -/
 def truth (e : PyExpr) (role : Role) : Cases ε Bool :=
   let flip : Role := match role with | .both => .both | .expect b => .expect (!b)
   let range (op : CompareOp) (a : PyExpr) (n : Int) : Cases ε Bool := match op with
@@ -317,12 +504,17 @@ def truth (e : PyExpr) (role : Role) : Cases ε Bool :=
     | .ge => between a (some n) none role
     | .eq => between a (some n) (some n) role
     | .ne => (! ·) <$> between a (some n) (some n) flip
-  let isInteger (a : PyExpr) := a.kind matches .integer | .natural
+  let isInteger (a : PyExpr) := a.kind matches .integer | .natural | .bool
   match e with
+  | .bool b => .ok b
   | .not a => (! ·) <$> truth a flip
-  | .compare op a (.int n) => if isInteger a then range op a n else .ask (.truth e) role .ok
-  | .compare op (.int n) a => if isInteger a then range op.swap a n else .ask (.truth e) role .ok
-  | _ => .ask (.truth e) role .ok
+  | .compare op a b =>
+      if !isInteger a || !isInteger b then .ask (.truth e) role .ok
+      else match a, b with
+        | a, .int n => range op a n
+        | .int n, b => range op.swap b n
+        | a, b => range op (.binary .sub a b) 0
+  | e => .ask (.truth e) role .ok
 
 end Cases
 
@@ -335,32 +527,12 @@ inductive Fact where
   /-- The condition holds at some indices only. -/
   | mixed (condition : Condition)
   | dtype (parameter : Lean.Name) (value : FloatDType)
-  deriving DecidableEq, Repr
+  deriving DecidableEq, Hashable, Repr
 
 /-- The facts of one case, in the order in which a rule asked for them. -/
 abbrev Facts := List Fact
 
 namespace Facts
-
-/-- Integers from the first to the second. A missing end is no bound. -/
-private structure Interval where
-  low : Option Int := none
-  high : Option Int := none
-
-private def Interval.isEmpty : Interval → Bool
-  | ⟨some low, some high⟩ => low > high
-  | _ => false
-
-private def Interval.meet (a b : Interval) : Interval :=
-  let join (f : Int → Int → Int) : Option Int → Option Int → Option Int
-    | some x, some y => some (f x y)
-    | x, y => x.or y
-  ⟨join max a.low b.low, join min a.high b.high⟩
-
-/-- The integers of `a` that are not in `b`. -/
-private def Interval.without (a b : Interval) : List Interval :=
-  (b.low.toList.map fun low => a.meet { high := some (low - 1) }) ++
-    (b.high.toList.map fun high => a.meet { low := some (high + 1) })
 
 /-- What the facts say of a condition, `none` if they do not decide it. -/
 def answer (facts : Facts) (c : Condition) : Option Bool :=
@@ -370,12 +542,23 @@ def answer (facts : Facts) (c : Condition) : Option Bool :=
   match same, c with
   | some holds, _ => some holds
   | none, .between e low high =>
-      let possible := facts.foldl (init := [{ low := e.least?, high := e.greatest? : Interval }]) fun possible fact => match fact with
+      let within (e : PyExpr) : List Interval := facts.foldl (init := [e.possible]) fun possible fact => match fact with
         | .condition (.between d low high) holds =>
             if d != e then possible
             else (possible.flatMap fun a => if holds then [a.meet ⟨low, high⟩] else a.without ⟨low, high⟩).filter
               (!Interval.isEmpty ·)
         | _ => possible
+      let possible := match e with
+        | .binary .mod a (.int period) =>
+            -- A range that no multiple of the period cuts has the remainders of its ends.
+            let remainders : Interval → Option Interval
+              | ⟨some low, some high⟩ =>
+                  if period > 0 && low.fdiv period == high.fdiv period then some ⟨some (low.fmod period), some (high.fmod period)⟩ else none
+              | _ => none
+            match (within a).mapM remainders with
+            | some known => (within e).flatMap fun (a : Interval) => (known.map a.meet).filter (!Interval.isEmpty ·)
+            | none => within e
+        | _ => within e
       if possible.all fun a => (a.meet ⟨low, high⟩).isEmpty then some false
       else if possible.all fun a => (a.without ⟨low, high⟩).all Interval.isEmpty then some true
       else none

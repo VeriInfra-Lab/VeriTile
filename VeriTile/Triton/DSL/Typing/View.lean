@@ -87,7 +87,8 @@ inductive ExprView where
   | neg (x : Node)
   | invert (x : Node)
   | conditional (test ifTrue ifFalse : Node)
-  | isNone (name : Name) (equal : Bool)
+  /-- `x is None`, and `x is not None` if not `equal`. -/
+  | isNone (value : Node) (equal : Bool)
   -- Functions of several operands
   /-- `tl.add`, `tl.sub`, `tl.mul`: two Python numbers become tensors first. -/
   | tensorBinary (op : BinaryOp) (a b : Node)
@@ -153,8 +154,9 @@ inductive ExprView where
   /-- The running mean, square sum and weight of the Welford helper. -/
   | welford (args : List Node)
   -- Memory
-  /-- `elem` is the element type of the pointer where a pass has written it. -/
-  | load (pointer : Node) (mask other : Option Node) (elem : Option TypeRef)
+  /-- `elem` is the element type of the pointer where a pass has written it. A
+  `volatile` load stays in the program although nothing uses its result. -/
+  | load (pointer : Node) (mask other : Option Node) (elem : Option TypeRef) (volatile : Bool)
   | atomic (op : AtomicOp) (pointer value : Node) (mask : Option Node)
   | atomicCas (pointer cmp value : Node)
   | blockPtr (base : Node) (shape strides offsets : List Node)
@@ -204,7 +206,8 @@ inductive StmtView where
   | staticAssert (test : Node)
   | deviceAssert (test : Node) (mask : Option Node)
   | assume (test : Node)
-  | print (values : List Node)
+  /-- `tl.static_print`, or `tl.device_print`, which the program does when it runs. -/
+  | print (device : Bool) (values : List Node)
   | return_ (values : List Node)
   -- What the passes in front of the expansion say of the arguments
   /-- The element types of pointer arguments. -/
@@ -689,7 +692,9 @@ def functions : List Function :=
       compileTime := ["boundary_check", "padding_option", "cache_modifier", "eviction_policy", "volatile"]
       params := ["pointer", "mask", "other", "boundary_check", "padding_option", "cache_modifier", "eviction_policy",
         "volatile", "tl.__element_type"]
-      view := fun f b => return .load (← b.expr f "pointer") (b.expr? "mask") (b.expr? "other") (← b.type? "tl.__element_type") },
+      view := fun f b => do
+        let elem ← b.type? "tl.__element_type"
+        return .load (← b.expr f "pointer") (b.expr? "mask") (b.expr? "other") elem (← b.flag f "volatile") },
     { names := ["tl.make_block_ptr"], params := ["base", "shape", "strides", "offsets", "block_shape", "order"]
       compileTime := ["block_shape", "order"]
       view := fun f b => return .blockPtr (← b.expr f "base") (← b.list f "shape") (← b.list f "strides") (← b.list f "offsets") },
@@ -810,6 +815,12 @@ private def viewName (n : Name) : ExprView :=
   | none, .str base field => if base == .anonymous then .name n else .member base field
   | none, _ => .name n
 
+/-- The questions that a dtype of Triton answers (C 442-516). -/
+private def dtypeQuestions : List String :=
+  ["is_fp8", "is_fp8e4nv", "is_fp8e4b8", "is_fp8e4b15", "is_fp8e5", "is_fp8e5b16", "is_fp16", "is_bf16", "is_fp32", "is_fp64",
+   "is_int1", "is_int8", "is_int16", "is_int32", "is_int64", "is_uint8", "is_uint16", "is_uint32", "is_uint64", "is_floating",
+   "is_standard_floating", "is_int_signed", "is_int_unsigned", "is_int", "is_bool"]
+
 /-- What an expression means. `descriptors` are the names that hold a tensor
 descriptor, whose methods are not those of a tensor. -/
 def viewExpr (e : Node) (descriptors : List Name := []) : Except Reject ExprView := do
@@ -833,8 +844,8 @@ def viewExpr (e : Node) (descriptors : List Name := []) : Except Reject ExprView
   | [.word "$(" _, term, .word ")" _] => return .lean term.syntax_
   | [.word "float" _, .word "(" _, value, .word ")" _] => return .pythonFloat Bool.false value.syntax_
   | [.word "-" _, .word "float" _, .word "(" _, value, .word ")" _] => return .pythonFloat Bool.true value.syntax_
-  | [.name n _, .word "is" _, .word "None" _] => return .isNone n Bool.true
-  | [.name n _, .word "is" _, .word "not" _, .word "None" _] => return .isNone n Bool.false
+  | [x, .word "is" _, .word "None" _] => return .isNone (cut [x]) Bool.true
+  | [x, .word "is" _, .word "not" _, .word "None" _] => return .isNone (cut [x]) Bool.false
   | [.name n _, .word op _, .node type] =>
       if isDType type && (op == "==" || op == "!=") then return .sameDType n (op == "==") (← typeOf [.node type])
   | _ => pure ()
@@ -890,6 +901,10 @@ def viewExpr (e : Node) (descriptors : List Name := []) : Except Reject ExprView
               if let .str x "dtype" := base then return .isFp64 x
             if ["tl", "libdevice", "triton", "triton_helpers"].contains base.getRoot.toString then
               return .call name (callArgs args)
+            if let .str _ "dtype" := base then
+              if args.isEmpty && dtypeQuestions.contains method then
+                .error { kind := .unsupported, subject := s!"`.dtype.{method}()`"
+                         reason := "compare the element type of a pointer, as in `X.dtype.element_ty == tl.float32`" }
             callMethod [.name base (mkIdentFrom stx base)] method args
         | .name name _ => return .call name (callArgs args)
         | _ => return ← none_ ()
@@ -1021,7 +1036,7 @@ private def callStatement (name : String) (args : List (List Token)) : Except Re
   | "tl.static_print" | "tl.device_print" =>
       -- `reads` repeats what a pass has read in the arguments.
       let values := args.filter fun arg => (argument arg).1.isNone
-      return some (.print (values.map cut))
+      return some (.print (name == "tl.device_print") (values.map cut))
   | "tl.debug_barrier" => return some .nothing
   | "tl.async_copy" | "tl.async_wait" => rejects s!"`{name}`" "Triton 3.7.1 has no such function"
   | _ => return none
@@ -1032,6 +1047,7 @@ def viewStmt (s : TSyntax `tritonStmt) (descriptors : List Name := []) : Except 
   let none_ (_ : Unit) : Except Reject StmtView := missing s!"`{shown tokens}`"
   match tokens with
   | [] | [.word "pass" _] | [.word ";" _] => return .nothing
+  | .word "tl.evaluated" _ :: value => return .evaluate (cut value)
   | .word "tl.call_signature" _ :: _ | .word "tl.ports" _ :: _ => return .nothing
   | .word "tl.region" _ :: rest =>
       return .pointers (← (commaParts rest).mapM fun

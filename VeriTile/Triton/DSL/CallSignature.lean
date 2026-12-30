@@ -635,7 +635,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
         let term ← liftMacroM <| storageBindings.reverse.foldlM (init:=term) fun body (name,value) =>
           `(let $name:ident : FloatDType := $value:term; $body:term)
         let term : TSyntax `term := ⟨← specializeRanges (constants.map Name.mkSimple) [] term.raw⟩
-        ElaborationErrors.explained assigned (stmts.toList.map (·.raw)) (← getRef) raw (elabTerm term expected)
+        ElaborationErrors.explained assigned bound.toList (← getRef) raw (elabTerm term expected)
       let result ← elaborate term
       let result ← if fp32Values then do
         synthesizeSyntheticMVarsNoPostponing

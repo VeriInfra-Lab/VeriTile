@@ -198,7 +198,8 @@ def rejectUnknownCastTarget (env : Env) (stx : TSyntax `tritonExpr) : MacroM Uni
   | none =>
       if [`tl.float8e4b15, `tl.float8e4b8, `tl.float8e5b16].contains name then
         Macro.throwErrorAt stx s!".to({name}): this 8-bit type of Triton is not modeled"
-      Macro.throwErrorAt stx s!".to({name}): `{name}` is not a type of Triton 3.7.1"
+      if name.getRoot == `tl then Macro.throwErrorAt stx s!".to({name}): `{name}` is not a type of Triton 3.7.1"
+      Macro.throwErrorAt stx s!".to({name}): the DSL does not support a dtype in the variable `{name}`; write the dtype itself"
 
 /-- The type of the variable that `x.dtype` names, as a Triton type. -/
 def variableDType? (env : Env) (dtype : TSyntax `term) : MacroM (Option (TSyntax `tritonDType)) := do

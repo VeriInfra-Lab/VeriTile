@@ -8,9 +8,18 @@ What the names of a kernel hold while its statements are visited.
 
 Each name has a family of its own (`Typing/Family.lean`). After an `if` on a named
 constant the states of the two arms are joined name by name, and the statements
-after it are visited once. An error is a part of the state: it holds in the cases
+after it are visited once. Errors are a part of the state: each holds in the cases
 in which Triton comes to it, and the visit goes on for the others. The kernel is
 rejected if every case has an error.
+
+The errors stay in tables of their own, one for each place, until the end. Only
+those that ask about the same constants are put together then, so errors that have
+nothing to do with each other do not multiply.
+
+What remains expensive: loops around each other, since each is visited at least
+twice; and a set of errors that hang together through many constants in an order
+that the tables do not follow. A Python number that has more than `largestNumbers`
+values counts as a named constant of its own (`Typing/Walk.lean`).
 -/
 
 namespace VeriTile.Triton.DSL
@@ -74,39 +83,184 @@ end Types
 structure Failure where
   error : Reject
   place : Lean.Syntax
+  /-- The name that has no value, if this is the error. -/
+  unbound : Option Lean.Name := none
 
 instance : BEq Failure := ⟨fun a b => a.error == b.error && a.place.getRange? == b.place.getRange?⟩
 
 /-- A result for every case, or an error. -/
 abbrev Result (α : Type) := Family (Except Failure α)
 
+/-! ## Values
+
+Beside its type, a value has two things that a later statement may ask for: which
+value it is, and what the backend cannot compute in it. A tuple has them for each
+of its parts. -/
+
+/-- The assignment, join or argument that made a value. A loop makes a new one in every
+visit, so an assignment takes the name of its value away from all others
+(`TypeState.assign`). -/
+structure Source where
+  place : Nat
+  name : Lean.Name
+  deriving BEq, DecidableEq, Repr
+
+inductive Trace where
+  /-- Two values with one source are the same. `limit` is an operation of the backend that
+  does not exist and on which the value depends. Triton removes the operation if the
+  value reaches no write to memory and no other effect. -/
+  | one (source : Option Source := none) (limit : Option Failure := none)
+  | parts (all : List Trace)
+
+namespace Trace
+
+mutual
+/-- All parts, from left to right. -/
+def all : Trace → List (Option Source × Option Failure)
+  | .one source limit => [(source, limit)]
+  | .parts ts => allOf ts
+def allOf : List Trace → List (Option Source × Option Failure)
+  | [] => []
+  | t :: rest => t.all ++ allOf rest
+end
+
+mutual
+def map (f : Option Source → Option Failure → Option Source × Option Failure) : Trace → Trace
+  | .one source limit => let (source, limit) := f source limit; .one source limit
+  | .parts ts => .parts (mapAll f ts)
+def mapAll (f : Option Source → Option Failure → Option Source × Option Failure) : List Trace → List Trace
+  | [] => []
+  | t :: rest => t.map f :: mapAll f rest
+end
+
+mutual
+def same : Trace → Trace → Bool
+  | .one a l, .one b m => a == b && l == m
+  | .parts as, .parts bs => sameAll as bs
+  | _, _ => false
+def sameAll : List Trace → List Trace → Bool
+  | [], [] => true
+  | a :: as, b :: bs => a.same b && sameAll as bs
+  | _, _ => false
+end
+
+instance : BEq Trace := ⟨same⟩
+
+mutual
+/-- The trace of a value of this type that `source` makes. A part that was a value
+before stays that value. -/
+def fill (source : Source) : TTy → Trace → Trace
+  | .tuple types, .parts ts => .parts (fillAll source 0 types ts)
+  | .tuple types, .one _ limit => .parts (fillAll source 0 types (types.map fun _ => .one none limit))
+  | _, .one none limit => .one (some source) limit
+  | _, t => t
+def fillAll (source : Source) (i : Nat) : List TTy → List Trace → List Trace
+  | type :: types, t :: ts => fill { source with name := .num source.name i } type t :: fillAll source (i + 1) types ts
+  | _, _ => []
+end
+
+/-- The first limit of any part. -/
+def limit? (t : Trace) : Option Failure := t.all.findSome? (·.2)
+
+/-- Every part depends on `limit` too. -/
+def limited (t : Trace) (limit : Option Failure) : Trace :=
+  if limit.isNone then t else t.map fun source old => (source, old.or limit)
+
+def part (t : Trace) (i : Nat) : Trace := match t with
+  | .parts ts => ts[i]?.getD (.one none t.limit?)
+  | .one _ limit => .one none limit
+
+/-- The parts have the same values. -/
+def identical (a b : Trace) : Bool :=
+  let (a, b) := (a.all.map (·.1), b.all.map (·.1))
+  a == b && a.all (·.isSome)
+
+end Trace
+
+/-- A type with the trace of the value. -/
+structure Typed where
+  type : TTy
+  trace : Trace := .one
+  deriving BEq
+
+instance : HasType Typed := ⟨Typed.type⟩
+
+/-! ## Rules at work -/
+
 /-- Rules at work on families. The context has what holds and the syntax to which
-an error belongs. Equal results are merged by `Typing.run` only, so an action takes
-one operation, never a row of statements. -/
-def Typing (α : Type) := Facts → Lean.Syntax → Result α
+an error belongs. A result has the first limit of the backend among the operations
+and operands that it needs. Equal results are merged by `Typing.run` only, so an
+action takes one operation, never a row of statements. -/
+def Typing (α : Type) := Facts → Lean.Syntax → Result (α × Option Failure)
 
 namespace Typing
 
-instance : Monad Typing where
-  pure a := fun _ _ => .one (.ok a)
-  bind x f := fun facts place => (x facts place).bindWith (fun _ _ => false) facts fun facts => fun
-    | .ok a => f a facts place
+private def bindResult {α β : Type} (facts : Facts) (x : Result α) (f : Facts → α → Result β) : Result β :=
+  x.bindWith (fun _ _ => false) facts fun facts => fun
+    | .ok a => f facts a
     | .error e => .one (.error e)
 
+instance : Monad Typing where
+  pure a := fun _ _ => .one (.ok (a, none))
+  bind x f := fun facts place => bindResult facts (x facts place) fun facts (a, limit) =>
+    let y := f a facts place
+    if limit.isNone then y else
+      { y with results := y.results.map fun | .ok (b, other) => .ok (b, limit.or other) | .error e => .error e }
+
 instance : MonadLift Rule Typing where
-  monadLift rule := fun facts place =>
-    let note (taken : Facts) (r : Reject) := { r with when := taken ++ r.when }
-    (rule.family note facts).bindWith (fun _ _ => false) facts fun _ => fun
-      | .ok a => .one (.ok a)
-      | .error error => .one (.error { error, place })
+  monadLift {α} rule := fun facts place =>
+    let given : Family (Except Reject (α × Option Reject)) := (rule.run none).family (fun taken => fun
+      | .ok (a, limit) => .ok (a, limit.map fun r => { r with when := taken ++ r.when })
+      | .error r => .error { r with when := taken ++ r.when }) facts (·.2.isNone)
+    { given with results := given.results.map fun
+        | .ok (a, limit) => .ok (a, limit.map fun error => { error, place })
+        | .error error => .error { error, place } }
+
+/-- A result that is computed already. -/
+def result {α} (x : Result α) : Typing α := fun facts _ => bindResult facts x fun _ a => .one (.ok (a, none))
+
+def family {α} (x : Family α) : Typing α := fun facts _ => x.bindWith (fun _ _ => false) facts fun _ a => .one (.ok (a, none))
 
 /-- What a part of the operation gave. The rules of `Types` for `and`, `or` and
 `... if ... else ...` take a function that types an operand. The caller has typed
-the operands before, each once, and gives this function. -/
-def of {α} (x : Result α) : Typing α := fun _ _ => x
+the operands before, each once, and gives this function. The operand may be left out
+of the result. -/
+def typed (x : Result Typed) : Typing Typed := result x
 
-def run {α} [BEq α] (action : Typing α) (facts : Facts) (place : Lean.Syntax) : Result α :=
+/-- The type of an operand that the result depends on. -/
+def of (x : Result Typed) : Typing TTy := fun facts _ =>
+  bindResult facts x fun _ a => .one (.ok (a.type, a.trace.limit?))
+
+/-- The result depends on this too. -/
+def needs (limit : Option Failure) : Typing Unit := fun _ _ => .one (.ok ((), limit))
+
+/-- The results, with the limit of each. -/
+def runLimited {α} [BEq α] (action : Typing α) (facts : Facts) (place : Lean.Syntax) : Result (α × Option Failure) :=
   (action facts place).restrict facts
+
+/-- For an action whose limit does not matter. -/
+def run {α} [BEq α] (action : Typing α) (facts : Facts) (place : Lean.Syntax) : Result α :=
+  (action facts place).map (facts := facts) fun | .ok (a, _) => .ok a | .error e => .error e
+
+/-- The value of an expression. -/
+def value (action : Typing TTy) (facts : Facts) (place : Lean.Syntax) : Result Typed :=
+  (action facts place).map (facts := facts) fun
+    | .ok (type, limit) => .ok { type, trace := .one none limit }
+    | .error e => .error e
+
+/-- The value of an expression that may be an operand as it stands. -/
+def valueTyped (action : Typing Typed) (facts : Facts) (place : Lean.Syntax) : Result Typed :=
+  (action facts place).map (facts := facts) fun
+    | .ok (x, limit) => .ok { x with trace := x.trace.limited limit }
+    | .error e => .error e
+
+/-- An action that Triton does not remove, such as a write to memory: a limit is an
+error. -/
+def effect {α} (action : Typing α) : Typing α := fun facts place =>
+  let x := action facts place
+  { x with results := x.results.map fun
+      | .ok (_, some limit) => .error limit
+      | r => r }
 
 end Typing
 
@@ -115,33 +269,81 @@ end Typing
 /-- What a name holds. -/
 inductive Slot where
   | unbound
-  | held (value : Held)
+  | held (value : Held) (trace : Trace := .one)
   /-- The index of a `for` loop over `range` that is finished. Triton compiles a
-  read of it. -/
+  read of it, and the value is not defined. -/
   | finishedIndex (type : Elem)
-  deriving BEq, Repr
+  deriving BEq
 
-def Slot.held? : Slot → Option Held
+namespace Slot
+
+def held? : Slot → Option Held
   | .unbound => none
-  | .held value => some value
+  | .held value _ => some value
   | .finishedIndex type => some { type := .tensor type }
+
+def trace : Slot → Trace
+  | .held _ trace => trace
+  | _ => .one
+
+def limited (s : Slot) (limit : Option Failure) : Slot := match s with
+  | .held h trace => .held h (trace.limited limit)
+  | s => s
+
+/-- The value without the names of its parts. -/
+private def withoutSources : Slot → Slot
+  | .held h trace => .held h (trace.map fun _ limit => (none, limit))
+  | s => s
+
+def filled (source : Source) : Slot → Slot
+  | .held h trace => .held h (trace.fill source h.type)
+  | s => s
+
+/-- Results that differ only in which value they are count as one new value, so the
+table does not grow with every arm that assigns a value of the same type. -/
+def settle (source : Source) (x : Family Slot) : Family Slot :=
+  if x.nodes.isEmpty then x else
+  let plain := x.results.map withoutSources
+  let differs (i : Nat) (s : Slot) : Bool := plain.zipIdx.any fun (t, j) => i != j && some t == plain[i]? && s != (x.results[j]?.getD s)
+  let results := x.results.zipIdx.map fun (s, i) => if differs i s then
+      -- The number of the group keeps values of two types apart.
+      filled { source with name := .num source.name (plain.findIdx (some · == plain[i]?)) } (withoutSources s)
+    else s
+  Family.restrict [] { x with results }
+
+end Slot
+
+/-- What an assignment gives a name. The value has the limits of the action. -/
+def Typing.slot (action : Typing Slot) (facts : Facts) (place : Lean.Syntax) : Result Slot :=
+  (action facts place).map (facts := facts) fun
+    | .ok (slot, limit) => .ok (slot.limited limit)
+    | .error e => .error e
 
 /-- What a part of a kernel does with a name. -/
 inductive Write where
   | kept
-  /-- It is the index of a `tl.static_range`. Triton does not count it among the
-  names that an arm of an `if` assigns. -/
-  | index
+  /-- It is the index of a `tl.static_range` or defined with the annotation
+  `tl.constexpr`. Triton does not count it among the names that an arm of an `if` assigns. -/
+  | outside
   | assigned
   deriving BEq, DecidableEq, Repr
+
+/-- An error in some cases. -/
+abbrev Failures := Family (Option Failure)
 
 structure TypeState where
   /-- A name that is not here is not bound. -/
   names : Lean.NameMap (Family Slot) := {}
   /-- What was done to the names since the start of the arm or the loop body. -/
   written : Lean.NameMap (Family Write) := {}
-  /-- The first error of each case. -/
-  failure : Family (Option Failure) := .one none
+  /-- The errors in the order in which Triton comes to them. -/
+  failures : List Failures := []
+  /-- A limit of a value that decides whether the next statement runs. -/
+  control : Failures := .one none
+  /-- A `return` was visited. -/
+  returned : Bool := false
+
+private def placeOf (stx : Lean.Syntax) : Nat := (stx.getPos?.map (·.byteIdx)).getD 0
 
 namespace TypeState
 
@@ -152,16 +354,22 @@ private def keys (maps : List TypeState) : List Lean.Name :=
   (maps.foldl (init := ({} : Lean.NameSet)) fun all s =>
     s.written.foldl (fun all name _ => all.insert name) (s.names.foldl (fun all name _ => all.insert name) all)).toList
 
+private def writtenKeys (maps : List TypeState) : List Lean.Name := keys (maps.map fun s => { s with names := {} })
+
 /-- The two states say the same of every name. -/
 def same (s t : TypeState) : Bool :=
-  s.failure.same t.failure && (keys [s, t]).all fun name =>
-    (s.slot name).same (t.slot name) && (s.write name).same (t.write name)
+  let within (a b : List Failures) := a.all fun x => b.any (·.sameTable x) || b.any (·.same x)
+  s.returned == t.returned && s.control.same t.control && (keys [s, t]).all (fun name =>
+    (s.slot name).same (t.slot name) && (s.write name).same (t.write name)) &&
+    within s.failures t.failures && within t.failures s.failures
 
-/-- The error counts in the cases that have none yet. -/
-def fail (s : TypeState) (facts : Facts) (failure : Family (Option Failure)) : TypeState :=
-  { s with failure := s.failure.bind (facts := facts) fun facts => fun
-      | some first => .one (some first)
-      | none => failure.restrict facts }
+private def addFailures (s : TypeState) (failures : List Failures) : TypeState :=
+  failures.foldl (init := s) fun s failure =>
+    if failure.all (·.isNone) || s.failures.any (·.sameTable failure) then s
+    else { s with failures := s.failures ++ [failure] }
+
+/-- The error counts where `facts` hold. -/
+def fail (s : TypeState) (facts : Facts) (failure : Failures) : TypeState := s.addFailures [failure.restrict facts]
 
 def set (s : TypeState) (name : Lean.Name) (value : Family Slot) (write : Family Write := .one .assigned) : TypeState :=
   { s with names := s.names.insert name value, written := s.written.insert name write }
@@ -172,78 +380,152 @@ def check {α} (s : TypeState) (facts : Facts) (value : Result α) : TypeState :
     | .ok _ => none
     | .error e => some e
 
+/-- `action` runs when the kernel does. A limit of what it takes, or of what decides
+whether it runs, is an error. -/
+def perform (s : TypeState) (facts : Facts) (place : Lean.Syntax) (action : Typing Unit) : TypeState :=
+  s.check facts <| Typing.run (facts := facts) (place := place) <| Typing.effect do
+    action
+    Typing.needs (← Typing.family s.control)
+
 /-- `name = value`, where `value` is what the rule for the assignment gave. In the
 cases with an error the name keeps its value, which nobody reads. -/
-def assign (s : TypeState) (facts : Facts) (name : Lean.Name) (value : Result Held) : TypeState :=
+def assign (s : TypeState) (facts : Facts) (place : Lean.Syntax) (name : Lean.Name) (value : Result Slot) : TypeState :=
+  let source : Source := { place := placeOf place, name }
   let slot := value.bind (facts := facts) fun facts => fun
-    | .ok held => .one (.held held)
+    | .ok slot => .one (slot.filled source)
     | .error _ => (s.slot name).restrict facts
-  (s.set name slot).check facts value
+  -- A value that an earlier visit of this statement made is another one.
+  let isOld (other : Option Source) : Bool := other.any fun other => other.place == source.place && name.isPrefixOf other.name
+  let names := s.names.foldl (init := s.names) fun names other held =>
+    if other != name && held.any fun slot => slot.trace.all.any (isOld ·.1) then
+      names.insert other (held.map fun
+        | .held h trace => .held h (trace.map fun source limit => (if isOld source then none else source, limit))
+        | s => s)
+    else names
+  ({ s with names }.set name slot).check facts value
 
 /-- One state for all cases of the family. -/
-def combine (states : Family TypeState) (facts : Facts := []) : TypeState :=
-  let all := (states.leaves facts).map (·.2)
+def combine (states : Family TypeState) (facts : Facts) (place : Lean.Syntax) : TypeState :=
+  let all := states.results.toList
+  match states.only? with
+  | some s => s
+  | none =>
   let each {α} [BEq α] (part : TypeState → Family α) : Family α :=
-    states.bind (facts := facts) fun facts s => (part s).restrict facts
-  (keys all).foldl (init := { failure := each (·.failure) }) fun s name =>
-    s.set name (each (·.slot name)) (each (·.write name))
+    match all with
+    | first :: rest => if rest.all fun s => (part s).sameTable (part first) then (part first).restrict facts
+        else states.bind (facts := facts) fun facts s => (part s).restrict facts
+    | [] => states.bind (facts := facts) fun facts s => (part s).restrict facts
+  let failures := (all.flatMap (·.failures)).foldl (init := []) fun found (failure : Failures) =>
+    if found.any (·.sameTable failure) then found else found ++ [failure]
+  let start : TypeState := { control := each (·.control), returned := all.any (·.returned) }
+  let start := start.addFailures <| failures.map fun failure =>
+    each fun s => if s.failures.any (·.sameTable failure) then failure else .one none
+  (keys all).foldl (init := start) fun s name =>
+    s.set name (Slot.settle { place := placeOf place, name } (each (·.slot name))) (each (·.write name))
 
-/-- Why no case of the kernel is accepted, `none` if a case is. -/
-def rejection? (s : TypeState) (facts : Facts := []) : Option Failure := do
-  let failures ← (s.failure.leaves facts).mapM fun (facts, failure) => failure.map fun f =>
-    { f with error := { f.error with when := (facts ++ f.error.when).filter named } }
-  let first :: rest := failures | none
-  return { first with error := rest.foldl (fun error f => error.or f.error) first.error }
-where
-  /-- A fact about an index says nothing to the reader of a message. -/
-  named : Fact → Bool
-    | .condition c _ | .mixed c => !c.expr.hasIndex
-    | .dtype .. => true
+/-! ## The error of a kernel -/
+
+/-- The error where `facts` hold. A fact about an index says nothing to the reader of
+the message. -/
+private def _root_.VeriTile.Triton.DSL.Failure.under (f : Failure) (facts : Facts) : Failure :=
+  { f with error := { f.error with when := (facts ++ f.error.when).filter fun
+      | .condition c _ | .mixed c => !c.expr.hasIndex
+      | .dtype .. => true } }
+
+/-- The tables that ask about the same expressions, put together. -/
+private def groups (tables : List Failures) : List (List (Nat × Failures)) :=
+  let add (all : List (List Question × List (Nat × Failures))) (entry : Failures × Nat) :=
+    let (table, i) := entry
+    let questions := table.nodes.toList.map (·.question)
+    let (with_, without) := all.partition fun (asked, _) => asked.any fun q => questions.any q.related
+    ((with_.flatMap (·.1) ++ questions).eraseDups, with_.flatMap (·.2) ++ [(i, table)]) :: without
+  let all := (tables.zipIdx.foldl add []).map fun (_, tables) => tables.mergeSort fun a b => a.1 ≤ b.1
+  all.mergeSort fun a b => (a.head?.map (·.1)).getD 0 ≤ (b.head?.map (·.1)).getD 0
+
+/-- The first error of each case, with the number of its table, for each group of tables. -/
+def firstErrors (s : TypeState) (facts : Facts := []) : List (Family (Option (Nat × Failure))) :=
+  (groups s.failures).map fun tables =>
+    tables.foldl (init := .one none) fun all (i, table) =>
+      if !all.any (·.isNone) then all else all.bind (facts := facts) fun facts => fun
+        | some first => .one (some first)
+        | none => (table.map fun failure => failure.map (i, ·)).restrict facts
+
+/-- Why no case of the kernel is accepted, `none` if a case is. Two tables that ask
+about different constants have a case without an error together if each has one. -/
+def rejection? (s : TypeState) (facts : Facts := []) : Option Failure :=
+  (s.firstErrors facts).findSome? fun first => do
+    let failures ← ((first.restrict facts).common.mapM fun (own, failure) => failure.map fun (i, f) =>
+      (i, f.under (facts ++ own)))
+    let failures := failures.mergeSort fun a b => a.1 ≤ b.1
+    let (_, first) :: rest := failures | none
+    return { first with error := rest.foldl (fun error (_, f) => error.or f.error) first.error }
+
+/-- The reads of a name without a value, also where only some constants lead to them. After
+an error a name has no value either, so only the first error of a case counts. A name that
+the kernel never assigns has no value for any constant, and the result does not name it
+in `unbound`. -/
+def unboundReads (s : TypeState) : List Failure :=
+  s.firstErrors.flatMap fun first => first.common.filterMap fun (own, failure) =>
+    failure.bind fun (_, f) => f.unbound.map fun name =>
+      if s.names.contains name then f.under own else { f with unbound := none }
 
 /-! ## Branches -/
 
 /-- What Triton visits of an `if`. -/
 private inductive Route where
   | arm (truth : Bool)
-  | both
+  /-- The kernel has both arms, and a value with this limit chooses one. -/
+  | both (limit : Option Failure)
   | failed (failure : Failure)
   deriving BEq
 
-/-- An `if` (G 928-957). `test` is the type of the condition. `arm true` visits the
+/-- An `if` (G 928-957). `test` is the condition. `arm true` visits the
 body and `arm false` the `else` part. Each is visited once at most, from the state
 before the `if`, with the facts that hold in all cases in which Triton visits it. -/
-def visitIf (before : TypeState) (facts : Facts) (place : Lean.Syntax) (test : Result TTy)
+def visitIf (before : TypeState) (facts : Facts) (place : Lean.Syntax) (test : Result Typed)
     (arm : Bool → Facts → TypeState → TypeState) : TypeState :=
   let decided : Typing Route := do
-    match ← condition (← Typing.of test) with
+    let test ← Typing.typed test
+    match ← condition test.type with
     | .constant truth => return .arm (← decides truth)
-    | .runtime _ => return .both
-  let route : Family Route := (decided.run facts place).map (facts := facts) fun
-    | .ok route => route
+    | .runtime _ => return .both test.trace.limit?
+  let route : Family Route := (decided.runLimited facts place).map (facts := facts) fun
+    | .ok (.both limit, other) => .both (limit.or other)
+    | .ok (route, _) => route
     | .error e => .failed e
+  let visits (truth : Bool) : Route → Bool
+    | .arm t => t == truth
+    | .both _ => true
+    | .failed _ => false
+  let atBoth (s : TypeState) : Failures := route.bind (facts := facts) fun facts => fun
+    | .both limit => (s.control.map (·.or limit)).restrict facts
+    | _ => s.control.restrict facts
+  let control := atBoth before
   let visit (truth : Bool) : TypeState :=
-    let region := route.map (facts := facts) fun
-      | .arm t => t == truth
-      | .both => true
-      | .failed _ => false
-    let start := { before with written := {} }
-    if region == .one false then start
-    else arm truth (facts ++ region.common.filter (!facts.contains ·)) start
+    let region := route.map (visits truth) facts
+    let start := { before with written := {}, failures := [], returned := false, control }
+    if !region.any id then start
+    else arm truth (facts ++ region.holding.filter (!facts.contains ·)) start
   let (yes, no) := (visit true, visit false)
-  let names := (keys [{ yes with names := {} }, { no with names := {} }])
+  let names := writtenKeys [yes, no]
   -- What the rule for two arms that are both in the kernel says of a name.
-  let joined (name : Lean.Name) (facts : Facts) : Result (Slot × Write) :=
+  let joined (name : Lean.Name) (limit : Option Failure) (facts : Facts) : Result (Slot × Write) :=
     Typing.run (facts := facts) (place := place) do
-      let get {α} (x : Family α) : Typing α := Typing.of (x.bindWith (fun _ _ => false) [] fun _ a => .one (.ok a))
-      let (first, second) := (← get (yes.write name), ← get (no.write name))
-      let old ← get (before.slot name)
+      let (first, second) := (← Typing.family (yes.write name), ← Typing.family (no.write name))
+      let old ← Typing.family (before.slot name)
       if first == .kept && second == .kept then return (old, .kept)
-      let assigned (s : TypeState) (write : Write) : Typing (Option TTy) := do
-        -- An index that is new in an arm ends with it.
-        if write == .kept || (write == .index && old == .unbound) then return none
-        return (← get (s.slot name)).held?.map (·.type)
-      let new ← joinBranches (ErrorText.variableText name) old.held? (← assigned yes first) (← assigned no second)
-      return (match new with | some held => .held held | none => .unbound, .assigned)
+      -- An index or a constexpr that is new in an arm ends with it.
+      let keeps (write : Write) : Bool := write == .kept || (write == .outside && old == .unbound)
+      let left ← if keeps first then pure old else Typing.family (yes.slot name)
+      let right ← if keeps second then pure old else Typing.family (no.slot name)
+      let assigned (write : Write) (slot : Slot) : Option TTy := if keeps write then none else slot.held?.map (·.type)
+      let new ← joinBranches (ErrorText.variableText name) old.held? (assigned first left) (assigned second right)
+        (left.trace.identical right.trace)
+      let limit := (left.trace.limit?.or right.trace.limit?).or limit
+      return match new, old with
+        | none, _ => (.unbound, .assigned)
+        | some held, .held { type := .py _, .. } _ => (if some held == old.held? then old else .held held, .assigned)
+        | some held, _ => (Slot.filled { place := placeOf place, name } (.held held (.one none limit)), .assigned)
   let later (name : Lean.Name) (new : Family Write) : Family Write :=
     Family.map₂ (fun old new => if new == .kept then old else new) (before.write name) new facts
   let join (state : TypeState) (name : Lean.Name) : TypeState :=
@@ -251,42 +533,75 @@ def visitIf (before : TypeState) (facts : Facts) (place : Lean.Syntax) (test : R
       | .arm truth =>
           let s := if truth then yes else no
           Family.map₂ (fun slot write => .ok (slot, write)) (s.slot name) (s.write name) facts
-      | .both => joined name facts
+      | .both limit => joined name limit facts
       | .failed _ => (before.slot name).map (fun slot => .ok (slot, .kept)) facts
     let part {α} [BEq α] (f : Slot × Write → α) (other : α) : Family α := result.map (facts := facts) fun
       | .ok x => f x
       | .error _ => other
-    (state.set name (part (·.1) .unbound) (later name (part (·.2) .assigned))).check facts result
-  let failure : Family (Option Failure) := route.bind (facts := facts) fun facts => fun
-    | .arm truth => (if truth then yes else no).failure.restrict facts
-    | .both => (yes.fail facts no.failure).failure.restrict facts
-    | .failed e => .one (some e)
-  names.foldl join (before.fail facts failure)
+    let slot := Slot.settle { place := placeOf place, name } (part (·.1) .unbound)
+    (state.set name slot (later name (part (·.2) .assigned))).check facts result
+  -- An error of an arm counts where Triton visits the arm.
+  let ofArm (truth : Bool) (s : TypeState) : List Failures :=
+    if route.all (visits truth) then s.failures else s.failures.map fun failure =>
+      route.bind (facts := facts) fun facts r => if visits truth r then failure.restrict facts else .one none
+  let failed := route.map (facts := facts) fun | .failed e => some e | _ => none
+  let returned := yes.returned || no.returned
+  let state := before.addFailures (failed :: ofArm true yes ++ ofArm false no)
+  let state := { state with
+    returned := before.returned || returned
+    -- The statements after a `return` in an arm run only if the other arm was taken.
+    control := if returned then atBoth before else before.control }
+  names.foldl join state
 
 /-! ## Loops that are in the kernel -/
 
 /-- A `for` loop over `range` with its index and the type of the index, or a
-`while` loop (G 453-491, 1077-1085). Triton visits the body from the state before
-the loop, and every name keeps its type. A name that the body binds first is not
-bound after it. For `while`, the caller types the condition in the state that this
-gives and applies `whileCondition`. -/
-def visitLoop (before : TypeState) (facts : Facts) (place : Lean.Syntax) (index : Option (Lean.Name × Result Elem))
+`while` loop with its condition (G 453-491, 1077-1085). Triton visits the body from
+the state before the loop, and every name keeps its type. A name that the body binds
+first is not bound after it. The condition of `while` is typed in the state after it.
+
+The body runs more than once, so a value that it leaves with a limit may be read at
+its start. The visit is repeated until no limit is new. -/
+def visitLoop (before : TypeState) (facts : Facts) (place : Lean.Syntax)
+    (loop : (Lean.Name × Result (Elem × Option Failure)) ⊕ (TypeState → Result Typed))
     (body : TypeState → TypeState) : TypeState :=
-  let held (type : Result Elem) : Result Held := type.map (facts := facts) fun
-    | .ok e => .ok { type := .tensor e }
-    | .error e => .error e
-  let before := match index with
-    | some (name, type) => before.assign facts name (held type)
-    | none => before
-  let after := body { before with written := {} }
-  let names := (keys [{ after with names := {} }]).filter fun name => index.all (·.1 != name)
-  let state := names.foldl (init := { before with failure := after.failure }) fun state name =>
+  let before := match loop with
+    | .inl (name, type) => before.assign facts place name <| type.map (facts := facts) fun
+        | .ok (e, _) => .ok (.held { type := .tensor e })
+        | .error e => .error e
+    | .inr _ => before
+  let limitOf (s : TypeState) : Failures := match loop with
+    | .inl (_, type) => type.map (facts := facts) fun | .ok (_, limit) => limit | .error _ => none
+    | .inr test => (test s).map (facts := facts) fun | .ok x => x.trace.limit? | .error _ => none
+  let isIndex (name : Lean.Name) : Bool := match loop with
+    | .inl (index, _) => index == name
+    | .inr _ => false
+  let rec visit (left : Nat) (start : TypeState) : TypeState × TypeState × Failures :=
+    let limit := limitOf start
+    let control := Family.map₂ (fun (a b : Option Failure) => a.or b) before.control limit facts
+    let after := body { start with written := {}, failures := [], control }
+    match left with
+    | 0 => (start, after, limit)
+    | left + 1 =>
+        let limits := (writtenKeys [after]).filterMap fun name =>
+          if isIndex name || (after.slot name).all (·.trace.limit?.isNone) then none else
+          let slot := Family.map₂ (facts := facts) (fun old (new : Option Failure) =>
+              if old.trace.limit?.isSome then old else old.limited new) (start.slot name)
+            (Family.map₂ (fun slot write => if write == .kept then none else slot.trace.limit?) (after.slot name) (after.write name) facts)
+          if slot.same (start.slot name) facts then none else some (name, slot)
+        if limits.isEmpty then (start, after, limit)
+        else visit left { start with names := limits.foldl (fun names (name, slot) => names.insert name slot) start.names }
+  let (start, after, limit) := visit (keys [before]).length before
+  let names := (writtenKeys [after]).filter (!isIndex ·)
+  let state := names.foldl (init := before.addFailures after.failures) fun state name =>
     let kept : Result Slot := Typing.run (facts := facts) (place := place) do
-      let get {α} (x : Family α) : Typing α := Typing.of (x.bindWith (fun _ _ => false) [] fun _ a => .one (.ok a))
-      let old ← get (before.slot name)
-      if (← get (after.write name)) == .kept then return old
-      match ← loopCarried (ErrorText.variableText name) old.held? ((← get (after.slot name)).held?.map (·.type)) with
-      | some held => return .held held
+      let old ← Typing.family (start.slot name)
+      if (← Typing.family (after.write name)) == .kept then return old
+      let new ← Typing.family (after.slot name)
+      let limit := (old.trace.limit?.or new.trace.limit?).or (← Typing.family limit)
+      match ← loopCarried (ErrorText.variableText name) old.held? (new.held?.map (·.type)) with
+      | some held => return if held.type matches .py _ then old
+          else Slot.filled { place := placeOf place, name } (.held held (.one none limit))
       | none => return .unbound
     let slot := kept.map (facts := facts) fun
       | .ok slot => slot
@@ -294,24 +609,28 @@ def visitLoop (before : TypeState) (facts : Facts) (place : Lean.Syntax) (index 
     let bound := Family.map₂ (fun slot new => slot != Slot.unbound && new != .kept) (before.slot name) (after.write name) facts
     (state.set name slot (Family.map₂ (fun old bound => if bound then .assigned else old) (before.write name) bound facts)).check
       facts kept
-  match index with
-  | some (name, type) =>
+  match loop with
+  | .inl (name, type) =>
       state.set name (type.map (facts := facts) fun
-        | .ok e => .finishedIndex e
+        | .ok (e, _) => .finishedIndex e
         | .error _ => .unbound)
-  | none => state
+  | .inr test => state.check facts <| Typing.run (facts := facts) (place := place) do whileCondition (← Typing.of (test state))
 
 /-! ## Loops over `tl.static_range` -/
 
 /-- The state after a visit that stands for several indices. No family asks for
 the index any more (`Family.forgetIndex`). A number that is computed from it is
 computed from `last`, which stands for the index of a visit before. -/
-def forget (index : Lean.Name) (last : PyExpr) (before after : TypeState) : TypeState :=
+def forget (index : Lean.Name) (place : Lean.Syntax) (last : PyExpr) (before after : TypeState) : TypeState :=
   let slot (s : Slot) : Slot := match s with
-    | .held h => .held { h with type := h.type.replaceIndex index last }
+    | .held h trace => .held { h with type := h.type.replaceIndex index last } trace
     | s => s
-  (keys [after]).foldl (init := { failure := before.failure.forgetIndex index `error after.failure }) fun s name =>
-    s.set name ((before.slot name).forgetIndex index (name ++ `slot) ((after.slot name).map slot))
+  let start : TypeState := { failures := before.failures, returned := after.returned
+                             control := before.control.forgetIndex index `control after.control }
+  let start := start.addFailures (after.failures.map fun failure => (Family.one none).forgetIndex index `error failure)
+  (keys [after]).foldl (init := start) fun s name =>
+    s.set name (Slot.settle { place := placeOf place, name }
+        ((before.slot name).forgetIndex index (name ++ `slot) ((after.slot name).map slot)))
       ((before.write name).forgetIndex index (name ++ `write) (after.write name))
 
 /-- `for name in tl.static_range(...)` (G 1165-1173). `number` tells this loop
@@ -320,30 +639,40 @@ that it takes holds the index. -/
 def visitStatic (before : TypeState) (facts : Facts) (place : Lean.Syntax) (name : Lean.Name) (number : Nat)
     (indices : Result StaticRange) (body : Facts → TypeState → TypeState) : TypeState :=
   let index := Lean.Name.num name number
+  let isInt (type : TTy) (i : PyInt) : Bool := type == .py (.int i)
   let visited : Typing TypeState := do
-    let range ← Typing.of indices
+    let range ← Typing.result indices
     let last : PyExpr := .index (.num (index ++ `last) 0) range.start.expr range.stop.expr range.step.expr
     let bind (s : TypeState) (i : PyInt) : TypeState :=
-      s.set name (.one (.held { type := .py (.int i) })) ((s.write name).map fun w => if w == .kept then .index else w)
+      s.set name (.one (.held { type := .py (.int i) })) ((s.write name).map fun w => if w == .kept then .outside else w)
+    -- What a visit leaves in a name is one value for the next visit. So the states of
+    -- two visits are equal if the types are.
+    let settled (after : TypeState) : TypeState :=
+      let settle (names : Lean.NameMap (Family Slot)) (other : Lean.Name) (write : Family Write) : Lean.NameMap (Family Slot) :=
+        if write.results.all (· == Write.kept) then names
+        else names.insert other ((after.slot other).map fun slot => slot.withoutSources.filled { place := placeOf place, name := other })
+      { after with names := after.written.foldl settle after.names }
     let visit (i : PyInt) (s : TypeState) : Typing TypeState := fun facts _ =>
-      let after := body facts (bind s i)
+      let after := settled (body facts (bind s i))
       -- The next visit has another index. After the loop it is the last one.
-      let slot := (after.slot name).map fun s => if s == .held { type := .py (.int i) } then
-        .held { type := .py (.int (.unknown last)) } else s
-      .one (.ok { after with names := after.names.insert name slot })
-    let after ← staticFor index range visit same before (forget index last)
+      let slot := (after.slot name).map fun s => match s with
+        | .held h trace => if isInt h.type i then .held { h with type := .py (.int (.unknown last)) } trace else s
+        | s => s
+      .one (.ok ({ after with names := after.names.insert name slot }, none))
+    let after ← staticFor index range visit same before (forget index place last)
     match range.count, range.start, range.step with
     | .known count, .known start, .known step =>
-        let value := PyExpr.int (start + (count - 1) * step)
+        let value : PyInt := .known (start + (count - 1) * step)
         let known (s : Slot) : Slot := match s with
-          | .held { type := .py (.int (.unknown e)), .. } => if e == last then .held { type := .py (.int (.known (start + (count - 1) * step))) } else s
-          | .held h => .held { h with type := h.type.replaceIndex (.num (index ++ `last) 0) value }
+          | .held h trace =>
+              let type := if isInt h.type (.unknown last) then .py (.int value)
+                else h.type.replaceIndex (.num (index ++ `last) 0) value.expr
+              .held { h with type } trace
           | s => s
         return { after with names := after.names.insert name ((after.slot name).map known) }
     | _, _, _ => return after
-  let result := visited facts place
-  combine (facts := facts) <| result.bindWith (fun _ _ => false) facts fun facts => fun
-    | .ok s => .one s
+  combine (facts := facts) (place := place) <| (visited facts place).bindWith (fun _ _ => false) facts fun facts => fun
+    | .ok (s, _) => .one s
     | .error e => .one (before.fail facts (.one (some e)))
 
 end TypeState
