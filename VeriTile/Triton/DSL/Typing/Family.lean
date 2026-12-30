@@ -108,7 +108,13 @@ def compare (p q : Question) : Ordering :=
   | .integer a, .integer b => ((Ord.compare a.base b.base).then (Ord.compare (a.base != a) (b.base != b))).then (Ord.compare a b)
   | .integer a, .condition c => (Ord.compare a.base c.expr.base).then .lt
   | .condition c, .integer a => (Ord.compare c.expr.base a.base).then .gt
-  | .condition c, .condition d => (Ord.compare c.expr.base d.expr.base).then (Ord.compare c d)
+  | .condition c, .condition d => (operands c.expr d.expr).then ((Ord.compare c.expr.base d.expr.base).then (Ord.compare c d))
+where
+  /-- Two comparisons stand in the order of what they compare, so `r > 0.5` and `r < 1.0`
+  follow each other also between other ones of `r`. -/
+  operands : PyExpr → PyExpr → Ordering
+    | .compare _ a b, .compare _ c d => (Ord.compare a c).then (Ord.compare b d)
+    | _, _ => .eq
 
 /-- The questions are about the same expression or its remainders, so an answer to one may
 answer the other. -/
@@ -379,7 +385,7 @@ def resolve (holds : Condition → Bool) (dtype : Lean.Name → FloatDType) (x :
   let isSo : Fact → Bool
     | .condition c b => holds c == b
     | .dtype p d => dtype p == d
-    | .mixed _ => false
+    | .mixed _ | .divisions => false
   -- The path goes to nodes that stand before.
   let root := x.nodes.size.fold (init := x.root) fun k _ part =>
     let i := x.nodes.size - 1 - k
@@ -547,7 +553,8 @@ end Family
 
 /-- The result of a rule for every case that `facts` leaves open.
 
-A question with `Role.both` stays a question. One with `Role.expect` has its usual
+A question with `Role.both` stays a question, and so does one with `Role.divides` where the
+facts have `Fact.divisions`. One with `Role.expect` has its usual
 answer, which the caller of the kernel has to ensure (`Kernel.ConstantsFit`). The
 other answer counts only if the usual one gives no result that a program can use, as
 `usable` says. `note` adds the usual answers that were taken to a result.
@@ -570,7 +577,8 @@ where
               (go (facts ++ [.condition c false]) taken (next false))
             match role with
             | .both => both ()
-            | .expect b =>
+            | .expect b | .divides b =>
+                if role matches .divides _ && facts.contains .divisions then both () else
                 let usual := go (facts ++ [.condition c b]) (taken ++ [.condition c b]) (next b)
                 if usual.any (fun | .ok a => usable a | .error _ => false) then usual else both ()
     | .askDType p next => match facts.dtype p with

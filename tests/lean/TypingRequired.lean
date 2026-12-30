@@ -245,4 +245,161 @@ example (I : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32) {
   tl.store(I, x)
 }
 
+/-! ## Numbers in the condition -/
+
+/-- An integer beside a float. -/
+example (I : RegionName) (n : Nat) (a : Int) :
+    (triton (I : *i32, A : i32 := a) {
+      tl.atomic_add(I, 1, mask=n * 0.5 > 1.5 and A > 0)
+    } : ComputeKernel).surfaceBody.length = 3 := rfl
+
+example (L : RegionName) (n : Nat) (k : Int) (b : Bool) (r : ℝ) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  if r + n > 3 and 1.5 * b > 1 or k * 0.1 < -0.2:
+      K: tl.constexpr = 1
+  K: tl.constexpr = 2
+  if n * 0.1 == 0.3:
+      tl.store(L, 1.5 & 1)
+  if A > 0:
+      tl.static_assert(1 / 3 * n > r)
+  tl.store(L, K)
+}
+
+/-- The value of a Lean `let`, whose number has no type yet when the kernel is read. -/
+example (I L : RegionName) (n : Nat) :
+    (let m : Nat := n + 1
+     triton (I : *i32, L : *i64) {
+      tl.atomic_add(I, 1, mask=m > 3 and tl.load(L) > 0)
+    } : ComputeKernel).surfaceBody.head? = some (requires (.ge .nat .nil (.constNat n) (.constNat 3))) := rfl
+
+/-- The remainder has no value for `m = 0`. -/
+example (L : RegionName) (n m : Nat) :
+    (triton (L : *i64) {
+      if n == 1:
+          tl.store(L, 1.5 & 1)
+      tl.store(L, n % m)
+    } : ComputeKernel).surfaceBody.head? = some (requires
+      (.boolAnd .nil (.ne .nat .nil (.constNat n) (.constNat 1)) (.ne .nat .nil (.constNat m) (.constNat 0)))) := rfl
+
+/-- Python does not come to the remainder for `m = 0`, so this kernel has a value there. -/
+example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
+  if m > 0 and n % m == 1:
+      tl.store(L, 1.5 & 1)
+  tl.store(L, 1)
+}
+
+/-- Each arm has three questions, and the condition does not write out their combinations. -/
+example (I U L : RegionName) (n : Nat) (r : ℝ) (a : Int) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64, A : i32 := a) {
+  x = tl.load(I)
+  if A > 0:
+      if r > 0.5 and r < 1.25 and n > 0:
+          x = tl.load(U)
+      if r > 1.5 and r < 2.25 and n > 1:
+          x = tl.load(U)
+      if r > 2.5 and r < 3.25 and n > 2:
+          x = tl.load(U)
+      if r > 3.5 and r < 4.25 and n > 3:
+          x = tl.load(U)
+      if r > 4.5 and r < 5.25 and n > 4:
+          x = tl.load(U)
+      if r > 5.5 and r < 6.25 and n > 5:
+          x = tl.load(U)
+  tl.store(L, 1)
+}
+
+/-- The questions of 64 iterations. -/
+example (L : RegionName) (n m : Nat) (k : Int) : ComputeKernel := triton (L : *i64) {
+  for i in tl.static_range(64):
+      if i * m == n + k:
+          tl.store(L, missing)
+  tl.store(L, 1)
+}
+
+/-! ## Assertions -/
+
+/-- Triton evaluates the assertion also for the runs that have returned before. -/
+example (L : RegionName) (n : Nat) (b : Bool) (a : Int) :
+    (triton (L : *i64, A : i32 := a) {
+      if A > 0:
+          return
+      if n > 3:
+          tl.static_assert(b)
+      tl.store(L, 1)
+    } : ComputeKernel).surfaceBody.head? = some (requires
+      (.boolOr .nil (.constBool b) (.le .nat .nil (.constNat n) (.constNat 3)))) := rfl
+
+/-- An assertion that is written as false has no term. Its arm goes. -/
+example (L : RegionName) (b : Bool) :
+    (triton (L : *i64) {
+      if b:
+          tl.static_assert(False)
+      tl.store(L, 1)
+    } : ComputeKernel).surfaceBody = [requires (.boolNot (.constBool b)),
+      .store .int [] (.region L (.constNat 0)) (.alg (.castNatToInt (.constNat 1))) .none] := rfl
+
+/-- For `b = False` the test is a tensor. For `b = True` it is the constant `True`. -/
+example (L : RegionName) (b : Bool) (a : Int) :
+    (triton (L : *i64, A : i32 := a) {
+      tl.static_assert(b or A > 0)
+      tl.store(L, 1)
+    } : ComputeKernel).surfaceBody.head? = some (requires (.constBool b)) := rfl
+
+/-! ## The index after its loop -/
+
+/-- The index is a Python integer after the loop too, here `n - 1`. -/
+example (C L : RegionName) (n : Nat) :
+    (triton (C : *i8, L : *i64) {
+      for q in tl.static_range(n):
+          pass
+      tl.store(L, tl.load(C) * q + (q - 5) % 3)
+    } : ComputeKernel).surfaceBody.getLast? =
+    (triton (C : *i8, L : *i64) {
+      tl.store(L, tl.load(C) * (n - 1) + ((n - 1) - 5) % 3)
+    } : ComputeKernel).surfaceBody.getLast? := rfl
+
+/-- The last index may be a written number, here 1. -/
+example (L : RegionName) (n : Nat) (k : Int) :
+    (triton (L : *i64) {
+      for q in tl.static_range(n, 0, -1):
+          pass
+      tl.store(L, q * k)
+    } : ComputeKernel).surfaceBody.getLast? =
+    (triton (L : *i64) {
+      tl.store(L, 1 * k)
+    } : ComputeKernel).surfaceBody.getLast? := rfl
+
+/-- The loop may stand in a run-time `if` or loop. -/
+example (L : RegionName) (n : Nat) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  if A > 0:
+      for q in tl.static_range(n):
+          pass
+      tl.store(L, q)
+  for j in range(2):
+      for p in tl.static_range(1, n, 2):
+          pass
+      tl.store(L + j, p * 2147483647)
+}
+
+/-- The second loop may have no iteration, and the index keeps its number then. -/
+example (L : RegionName) (n m : Nat) :
+    (triton (L : *i64) {
+      for q in tl.static_range(n):
+          pass
+      for q in tl.static_range(m):
+          pass
+      tl.store(L, q)
+    } : ComputeKernel).surfaceBody.getLast? =
+    (triton (L : *i64) {
+      tl.store(L, (m - 1 if 0 < m else n - 1))
+    } : ComputeKernel).surfaceBody.getLast? := rfl
+
+/-- A question about the index after its loop is one about the count. -/
+example (L : RegionName) (n : Nat) : ComputeKernel := with_triton_signature signature in triton {
+  N: tl.constexpr = n
+  for q in tl.static_range(N):
+      pass
+  if q == 2:
+      tl.store(L, 1.5 & 1)
+  tl.store(L, q)
+}
+
 end VeriTile.Tests.TypingRequired

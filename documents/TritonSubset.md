@@ -2829,11 +2829,19 @@ and the kernel has no execution then. A kernel that Triton compiles for all valu
 such condition. Examples with a constexpr Bool `b` and a natural number `n`:
 
 - `if b: x = 1`, then a read of `x`. The kernel needs `b`.
-- `for s in tl.static_range(n): …`, then a read of `s`. The kernel needs `n != 0`.
+- `for s in tl.static_range(n): …`, then a read of `s`. The kernel needs `n != 0`, and `s` is
+  the Python integer `n - 1` there. This holds if only `tl.static_range` loops give `s` a value
+  and it has one last number for each value of the constexprs. If two arms of an `if` end with
+  different ones, or the start or the count of the loop depends on another index, the kernel
+  is rejected.
 - `if n > 5 and 5 // 0:`. Python does not read the division for `n ≤ 5`, and the kernel
   needs this. A name that the kernel never defines is such an error too, so a wrong name
   under `if n > 5:` gives no message.
 - `mask=b and A > 0` at `tl.atomic_add`. For `b = False` the mask is the constant `False`.
+- `if A > 0: return`, then `if b: tl.static_assert(n == 3)`. Triton evaluates the assertion
+  while it compiles, so the kernel needs it also for the runs that return before.
+- `tl.static_assert(b or A > 0)`. For `b = False` the test is no Python Bool. For `b = True`
+  the assertion holds, and it is not in the kernel.
 
 An arm or a loop that Triton visits only for the values that fail is not in the kernel,
 so it need not have a term. `tests/lean/TypingRequired.lean` has these kernels.
@@ -2860,7 +2868,9 @@ so it need not have a term. `tests/lean/TypingRequired.lean` has these kernels.
 - **A division by a named zero, and a few cases that the condition of a kernel cannot name.**
   A kernel that Triton rejects for some values of its constexprs has no value for these
   (see below). Some of the cases are left:
-  - `7 // n` for `n = 0`, also in `K: tl.constexpr = 7 // n`. A named integer that does not
+  - `7 // n` for `n = 0`, also in `K: tl.constexpr = 7 // n`, if nothing else in the kernel
+    fails for some constexprs only. A kernel that has a condition for another reason has
+    these cases in it too. A named integer that does not
     fit the tensor beside it is the first point of this list.
   - An error that depends on the index of a `tl.static_range` loop with a named count, on
     `**`, or on the length of the shape of a tensor. The condition then has only

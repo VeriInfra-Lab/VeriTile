@@ -221,7 +221,7 @@ def factsHold (values : Values) (facts : Facts) : Bool :=
   facts.all fun
     | .condition c b => everywhere values c == .always b
     | .mixed c => everywhere values c == .mixed
-    | .dtype .. => true
+    | .dtype .. | .divisions => true
 
 structure Report where
   count : Nat := 0

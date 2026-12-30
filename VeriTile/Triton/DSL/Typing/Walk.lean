@@ -222,10 +222,14 @@ def constantType (kind : ConstantKind) (text : String) : TTy :=
   | .float => .py (.float (.unknown e))
   | .string => .string (.unknown e)
 
-private def typeTerm (ctx : Context) (term : Syntax) : Typing TTy := do
+private def typeTerm (ctx : Context) (s : TypeState) (term : Syntax) : Typing TTy := do
   let known (kind : ConstantKind) (value : Syntax) : Typing TTy := do
     match ctx.terms.get? (termText term) with
-    | none => return constantType kind (termText value)
+    | none =>
+        -- A pass writes the count of a loop as a term, also if it is a constexpr of the kernel.
+        if value.isIdent && (s.slot value.getId.eraseMacroScopes).all (·.held?.any (·.type matches .py _)) then
+          return ← readName ctx s value.getId.eraseMacroScopes
+        return constantType kind (termText value)
     | some (.error reason) => fail reason "" .unsupported
     | some (.ok slot) =>
         let slot ← Typing.family slot
@@ -238,7 +242,7 @@ private def typeTerm (ctx : Context) (term : Syntax) : Typing TTy := do
   | .untyped term => known .natural term
 
 /-- `float(x)` of Python. -/
-private def toPythonFloat (ctx : Context) (value : Syntax) : Typing TTy := do
+private def toPythonFloat (ctx : Context) (s : TypeState) (value : Syntax) : Typing TTy := do
   match value.isStrLit? with
   | some text =>
       let text := text.trimAscii.toString.toLower
@@ -250,7 +254,7 @@ private def toPythonFloat (ctx : Context) (value : Syntax) : Typing TTy := do
       let number ← match value.isNatLit?, value.isScientificLit? with
         | some n, _ => pure (python n)
         | _, some (digits, negative, exponent) => pure (pythonFloat (Float.ofScientific digits negative exponent))
-        | _, _ => typeTerm ctx value
+        | _, _ => typeTerm ctx s value
       match number with
       | .py (.float x) => return .py (.float x)
       | .py (.int (.known n)) => return pythonFloat (Float.ofInt n)
@@ -395,9 +399,9 @@ where
           else match t with
             | .descriptor _ => fail s!"a tensor descriptor of Triton 3.7.1 has no member `{field}`"
             | _ => fail s!"a tensor of Triton 3.7.1 has no member `{field}`"
-  | .lean term => run (typeTerm ctx term)
+  | .lean term => run (typeTerm ctx s term)
   | .pythonFloat negated value => run do
-      let x ← toPythonFloat ctx value
+      let x ← toPythonFloat ctx s value
       if negated then neg x else return x
   | .same x => sub x
   | .compileTime parts view =>
@@ -849,9 +853,14 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
       let test := expr test
       let result := runUnit facts place do staticAssert (← .of test)
       -- The lowered statement has no value where the test is false.
-      let stated := !ctx.optional && !ctx.inLoop && !s.returned && test.all fun
+      let isBool := test.all fun
         | .ok x => (x.type matches .py (.bool _))
         | .error _ => Bool.false
+      -- A test that is written as a constant has no term if it is false.
+      let isFalse := test.only? matches some (.ok { type := .py (.bool (.known Bool.false)), .. })
+      let stated := !ctx.optional && !ctx.inLoop && !s.returned && isBool && !isFalse
+      let implied := !isBool && s.excludes facts (result.map (· matches .error _) facts)
+      let s := s.visit facts place (if implied then Visited.implied else Visited.asserted)
       s.check facts (if stated then { result with results := result.results.map (·.mapError ({ · with stated })) } else result)
   | .deviceAssert test mask =>
       let (test, mask) := (expr test, typeExpr.option ctx s facts mask)
@@ -887,6 +896,8 @@ partial def branches (ctx : Context) (facts : Facts) (s : TypeState) (arms : Lis
   | (test, body) :: rest =>
       let stops := if !ctx.inLoop then none else
         ((arms.findSome? fun arm => returnIn? arm.2.toList) <|> returnIn? otherwise.toList).map returnInLoop
+      -- After a `return` in an arm, not every run comes here.
+      let ctx := { ctx with optional := ctx.optional || s.returned }
       s.visitIf facts test.raw (typeExpr ctx s facts test) (stops := stops) fun optional truth facts s =>
         let ctx := { ctx with optional := ctx.optional || optional }
         if truth then visitAll ctx facts s body.toList else branches ctx facts s rest otherwise
@@ -924,12 +935,13 @@ where
     | _ => ctx
 
 /-- The state after the kernel. `names` is what the names of the surrounding Lean
-context hold, and `failing` the cases in which the kernel has no value. -/
+context hold, and `failing` the cases in which the kernel has no value. With `divisions`, a
+division by a named zero is one of the errors. -/
 def walkKernel (ctx : Context) (names : List (Name × Family Slot)) (statements : List (TSyntax `tritonStmt))
-    (failing : List (Family Bool) := []) : TypeState :=
+    (failing : List (Family Bool) := []) (divisions : Bool := Bool.false) : TypeState :=
   -- Two reads of one argument are one value.
   let names := names.map fun (name, slot) => (name, slot.map (Slot.filled { place := 0, name }))
   let start : TypeState := { names := names.foldl (fun all (name, slot) => all.insert name slot) {}, failing }
-  visitAll (declarations ctx statements) [] start statements
+  visitAll (declarations ctx statements) (if divisions then [.divisions] else []) start statements
 
 end VeriTile.Triton.DSL.Walk

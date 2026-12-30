@@ -146,6 +146,28 @@ abbrev requires (c : Op .bool []) : ComputeStmt :=
 abbrev storeName (L : RegionName) (name : String) : ComputeStmt :=
   .store .int [] (.region (Region.cast L) (.constNat 0)) (.alg (.ref .int [] name)) .none
 
+/-- Triton gives the names the first parts of a longer tuple, and leaves the others. -/
+def longer (L : RegionName) (b : Bool) : ComputeKernel := triton (L : *i64) {
+  t = (1, 2)
+  if b:
+    t = (3, 4, 5)
+  x, y = t
+  tl.store(L, y)
+}
+
+/-- What the two paths have after the values of `t`. -/
+def longerRest (L : RegionName) : List ComputeStmt := [
+  .ifThen (.constBool Bool.true) [
+    .assign .int [] "x" (.alg (.ref .int [] "__tuple_t_0")),
+    .assign .int [] "y" (.alg (.ref .int [] "__tuple_t_1"))],
+  storeName L "y"]
+
+example (L : RegionName) (b : Bool) : (longer L b).surfaceBody = [
+    components [("__tuple_t_0", 1), ("__tuple_t_1", 2)],
+    .ifThenElse (.constBool b)
+      (components [("__tuple_t_0", 3), ("__tuple_t_1", 4), ("__tuple_t_2", 5)] :: longerRest L)
+      (longerRest L)] := rfl
+
 /-- `t` ends with each loop, so its next use may be of another kind. -/
 def ended (L : RegionName) : ComputeKernel := triton (L : *i64) {
   for i in range(2):

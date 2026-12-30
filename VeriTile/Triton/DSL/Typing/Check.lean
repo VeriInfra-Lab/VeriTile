@@ -26,7 +26,8 @@ private abbrev Constants := IO.Ref (NameMap Expr)
 
 private def Constants.add (constants : Constants) (name : Name) (value : Expr) : TermElabM Unit := do
   let value ← instantiateMVars value
-  unless value.hasMVar do constants.modify fun all => if all.contains name then all else all.insert name value
+  if value.hasMVar then return
+  constants.modify fun all => if all.contains name then all else all.insert name value
 
 /-- What a Lean value is for the kernel, or why it cannot be read. -/
 private inductive Meaning where
@@ -110,7 +111,12 @@ private partial def integerExpr (constants : Constants) (value : Expr) : TermEla
   let isNat := (← whnfR (← inferType value)).isConstOf ``Nat
   let kind : ConstantKind := if isNat then .natural else .integer
   if let some (.int (.known n)) ← integer? kind value then return .int n
+  -- The value of a `let` may have numbers for which Lean has not found the instance yet.
+  if value.isAppOfArity ``OfNat.ofNat 3 then
+    if let some n := value.getAppArgs[1]!.rawNatLit? then return .int n
   let atom (_ : Unit) : TermElabM PyExpr := do
+    -- Such a part cannot be written in the kernel. The whole value has a name then.
+    if value.hasMVar then throwError "a part of the value is not known yet"
     let text ← match value with
       | .fvar id => pure (ErrorText.nameText (← id.getDecl).userName)
       | _ => pure s!"{← ppExpr value}"
@@ -271,6 +277,15 @@ private def constantSyntax (value : Expr) : TermElabM (Option Node) := do
   if ← is ``Real then return some (← `(tritonExpr| $(($term : ℝ))))
   return none
 
+/-- The text may have a division by something else than a number. -/
+private partial def dividesByName (stx : Syntax) : Bool :=
+  let args := stx.getArgs
+  args.zipIdx.any fun (arg, i) =>
+    if !arg.isAtom then dividesByName arg else
+    let text := arg.getAtomVal.trimAscii.toString
+    (text.splitOn "cdiv").length > 1 || (["/", "//", "%", "/=", "//=", "%="].contains text &&
+      !args[i + 1]?.any fun by_ => (viewExpr ⟨by_⟩) matches .ok (.number (.int (.known (.ofNat (_ + 1))))))
+
 /-- A kernel that the walk accepts. -/
 structure Checked where
   /-- The reads of names that have no value for some constants. -/
@@ -294,9 +309,15 @@ def checkKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM Checked :
   if let some failure := state.rejection? then
     throwErrorAt failure.place "{failure.error.message}"
   let unbound := state.unboundReads
+  unless state.rejectedCases.any (·.unstated.any id) do return { unbound, statements := none }
+  -- The condition of the kernel also has the cases in which a named zero divides.
+  let state := if statements.any (dividesByName ·.raw) then walkKernel ctx slots statements.toList (divisions := Bool.true) else state
+  if let some failure := state.rejection? then
+    throwErrorAt failure.place "{failure.error.message}"
+  let unbound := state.unboundReads
+  let cases := state.rejectedCases
   let mut names : NameMap Node := {}
   let mut dtypes : NameMap Term := {}
-  let cases := state.rejectedCases
   if cases.any (·.unstated.any id) then
     for (name, value) in (← constants.get).toList do
       if (← whnfR (← inferType value)).isConstOf ``FloatDType then dtypes := dtypes.insert name (← valueSyntax value)

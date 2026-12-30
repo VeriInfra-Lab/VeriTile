@@ -427,6 +427,9 @@ inductive Role where
   /-- The result has another type for the other answer, or is an error. The usual
   answer is `answer`. Example: an integer fits int32. -/
   | expect (answer : Bool)
+  /-- The other answer is a division by zero, which is an error of Python. The usual answer
+  is `answer`, unless the facts have `Fact.divisions`. -/
+  | divides (answer : Bool)
   deriving DecidableEq, Repr
 
 /-- A result for each case of the named constants and dtype parameters. -/
@@ -537,7 +540,7 @@ where
 
 /-- Python's `bool(e)`. A comparison of two integers is a question about a range. -/
 def truth (e : PyExpr) (role : Role) : Cases ε Bool :=
-  let flip : Role := match role with | .both => .both | .expect b => .expect (!b)
+  let flip : Role := match role with | .both => .both | .expect b => .expect (!b) | .divides b => .divides (!b)
   let range (op : CompareOp) (a : PyExpr) (n : Int) : Cases ε Bool := match op with
     | .lt => between a none (some (n - 1)) role
     | .le => between a none (some n) role
@@ -568,6 +571,9 @@ inductive Fact where
   /-- The condition holds at some indices only. -/
   | mixed (condition : Condition)
   | dtype (parameter : Lean.Name) (value : FloatDType)
+  /-- This says nothing of the constants: a division by a named zero counts as the error
+  that it is (`Role.divides`). -/
+  | divisions
   deriving DecidableEq, Hashable, Repr
 
 /-- The facts of one case, in the order in which a rule asked for them. -/

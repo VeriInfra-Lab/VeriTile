@@ -382,16 +382,25 @@ structure Visited where
   start : Nat
   stop : Nat
   part : Nat
+  /-- For `Visited.range`: the start, the stop and the step of the loop. -/
+  range : Option (PyExpr × PyExpr × PyExpr) := none
   deriving BEq, Hashable
 
 /-- `none` for syntax without a place. -/
 def Visited.of? (place : Lean.Syntax) (part : Nat) : Option Visited :=
-  place.getRange?.map fun range => ⟨range.start.byteIdx, range.stop.byteIdx, part⟩
+  place.getRange?.map fun range => { start := range.start.byteIdx, stop := range.stop.byteIdx, part }
 
 /-- The numbers of the parts. -/
 def Visited.arm (truth : Bool) : Nat := if truth then 0 else 1
 def Visited.loop : Nat := 2
 def Visited.loopBody : Nat := 3
+/-- The numbers over which a `tl.static_range` loop goes. -/
+def Visited.range? (place : Lean.Syntax) (range : PyExpr × PyExpr × PyExpr) : Option Visited :=
+  (Visited.of? place 4).map ({ · with range })
+/-- A `tl.static_assert` that the condition of the kernel has, and that has no term. -/
+def Visited.implied : Nat := 5
+/-- One that stays in the kernel. -/
+def Visited.asserted : Nat := 6
 
 structure TypeState where
   /-- A name that is not here is not bound. -/
@@ -435,14 +444,29 @@ private def addFailures (s : TypeState) (failures : List Failures) : TypeState :
     if failure.all (·.isNone) || s.failures.any (·.sameTable failure) then s
     else { s with failures := s.failures ++ [failure] }
 
+/-- One of the tables of `failing` says that each case of `region` has no value. -/
+def excludes (s : TypeState) (facts : Facts) (region : Family Bool := .one true) : Bool :=
+  -- A table about other constants says nothing of the region.
+  let asked := region.nodes.toList.map (·.question) ++ facts.filterMap fun
+    | .condition (.between e ..) _ => some (.integer e)
+    | .condition c _ => some (.condition c)
+    | .dtype p _ => some (.dtype p)
+    | .mixed _ | .divisions => none
+  let mayHold (failing : Family Bool) : Bool :=
+    failing.nodes.isEmpty || failing.nodes.any fun n => asked.any n.question.related
+  !region.any id || s.failing.any fun failing =>
+    mayHold failing && (Family.map₂ (fun visited fails => !visited || fails) region failing facts).all id
+
+private def see (s : TypeState) (facts : Facts) (part : Option Visited) (region : Family Bool := .one true) : TypeState :=
+  match part with
+  | none => s
+  | some part =>
+      if s.failing.isEmpty || s.visited.contains part || s.excludes facts region then s
+      else { s with visited := s.visited.insert part }
+
 /-- Triton visits the part `part` of the statement at `place` in the cases of `region`. -/
 def visit (s : TypeState) (facts : Facts) (place : Lean.Syntax) (part : Nat) (region : Family Bool := .one true) : TypeState :=
-  if s.failing.isEmpty then s else
-  -- One of the tables says that each of these cases has no value.
-  if s.failing.any fun failing => (Family.map₂ (fun visited fails => !visited || fails) region failing facts).all id then s
-  else match Visited.of? place part with
-    | some part => { s with visited := s.visited.insert part }
-    | none => s
+  s.see facts (Visited.of? place part) region
 
 /-- What `more` visited too. -/
 private def alsoVisited (s more : TypeState) : TypeState :=
@@ -511,7 +535,8 @@ the message. -/
 private def _root_.VeriTile.Triton.DSL.Failure.under (f : Failure) (facts : Facts) : Failure :=
   { f with error := { f.error with when := (facts.and f.error.when).filter fun
       | .condition c _ | .mixed c => !c.expr.hasIndex
-      | .dtype .. => true } }
+      | .dtype .. => true
+      | .divisions => false } }
 
 /-- The tables that ask about the same expressions, put together. -/
 private def groups (tables : List Failures) : List (List (Nat × Failures)) :=
@@ -747,6 +772,10 @@ def forget (index : Lean.Name) (place : Lean.Syntax) (last : PyExpr) (before aft
         ((before.slot name).forgetIndex index (name ++ `slot) ((after.slot name).map slot)))
       ((before.write name).forgetIndex index (name ++ `write) (after.write name))
 
+/-- The name of the last index of the loop `index`, for a statement after the loop. Between two
+visits of the body the last index is another one in each iteration. -/
+def finalIndex (index : Lean.Name) : Lean.Name := .num (index ++ `last) 1
+
 /-- `for name in tl.static_range(...)` (G 1165-1173). `number` tells this loop
 from the other loops of the kernel. `body` visits the body for one index; the state
 that it takes holds the index, and `reads` says whether it reads it. -/
@@ -756,7 +785,9 @@ def visitStatic (before : TypeState) (facts : Facts) (place : Lean.Syntax) (name
   let isInt (type : TTy) (i : PyInt) : Bool := type == .py (.int i)
   let visited (before : TypeState) : Typing TypeState := do
     let range ← Typing.result indices
+    let before ← fun facts _ => .one (.ok (before.see facts (Visited.range? place (range.start.expr, range.stop.expr, range.step.expr)), none))
     let last : PyExpr := .index (.num (index ++ `last) 0) range.start.expr range.stop.expr range.step.expr
+    let final : PyExpr := .index (finalIndex index) range.start.expr range.stop.expr range.step.expr
     let bind (s : TypeState) (i : PyInt) : TypeState :=
       s.set name (.one (.held { type := .py (.int i) })) ((s.write name).map fun w => if w == .kept then .outside else w)
     -- What a visit leaves in a name is one value for the next visit. So the states of
@@ -774,17 +805,16 @@ def visitStatic (before : TypeState) (facts : Facts) (place : Lean.Syntax) (name
         | s => s
       .one (.ok ({ after with names := after.names.insert name slot }, none))
     let after ← staticFor index range visit same before (forget index place last) reads
-    match range.count, range.start, range.step with
-    | .known count, .known start, .known step =>
-        let value : PyInt := .known (start + (count - 1) * step)
-        let known (s : Slot) : Slot := match s with
-          | .held h trace =>
-              let type := if isInt h.type (.unknown last) then .py (.int value)
-                else h.type.replaceIndex (.num (index ++ `last) 0) value.expr
-              .held { h with type } trace
-          | s => s
-        return { after with names := after.names.insert name ((after.slot name).map known) }
-    | _, _, _ => return after
+    let value : PyExpr := match range.count, range.start, range.step with
+      | .known count, .known start, .known step => .int (start + (count - 1) * step)
+      | _, _, _ => final
+    let known (s : Slot) : Slot := match s with
+      | .held h trace =>
+          let type := if isInt h.type (.unknown last) then .py (.int (match value with | .int n => .known n | e => .unknown e))
+            else h.type.replaceIndex (.num (index ++ `last) 0) value
+          .held { h with type } trace
+      | s => s
+    return { after with names := after.names.insert name ((after.slot name).map known) }
   let before := before.visit facts place Visited.loop
   combine (facts := facts) (place := place) <| (visited before facts place).bindWith none facts fun facts => fun
     | .ok (s, _) => .one s

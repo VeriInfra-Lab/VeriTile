@@ -401,7 +401,10 @@ expansion, for `triton` and for every call form, so a kernel that Triton rejects
 all values of its constants is rejected there and nowhere else. Where Triton rejects
 the kernel for some values only, `DSL/Typing/Required.lean` writes the other values as
 the test of a `tl.__required` in front of the kernel. A second walk with these
-cases finds the arms and loops that no other case visits, and they are left out. This is
+cases finds the arms and loops that no other case visits, and they are left out. A read of
+the index of a `tl.static_range` loop after the loop becomes the last number of the loop. A
+rule asks about a zero divisor with `Role.divides`: the walk counts the error only for
+the condition of a kernel that has one for another reason (`Fact.divisions`). This is
 the one way to say that a kernel has no value for some constants: a check in the expansion
 rejects only what fails for all of them. Every other kernel stays as it is.
 Shapes are not a part of the walk: it asks only that a length or an axis is known while
