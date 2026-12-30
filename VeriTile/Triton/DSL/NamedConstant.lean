@@ -300,9 +300,10 @@ def showInt (n : Int) : String :=
   if n.natAbs.log2 < 256 then toString n
   else s!"<{if n < 0 then "a negative" else "an"} integer of {n.natAbs.log2 + 1} bits>"
 
-/-- The name without the numbers that tell it from others with the same text. -/
+/-- The name without the numbers that tell it from others with the same text, and
+without the word after such a number: `y.7.last` is the last index `y`. -/
 private def written : Lean.Name → Lean.Name
-  | .num n _ => written n
+  | .num n _ | .str (.num n _) _ => written n
   | n => n
 
 /-- The expression in Python. -/

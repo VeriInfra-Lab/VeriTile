@@ -395,9 +395,13 @@ where
       match name with
       | .str (.str base "dtype") "element_ty" =>
           -- Triton compares the type of a block with that of a number.
-          if (← readName ctx s base) matches .blockPtr _ then
-            fail s!"{blockElement}, so the comparison is {!equal}" s!"`{shownName name}`" .unsupported
+          if (← readName ctx s base) matches .blockPtr _ then return same Bool.false
           return same ((← typeRef ctx s (.elementOf base)) == wanted)
+      | .str (.str base "type") "element_ty" => match ← readName ctx s base with
+          | .blockPtr _ => return same Bool.false
+          -- For a tensor of pointers this is the type of a pointer, and the shape is not known here.
+          | .ptr _ => return .py (.bool (.unknown (.name name .bool)))
+          | _ => return same ((← typeRef ctx s (.elementOfType base)) == wanted)
       | .str base "dtype" => match ← readName ctx s base with
           | .ptr _ | .blockPtr _ => return same Bool.false
           | _ => return same ((← typeRef ctx s (.ofName base)) == wanted)
@@ -514,7 +518,9 @@ where
       discard <| readName ctx s name
       return length s!"len({shownName name}.shape)"
   | .reduce kind x type => one x fun x => do
-      let result ← reduce kind (← tensorOf kind.name x) (← dtype type)
+      -- The block is cast to the dtype.
+      let type ← type.mapM (castTarget ctx s)
+      let result ← reduce kind (← tensorOf kind.name x) type
       return match kind with
         | .maxWithIndices | .minWithIndices => .tuple [.tensor result.result, .tensor .int32]
         | _ => .tensor result.result

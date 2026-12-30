@@ -14,6 +14,7 @@ import VeriTile.Triton.DSL.RawBodyDTypeControl
 import VeriTile.Triton.DSL.RawBodyNestedLoads
 import VeriTile.Triton.DSL.RangeForms
 import VeriTile.Triton.DSL.SourceBinding
+import VeriTile.Triton.DSL.PythonSyntaxText
 import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.ElaborationErrors
 import Lean
@@ -127,7 +128,7 @@ private partial def normalizeRawBody (parserEnv : Environment) (raw : Syntax) : 
       unless isAttribute || (← dtypeSyntaxOfName? name).isSome do return raw
       match Parser.runParserCategory parserEnv `tritonExpr
           ("(" ++ receiver.toString ++ ").to(" ++ name.toString ++ ")") with
-      | .ok expression => return expression
+      | .ok expression => return PythonSyntaxText.relocate raw expression
       | .error message => Macro.throwErrorAt raw message
   | `(tritonExpr| tl.zeros(($dims:tritonExpr,*))) =>
       return (← `(tritonExpr| tl.zeros([$dims,*]))).raw

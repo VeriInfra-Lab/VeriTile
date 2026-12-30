@@ -247,12 +247,15 @@ def isConstexprAnnotation (raw : Syntax) : Bool :=
 private partial def annotates (raw : Syntax) : Bool := isConstexprAnnotation raw || raw.getArgs.any annotates
 
 /-- The suite that Triton visits of an `if` whose conditions it knows, when they
-are written with numbers only. -/
+are written with numbers only. A Python float selects none: Triton rejects it as a
+condition, and so does the reader of the statement. -/
 def knownSuite? (raw : Syntax) : MacroM (Option (List Syntax)) := do
   unless atomText (raw.getArg 0) == "if" do return none
   let (conditions, last) := branches raw
   for (condition, suite) in conditions do
-    match literalTruth? ⟨← foldPythonLiterals condition⟩ with
+    let condition : TSyntax `tritonExpr := ⟨← foldPythonLiterals condition⟩
+    if floatCondition? [] condition == some Bool.true then return none
+    match literalTruth? condition with
     | some Bool.true => return some suite
     | some Bool.false => continue
     | none => return none

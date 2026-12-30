@@ -104,7 +104,7 @@ example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   tl.store(L, i)
 }
 
-/-- error: `i` was the index of a `range` loop that has ended; Triton leaves it undefined after the loop. Assign it before reading it -/
+/-- error: `i`, the index of a `range` loop that has ended, is not supported: Triton leaves it undefined after the loop; give the last index a name in the loop -/
 #guard_msgs in
 example (L : RegionName) : ComputeKernel := triton (L : *i64) {
   for i in tl.static_range(2):

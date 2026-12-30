@@ -696,13 +696,67 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   tl.store(p, tl.zeros((4,), p.dtype.element_ty))
 }
 
--- Triton compiles this and stores nothing: the element type of a block pointer is the type of a block.
-/-- error: `p.dtype.element_ty` is not supported: it is the type of a block, and no dtype of numbers; read it from the pointer to the memory, so the comparison is false -/
+-- The element type of a block pointer is the type of a block, which is no type of numbers.
+example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  p = tl.make_block_ptr(X, (48,), (1,), (0,), (4,), (0,))
+  tl.static_assert(p.dtype.element_ty != tl.float32)
+  if p.type.element_ty == tl.float32:
+      tl.static_assert(False)
+  q = X + 4
+  if q.type.element_ty == tl.float32:
+      tl.store(q, 1.0)
+  else:
+      tl.static_assert(False)
+}
+
+/-- error: Triton rejects tl.static_assert of False: the test is false -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   p = tl.make_block_ptr(X, (48,), (1,), (0,), (4,), (0,))
-  if p.dtype.element_ty == tl.float32:
+  tl.static_assert(p.dtype.element_ty == tl.float32)
+}
+
+-- Triton compiles this one, and the text does not say otherwise.
+/-- error: the DSL does not support this type: `p.dtype.element_ty` -/
+#guard_msgs in
+example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  p = tl.make_block_ptr(X, (48,), (1,), (0,), (4,), (0,))
+  tl.store(X, tl.sum(tl.load(p), axis=0, dtype=p.dtype.element_ty))
+}
+
+-- The last index of a loop is shown by the name of the index.
+/-- error: Triton rejects the values of `y` after this `if`: it was int32 before and becomes the Python integer `y`. This is so if `m` is at least 1; the DSL supports no other case either, but Triton may compile one -/
+#guard_msgs in
+example (L : RegionName) (A : Int) (m : Nat) : ComputeKernel := triton (L : *i64, A : i32 := A) {
+  for y in range(3):
+      pass
+  if A > 0:
+      for y in tl.static_range(m):
+          pass
+  tl.store(L + 9, y)
+}
+
+-- An `if` with a constexpr annotation in it is read before the others.
+/-- error: Triton rejects the Python float 1.5 as a condition: a Python float cannot decide a branch -/
+#guard_msgs in
+example (X : RegionName) (m : Nat) : ComputeKernel := triton (X : *fp32) {
+  if 1.5 or m:
       tl.store(X, 1.0)
+  else:
+      K: tl.constexpr = 2
+}
+
+-- `x.to` is one name to Lean. The error keeps its place in the kernel of a call too.
+/--
+@ +4:6...30
+error: `p.dtype.element_ty` is a block type here, and Triton converts no scalar to it; name the element type of the pointer argument
+-/
+#guard_msgs (positions := true) in
+example (X I : RegionName) (A : Int) : ComputeKernel := with_triton_call signature call_args [A := A] in triton {
+  p = tl.make_block_ptr(X, (48,), (1,), (0,), (4,), (0,))
+  w = A + 1
+  y = w.to(p.dtype.element_ty)
+  tl.store(X, y)
 }
 
 -- Triton leaves the index of a finished `range` loop undefined.
