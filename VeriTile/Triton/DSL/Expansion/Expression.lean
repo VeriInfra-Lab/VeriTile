@@ -2344,9 +2344,9 @@ partial def roundedOperand (env : Env) (name : String) (x : TSyntax `tritonExpr)
     Macro.throwError (name ++ ": Triton accepts fp32 or fp64 operands only")
   return (x, out)
 
-/-- The bounds of `tl.clamp` where both are integers. Triton promotes them with each
-other before they meet the value, so a negative one becomes the unsigned number of its
-bits where the common type is unsigned. A number without a written value beside a
+/-- The bounds of `tl.clamp`, or the factors of `tl.fma`, where both are integers. Triton
+promotes them with each other before they meet the other operand, so a negative one becomes
+the unsigned number of its bits where the common type is unsigned. A number without a written value beside a
 bound that may differ in sign from it is int32, or has no value here. -/
 partial def integerBounds (env : Env) (lo hi : TSyntax `tritonExpr) :
     MacroM (TSyntax `tritonExpr × TSyntax `tritonExpr) := do
@@ -2368,7 +2368,8 @@ partial def integerBounds (env : Env) (lo hi : TSyntax `tritonExpr) :
 
 /-- The operands of `tl.fma(x, y, z)` converted as Triton 3.7.1 converts them:
 each is a tensor first, then `x` and `y` are promoted, then `z` with each. So
-an integer `x` beside an fp16 `y` is rounded to fp16 even when `z` is fp32.
+an integer `x` beside an fp16 `y` is rounded to fp16 even when `z` is fp32, and -1 beside
+an unsigned `y` is a large number. A constexpr integer is an int32 tensor.
 `none` for the operands `expandFma` converts itself. -/
 partial def promoteFma? (env : Env) (x y z : TSyntax `tritonExpr) :
     MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
@@ -2377,9 +2378,16 @@ partial def promoteFma? (env : Env) (x y z : TSyntax `tritonExpr) :
     if (operandInteger? env e).isSome || boolLiteralSyntax env e then return some 0
     if floatConstantSyntax e || (namedPythonFloat? e).isSome then return some 3
     return (← floatingType? env e).map (·.1 + 1)
-  let some rx ← rank x | return none
-  let some ry ← rank y | return none
-  let some rz ← rank z | return none
+  let tensor (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) :=
+    if operandInteger? env e == some .python && (literalInteger? e).isNone then `(tritonExpr| tl.__python_integer($e, tl.int32))
+    else pure e
+  let written := (x, y, z)
+  let (x, y) ← integerBounds env (← tensor x) (← tensor y)
+  let z ← tensor z
+  let unchanged := if (x, y, z) == written then none else some (x, y, z)
+  let some rx ← rank x | return unchanged
+  let some ry ← rank y | return unchanged
+  let some rz ← rank z | return unchanged
   let ranks := [(x, rx), (y, ry), (z, rz)]
   let integerTensor := ranks.any fun (e, r) => r == 0 && !isPythonNumber env e
   let narrow := ranks.any fun (_, r) => r == 1 || r == 2
@@ -2387,13 +2395,13 @@ partial def promoteFma? (env : Env) (x y z : TSyntax `tritonExpr) :
   let named := ranks.any fun (e, _) => (namedPythonFloat? e).isSome
   let boolean := ranks.any fun (e, _) => boolLiteralSyntax env e
   let double := ranks.any (·.2 == 4)
-  unless (integerTensor && (narrow || written)) || boolean || (named && narrow) || (double && ranks.any (·.2 != 4)) do return none
+  unless (integerTensor && (narrow || written)) || boolean || (named && narrow) || (double && ranks.any (·.2 != 4)) do return unchanged
   let join (r s : Nat) : Option Nat :=
     if r == 0 && s == 0 then none
     else if (r == 0 && s == 1) || (r == 1 && s == 0) then some 3
     else some (max r s)
-  let some first := join rx ry | return none
-  let some second := join rz first | return none
+  let some first := join rx ry | return unchanged
+  let some second := join rz first | return unchanged
   let step (e : TSyntax `tritonExpr) (source target : Nat) : MacroM (TSyntax `tritonExpr) := do
     if source == target then return e
     let type ← match target with
@@ -3781,7 +3789,8 @@ partial def expandFloatFunction (env : Env) (stx : TSyntax `tritonExpr) : MacroM
       if x'.dtype == .bf16 && numbers then
         return ← expandExpr env (← `(tritonExpr| tl.clamp(tl.cast($x, tl.float32), $lo, $hi)))
       -- A written integer is expanded as a real number. A small one needs no conversion.
-      let written := (literalInteger? x).any (·.natAbs > 2 ^ 11)
+      -- It meets the lower bound first, which is a floating tensor beside a floating upper bound.
+      let written := (literalInteger? x).any fun value => value.natAbs > 2 ^ 11 || (operandInteger? env lo).isSome
       match if written then DInfo.int else x'.dtype with
       | .real | .fp32 | .fp16 | .bf16 | .floatVar _ =>
           expandExpr env (← `(tritonExpr| tl.minimum(tl.maximum($x, $lo), $hi)))

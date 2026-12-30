@@ -3116,12 +3116,34 @@ def checkDescriptorRows (ctx : String) (rows : EOut) (element : Option (String �
       Macro.throwError (ctx ++ ": at least " ++ toString minCols ++ " columns are required, but got " ++
         toString n ++ "; Triton rejects this")
 
+/-- The offsets of a tensor descriptor in the address that `DescriptorInfo.blockAccess` or
+`rowAccess` wrote. -/
+partial def descriptorOffsets (address : Syntax) : List (TSyntax `tritonExpr) :=
+  match (⟨address⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| (tl.to_tensor($offset).to(tl.int64) + tl.arange(0, $_).to(tl.int64))) => [offset]
+  | _ => address.getArgs.toList.flatMap descriptorOffsets
+
+/-- Triton 3.7.1 takes scalars for the offsets, the shape and the strides of a tensor
+descriptor, also no tensor with one lane. -/
+def checkDescriptorScalar (expandExpr : ExprExpander) (env : Env) (ctx what : String)
+    (e : TSyntax `tritonExpr) : MacroM Unit := withRef e do
+  if (pythonConstant? e).isSome || certainPythonInteger env e || pythonBoolean env e then return
+  unless (← expandExpr env e).shape.eq SInfo.scalar do
+    Macro.throwErrorAt e (ctx ++ ": " ++ what ++ " must be a scalar; Triton rejects a tensor")
+
+def checkDescriptorOffsets (expandExpr : ExprExpander) (env : Env) (ctx : String) (address : Syntax) :
+    MacroM Unit := do
+  let offsets := descriptorOffsets address
+  if offsets.isEmpty then Macro.throwError (ctx ++ ": internal error: the address has no offset")
+  for offset in offsets do checkDescriptorScalar expandExpr env ctx "an offset" offset
+
 /-- A tensor-descriptor `load` or `gather`, already written as the masked
 load of the block's lanes. Triton 3.7.1 reads zero outside the tensor; the
 mask is the in-bounds condition. -/
 def expandDescriptorRead (expandExpr : ExprExpander) (env : Env)
     (last read : TSyntax `tritonExpr) (rows? : Option (TSyntax `tritonExpr)) : MacroM EOut := do
   let ctx := if rows?.isSome then "tensor descriptor gather" else "tensor descriptor load"
+  checkDescriptorOffsets expandExpr env ctx read
   let read' ← expandExpr env read
   let element ← descriptorElement env ctx read' read last
   -- The internal read carries `other=float("nan")` exactly for NaN padding.

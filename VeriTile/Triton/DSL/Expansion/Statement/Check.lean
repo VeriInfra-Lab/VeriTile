@@ -88,16 +88,31 @@ def expandCheckStatement (site : StatementSite) (otherwise : MacroM StatementOut
       let v' ← site.expandExpr site.env v
       unless v'.shape.sameLengths probe'.shape do
         Macro.throwErrorAt v (ctx ++ ": the value must have the descriptor's block shape; Triton rejects another")
+      let mut v := v
       if method != "store" && method != "scatter" then
-        -- Triton casts a stored value to the element type, and rejects an
-        -- atomic operand of another type.
-        let vAnnotated ← site.annotate v
-        let valueElement ← descriptorElement site.env ctx v' vAnnotated (← `(tritonExpr| 1024))
-        let valueElement := if v'.dtype == .real && v'.computeDType?.isNone then none else valueElement
-        let sameKind := (v'.dtype == probe'.dtype) ||
-          ([DInfo.int, .int32, .int8].contains v'.dtype && [DInfo.int, .int32, .int8].contains probe'.dtype)
-        unless sameKind && (valueElement.isNone || element.isNone || valueElement == element) do
-          Macro.throwError (ctx ++ ": the value must have the descriptor's element type; Triton rejects another")
+        -- Triton casts a stored value to the element type. It casts no operand of an
+        -- atomic, and compares the integer types by their widths only: the bits are the
+        -- operand, read with the sign of the element type.
+        let annotated ← site.annotate v
+        let known ← if v'.dtype == .real && v'.computeDType?.isNone then pure none
+          else descriptorElement site.env ctx v' annotated (← `(tritonExpr| 1024))
+        let integer (dtype : DInfo) (e : TSyntax `tritonExpr) : Option (String × Nat) :=
+          match integerType? site.env e with
+          | some (.tensor signed width) =>
+              if [DInfo.nat, .int, .int32, .int8].contains dtype then some (if signed then "i" else "u", width) else none
+          | _ => none
+        let reject : MacroM Unit := Macro.throwErrorAt v (ctx ++
+          ": the value must have the descriptor's element type, or be an integer of its width; Triton rejects another")
+        match integer v'.dtype annotated <|> known, element <|> integer probe'.dtype (← site.annotate probe) with
+        | some (cls, bits), some (elementCls, elementBits) =>
+            unless bits == elementBits && (cls == "f") == (elementCls == "f") do reject
+            if cls != "f" && cls != elementCls then
+              let type ← integerDTypeSyntax (elementCls == "i") bits
+              v ← `(tritonExpr| tl.cast($v:tritonExpr, $type:tritonDType))
+            else if cls == "f" && v'.dtype != probe'.dtype then reject
+        | _, _ =>
+            let signed := [DInfo.int, .int32, .int8]
+            unless v'.dtype == probe'.dtype || (signed.contains v'.dtype && signed.contains probe'.dtype) do reject
         if let some (cls, bits) := element then
           let allowed : Bool :=
             if method == "atomic_add" then

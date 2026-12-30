@@ -83,6 +83,40 @@ def resolveIndices (env : Env) (raw : Syntax) : MacroM Syntax := do
   let known ← foldPythonLiterals (← substitutePythonIntegers env raw)
   Constants.evaluate (constantKinds env) (← foldPythonLiterals (← chooseKnown known))
 
+/-- An expression without the parentheses around it. -/
+partial def withoutParentheses : TSyntax `tritonExpr → TSyntax `tritonExpr
+  | `(tritonExpr| ($e:tritonExpr)) => withoutParentheses e
+  | e => e
+
+/-- The names at a statement, for `Constants.writeLogic`. -/
+def logicNames (env : Env) : Constants.Names where
+  kinds := constantKinds env ++ ((env.map (·.1)).eraseDups.filterMap fun name =>
+    if (name.splitOn ": ").length > 1 then none
+    else if nameIsPythonInteger env name then some (name, .int)
+    else none)
+  boolTensor? e := some <| (numberTensor? e).isNone
+  tensorTruth? e := match numberTensor? e with
+    | some Bool.true => some <$> `(tritonExpr| ($e != 0.0))
+    | some Bool.false => some <$> `(tritonExpr| ($e != 0))
+    | none => return none
+where
+  /-- Whether a tensor of numbers holds floats; `none` for another expression. -/
+  numberTensor? (e : TSyntax `tritonExpr) : Option Bool :=
+    match integerType? env e with
+    | some type => if type == .bool then none else some Bool.false
+    | none => match withoutParentheses e with
+      | `(tritonExpr| $i:ident) => do
+          let (_, stored, _, _) ← env.find? (·.1 == i.getId.toString)
+          if [DInfo.real, .fp32, .fp16, .bf16].contains stored then some Bool.true else none
+      | _ => none
+
+/-- The part of a statement that Triton evaluates before the suites in it, with each
+`and` and `or` that gives a number written as a conditional expression. -/
+def resolveLogic (env : Env) (st : TSyntax `tritonStmt) : MacroM (TSyntax `tritonStmt) := do
+  let isLogic (raw : Syntax) : Bool := raw.isAtom && ["and", "or"].contains (raw.getAtomVal.trimAscii.toString)
+  unless (st.raw.find? isLogic).isSome do return st
+  return ⟨← Constants.writeLogic (logicNames env) Bool.false st.raw⟩
+
 /-- The part of a statement that Triton evaluates before the suites in it. -/
 partial def resolveStatement (env : Env) (st : TSyntax `tritonStmt) : MacroM (TSyntax `tritonStmt) := do
   -- The statement that gives an unrolled loop its index keeps its literal.
@@ -99,11 +133,6 @@ where
     for i in [0:args.size] do
       unless i > 0 && brace (i - 1) do out := out.set! i (← go args[i]!)
     return raw.setArgs out
-
-/-- An expression without the parentheses around it. -/
-partial def withoutParentheses : TSyntax `tritonExpr → TSyntax `tritonExpr
-  | `(tritonExpr| ($e:tritonExpr)) => withoutParentheses e
-  | e => e
 
 /-- The head of the error that asks for a loop to be written out: some iteration
 gives a number that the tensor beside it cannot hold, divides by zero or is not

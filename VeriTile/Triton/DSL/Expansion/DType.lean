@@ -148,9 +148,30 @@ def elementDTypeSyntax? (type : ElementType) : MacroM (Option (TSyntax `tritonDT
   | .int | .int32 | .nat => some <$> `(tritonDType| tl.int32)
   | .ptr | .blockPtr => return none
 
+/-- What `target` names where it is no scalar type: the block type of a block pointer
+at `P.dtype.element_ty`, and the pointer type of a tensor of pointers at
+`P.type.element_ty`. -/
+def typeOfNoElement? (env : Env) (target : Name) : Option String := do
+  let .str (.str pointer field) "element_ty" := target | none
+  let (_, stored, .dims dims, _) ← env.find? (·.1 == pointer.toString)
+  if stored == .blockPtr && ["dtype", "type"].contains field then some "a block type"
+  else if stored == .ptr && field == "type" && !dims.isEmpty then some "a pointer type"
+  else none
+
+/-- The element type of the block pointer whose block type `target` names. -/
+def blockElement? (env : Env) (target : Name) : Option ElementType := do
+  let .str (.str pointer _) _ := target | none
+  if typeOfNoElement? env target != some "a block type" then none
+  else match pointerType? env pointer.toString with
+    | some (.known type) => some type
+    | _ => none
+
 /-- The element type that `P.dtype.element_ty` or `P.type.element_ty` names,
 for a pointer `P` of the binding in force. -/
 def pointerCastTarget? (env : Env) (target : Name) : MacroM (Option (TSyntax `tritonDType)) := do
+  if let some what := typeOfNoElement? env target then
+    Macro.throwError ("`" ++ target.toString ++ "` is " ++ what ++ " here, and a scalar type is needed; \
+      name the element type of the pointer argument")
   match target with
   | .str (.str pointer "dtype") "element_ty" | .str (.str pointer "type") "element_ty" =>
       match pointerType? env pointer.toString with

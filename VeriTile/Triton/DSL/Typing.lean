@@ -410,6 +410,23 @@ def markFinishedLoopIndex (env : Env) (name : String) : Env :=
     (finishedLoopIndexKey name, .nat, .dims [], none) :: env
   else env
 
+/-- The key of the entry where the register of the index of a `tl.static_range` loop does
+not hold the number that the name has in Triton: a loop over it may have run no iteration
+and the number from before has a register of the other sign, or a loop over it stood in a
+`range` or `while` loop or under a runtime `if`, after which Triton goes back to the number
+from before. -/
+def unknownIndexKey (name : String) : String := "index of a static loop with no register: " ++ name
+
+def envIsUnknownIndex (env : Env) (name : String) : Bool :=
+  (env.find? fun entry => entry.1 == name || entry.1 == unknownIndexKey name).any (·.1 != name)
+
+/-- The key of the entry where the number of the index `name` is known and its register
+holds another one. -/
+def staleIndexKey (name : String) : String := "stale register of a loop index: " ++ name
+
+def envIsStaleIndex (env : Env) (name : String) : Bool :=
+  (env.find? fun entry => entry.1 == name || entry.1 == staleIndexKey name).any (·.1 != name)
+
 /-- The key of the entry placed in front of the environment where a block
 pointer variable can no longer be read (`BlockPointers`). As for a finished loop
 index, a later assignment makes the name readable again. -/
@@ -425,6 +442,9 @@ def markLostBlockPointer (env : Env) (name : String) : Env :=
 def lookupEnv (env : Env) (name : String) : MacroM (DInfo × SInfo) := do
   if envIsFinishedLoopIndex env name then
     Macro.throwError ("`" ++ name ++ "` was the index of a `range` loop that has ended; Triton leaves it undefined after the loop. Assign it before reading it")
+  if envIsUnknownIndex env name then
+    Macro.throwError ("`" ++ name ++ "` is the index of more than one `tl.static_range` loop, and the DSL has no register \
+      for the number that Triton takes here. Give one of these loops another index name")
   if envIsLostBlockPointer env name then
     Macro.throwError ("`" ++ name ++ "` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here, except one whose result nothing uses, which it removes and the DSL does not. Make one block pointer and choose its offsets, or use it inside the branch")
   match env.find? (fun entry => entry.1 == name) with
@@ -587,7 +607,7 @@ def floatLiteralKey (name : String) : String := "float literal: " ++ name
 an integer literal whose uses may be replaced by it. -/
 def envPythonInteger? : Env → String → Option Int
   | fact :: entry :: rest, name =>
-      if fact.1 == name then none
+      if fact.1 == name || fact.1 == finishedLoopIndexKey name || fact.1 == unknownIndexKey name then none
       else if entry.1 == name then
         if fact.1 == pythonIntegerKey name then
           match fact.2.2.1 with

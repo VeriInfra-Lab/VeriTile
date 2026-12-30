@@ -775,8 +775,9 @@ the form written out):
 - `a if c else b`, `and`, `or`, `not`, the builtins `max(a, b)` and
   `min(a, b)`, and `x is None`. `max` and `min` of constants are Python's;
   when one value is a tensor they are `tl.maximum` and `tl.minimum`, so of a
-  NaN and a number they give the number. `and` and `or` with a constant first operand
-  give the second operand or the constant, as Python does. Under a condition
+  NaN and a number they give the number. `and` and `or` give an operand, as in
+  Python: `b and 2.5` is 2.5 or False, `n or 3` is `n` or 3, and only two or
+  more tensors are joined to a Bool (`tests/lean/PythonLogicAndIndices.lean`). Under a condition
   that is a tensor, the branches of `a if c else b` must have one shape and
   one type; Triton rejects others. Under a constexpr condition Triton visits the
   chosen branch only; a Python integer there beside an int32 tensor in the other
@@ -814,7 +815,12 @@ the form written out):
   `with_triton_call` gives `Stmt.forLoop` (`forLoop_inv`) or `Stmt.forRange`
   (`forRange_inv`) when every bound is a constexpr.
 - `for i in tl.static_range(n):` is `Stmt.forLoop` with a Python integer as
-  its index. Unroll and pipeline attributes are not modeled.
+  its index. Unroll and pipeline attributes are not modeled. The index keeps
+  the number of the last iteration after the loop, and the number from before
+  where the loop runs no iteration; after a `range` or `while` loop or a
+  runtime `if` around the loop it has the number from before that statement.
+  The index of a `range` loop is undefined after the loop, and reading it is
+  rejected.
 - `for i in range(a, b, -c):` counts down from `a` by `c` while the
   index is above `b`, as Triton 3.7.1 lowers a negative constant step. A
   bound that is a signed value (`range(pid - 1)`, an int64 sum) gives a
@@ -1381,7 +1387,9 @@ Supported loads:
   register (`p = R + offs`, `p - n`) and a block pointer keep the element type
   of their base. It belongs to the binding in force: after `X = Y`,
   `p, q = q, p` or `p = X if F else Y` a load through the name has the type of
-  the pointer it is bound to there, and so has `p.dtype.element_ty`. Two paths
+  the pointer it is bound to there, and so has `p.dtype.element_ty`. That of a
+  block pointer is a block type: it equals no scalar type, and a conversion to it
+  takes a block of any shape to the element type but no scalar of another type. Two paths
   of a runtime `if`, and the entry and the end of a loop body, must agree on the
   full type (`int8` and `int32` are different), as in Triton. When a constant
   decides, each value of the constant is a program of its own and the rest of
@@ -1412,7 +1420,9 @@ Tensor descriptors:
   `padding_option="zero"` or `"nan"`. `base` is a pointer expression. Triton
   needs `block_shape` when it compiles the kernel, so a variable, a runtime
   argument or a call of a Triton function in it is rejected. The descriptor is
-  not a value: it must be bound to a name of its own, and its methods are
+  not a value: it must be bound to a name of its own. Offsets, `shape` and
+  `strides` are integer scalars, and a tensor or a Python float there is
+  rejected. The methods of a descriptor are
   resolved by that name. A descriptor passed as a kernel argument is not
   supported.
 - A descriptor access is the masked pointer access to the lanes of its block.
@@ -1431,7 +1441,8 @@ Tensor descriptors:
 - The checks are the ones Triton 3.7.1 makes when it compiles: 1 to 5
   dimensions, a last stride that is the literal 1, block dimensions that are
   powers of 2, at least 16 bytes in the last block dimension, no Bool element
-  type, a stored value of the block shape, an atomic value of the element type,
+  type, a stored value of the block shape, an atomic value of the element type
+  or an integer of its width (its bits are read with the sign of memory),
   `atomic_add` on uint32, int32, uint64, float32, float16 and bfloat16,
   the other atomics on 32-bit and 64-bit integers, and at least 8 rows and
   `32 // bitwidth * 8` columns for `gather` and `scatter`.
