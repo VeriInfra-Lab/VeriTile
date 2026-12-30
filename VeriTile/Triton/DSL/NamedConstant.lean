@@ -81,7 +81,28 @@ inductive PyExpr where
   | not (a : PyExpr)
   | toFloat (a : PyExpr)
   | extremum (largest : Bool) (a b : PyExpr)
-  deriving DecidableEq, Ord, Hashable, Repr
+  deriving DecidableEq, Hashable, Repr
+
+/-- The order of the constructors, then that of their parts. Lean's kernel evaluates it, as
+a proof about a rule needs (`Checked/`); a derived order of a recursive type is opaque there. -/
+def PyExpr.order : PyExpr → PyExpr → Ordering
+  | .name n k, .name m l => (Ord.compare n m).then (Ord.compare k l)
+  | .index n a b c, .index m d e f => (Ord.compare n m).then ((a.order d).then ((b.order e).then (c.order f)))
+  | .bool a, .bool b => Ord.compare a b
+  | .int a, .int b => Ord.compare a b
+  | .float a, .float b => Ord.compare a.toNat b.toNat
+  | .string a, .string b => Ord.compare a b
+  | .binary o a b, .binary p c d => (Ord.compare o p).then ((a.order c).then (b.order d))
+  | .compare o a b, .compare p c d => (Ord.compare o p).then ((a.order c).then (b.order d))
+  | .neg a, .neg b | .invert a, .invert b | .not a, .not b | .toFloat a, .toFloat b => a.order b
+  | .extremum l a b, .extremum m c d => (Ord.compare l m).then ((a.order c).then (b.order d))
+  | a, b => Ord.compare (rank a) (rank b)
+where
+  rank : PyExpr → Nat
+    | .name .. => 0 | .index .. => 1 | .bool _ => 2 | .int _ => 3 | .float _ => 4 | .string _ => 5 | .binary .. => 6
+    | .compare .. => 7 | .neg _ => 8 | .invert _ => 9 | .not _ => 10 | .toFloat _ => 11 | .extremum .. => 12
+
+instance : Ord PyExpr := ⟨PyExpr.order⟩
 
 namespace PyExpr
 
@@ -260,9 +281,16 @@ def insert (part : List PyExpr) (factor : Int) : Sum → Sum
 def add (a b : Sum) : Sum := a.foldl (fun all (part, n) => insert part n all) b
 def scale (n : Int) (a : Sum) : Sum := if n == 0 then [] else a.map fun (part, m) => (part, n * m)
 
+/-- The factors of a product in order. The sort of the library does not reduce in Lean's kernel. -/
+private def sorted (factors : List PyExpr) : List PyExpr := factors.foldr put []
+where
+  put (x : PyExpr) : List PyExpr → List PyExpr
+    | [] => [x]
+    | y :: rest => if Ord.compare x y != .gt then x :: y :: rest else y :: put x rest
+
 def mul (a b : Sum) : Sum :=
   a.foldl (init := []) fun all (x, n) => b.foldl (init := all) fun all (y, m) =>
-    insert ((x ++ y).mergeSort fun a b => Ord.compare a b != .gt) (n * m) all
+    insert (sorted (x ++ y)) (n * m) all
 
 /-- The number, and the rest. -/
 def split : Sum → Int × Sum

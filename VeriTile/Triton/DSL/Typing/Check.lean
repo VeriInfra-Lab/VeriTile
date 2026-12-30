@@ -293,6 +293,18 @@ structure Checked where
   /-- The kernel that is lowered, if it is not the one that was given. -/
   statements : Option (Array (TSyntax `tritonStmt))
 
+/-- What the walk reads of a kernel: the meaning of the names and of the Lean terms, and the
+Lean values of the named constants. -/
+structure Reading where
+  slots : List (Name × Family Slot)
+  terms : Std.HashMap String (Except String (Family Slot))
+  constants : NameMap Expr
+  statements : Array (TSyntax `tritonStmt)
+
+/-- `typed_kernel` (`Checked/Read.lean`) puts a function here, which gets each kernel that is
+elaborated meanwhile. -/
+initialize reader : IO.Ref (Option (Reading → TermElabM Unit)) ← IO.mkRef none
+
 /-- Throws the error of the kernel, if Triton rejects it for every value of its constants. -/
 def checkKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM Checked := do
   profileitM Exception "triton typing" (← getOptions) do
@@ -304,6 +316,7 @@ def checkKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM Checked :
       types := types.insert text <| match ← meaning constants value text with
         | .slot slot => .ok slot
         | .unreadable reason => .error reason
+  if let some read := ← reader.get then read { slots, terms := types, constants := ← constants.get, statements }
   let ctx : Context := { terms := types, unreadable }
   let state := walkKernel ctx slots statements.toList
   if let some failure := state.rejection? then
