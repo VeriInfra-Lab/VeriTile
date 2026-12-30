@@ -327,6 +327,103 @@ inspect their target separately from the expression being cast.
 `tests/lean/DTypeResolution.lean` covers accepted spellings, rejected lookalikes,
 constructor keyword order, and preservation of the fp32 compute projection.
 
+### DSL typing rules
+
+`DSL/Types.lean` holds the types of Triton 3.7.1 and its typing rules as pure
+functions: promotion, conversions, pointer offsets, memory operations,
+reductions, ranges, conditions, and the types of names after a branch or loop.
+Each rule names its place in the Triton source, and each error names the types
+of the operands. `DSL/PythonNumber.lean` and `DSL/PythonFloat.lean` compute with
+the numbers that Triton knows while it compiles. The walk below applies the rules to
+a kernel. The expansion itself reads only the one for the mask of an atomic
+(`Types.atomicMask`, called by `checkAtomicMask` in
+`DSL/Expansion/Statement/Sequence.lean`).
+
+The value of a named constant and the dtype of a dtype parameter are not known.
+A rule never assumes one: it asks (`DSL/NamedConstant.lean`), and its result
+(`Cases`) has an answer for each case. For example, `tl.cast(K, tl.int64,
+bitcast=True)` is an error if `K` fits 32 bits and compiles if it needs 64.
+`Cases.cases` lists the cases of one rule, each with the facts that it needs, and
+says that Triton rejects an operation only if every case is rejected. A caller
+cannot take the result without its conditions.
+
+Triton does not look at every part of a kernel, for example at an operand after
+a deciding constant. `boolOp`, `branch`, `conditional`, `staticFor` and
+`statements` therefore take a function that types an operand and call it only
+where Triton looks. They pass the types of the names to every arm and every loop
+body, so an arm never starts from what another arm left.
+
+The types of a whole kernel are not listed case by case. `DSL/Typing/Family.lean`
+has the table of a value over the named constants, an ordered decision diagram: the
+questions stand in one order, equal parts are there once, and a question that does
+not matter is left out. All comparisons of one integer constant are one question, with
+an answer for each interval between the numbers it is compared with, so a chain
+`n == 0`, `n == 1`, … takes one node. `DSL/Typing/State.lean` holds such a table for
+each name.
+After an `if` on a named constant it joins the two arms name by name, so the rest of
+the kernel is visited once, and forty independent conditions do not make 2^40 visits.
+An error is a part of the state, in a table for its place, and a kernel is rejected if
+every case has one. Only the tables that ask about the same constants are put together.
+
+What bounds the time:
+
+- An operation on two values takes at most the product of the sizes of their tables.
+  A table grows with the number of different types, not with the number of constants.
+- A Python number with more than 64 values, such as a sum of twenty conditional
+  numbers, counts as a constant of its own.
+- `tl.static_range` with an unknown count is visited until the types repeat: about three
+  visits, and at most 64. `x, y = y, x` repeats after two, and the table then asks
+  whether the count is odd. A known count is visited up to that point too. So loops
+  around each other multiply by two or three for each level, and by the count if a
+  known count is small and the body reads the index or changes a type each time.
+- The value of a Lean constant is read with a small part of the usual limits. A value
+  that takes longer, such as `(List.range 200).length`, counts as not known.
+- A `range` or `while` loop is visited twice at least, for a value that a later
+  iteration reads.
+
+A result may depend on an operation that the backend does not have. Triton removes an
+operation whose result reaches no effect: a write to memory, an atomic, a volatile
+load, `tl.device_print`, `tl.assume`, or a condition or bound that decides whether one
+of them runs. So the value carries this limit (`Trace`) through operations, names,
+joins and loops, and `TypeState.perform` makes it an error at the effect.
+
+`DSL/Typing/View.lean` says what an expression or a statement means, with one
+constructor for each meaning and not for each spelling. It covers every form of
+the grammar, also the forms that only the passes in front of the expansion write.
+
+`DSL/Typing/Walk.lean` goes through a kernel with these parts: `typeExpr` gives the
+type of an expression by the rule for its view, and `visit` the state after a
+statement. `DSL/Typing/Check.lean` reads the types of the names of the Lean context
+and throws the error at its place. `Expansion/Main.lean` calls it before the
+expansion, for `triton` and for every call form, so a kernel that Triton rejects for
+all values of its constants is rejected there and nowhere else. The walk changes
+nothing in the kernel. A kernel that fails for some values only passes, because the
+expansion does not read the types yet. Shapes are not a part of the walk: it asks
+only that a length or an axis is known while Triton compiles, and the expansion
+checks the numbers. A pointer without an element type is an error of the walk where
+Triton reads it in every case, and `requirePointerTypes` finds the others.
+The walk sees the text before the passes that drop something from it: the tests for
+`None` (`PythonForms.lower`), an annotation `K: tl.constexpr = …`, of which
+`tl.evaluated …` stays, and a number for an argument that a helper function does not
+read (`JitArguments.place`).
+`tests/lean/TypingWalk.lean` tests the walk.
+`tests/lean/TypingFamily.lean` tests the tables and states.
+`tests/lean/TypingView.lean` builds an example of every parser of `tritonExpr` and
+`tritonStmt` and fails if one has no view. A new parser in the form of a call needs
+at most a line in the table `View.functions`.
+
+An error has one of three kinds: Triton rejects the kernel; Triton compiles it
+only where its optimizer removes the operation; or it is a limit of the DSL,
+which says nothing about Triton. An error that arises for some constants only
+says for which.
+
+`tests/lean/TypingRules.lean` compares every rule with Triton's own answers in
+`tests/lean/TypingRulesData.lean`. In an environment with Triton 3.7.1,
+`python scripts/dsl/typing_table.py --write` rewrites that file and `--check`
+verifies it. It needs no GPU. `tests/lean/TypingRulesNamed.lean` puts named
+constants into the rules: for each of many values, the case that the value selects
+must give what the rule gives for the value itself.
+
 ### Dependency direction
 
 `Concurrency/Atomic` depends on `Launch.Composition` (it reuses

@@ -88,7 +88,7 @@ def negativeBF16 (X Y : RegionName) (B : Nat) : ComputeKernel :=
 def negativeBF16Reference (X Y : RegionName) (B : Nat) : ComputeKernel :=
   with_triton_call bf16Signature call_args [] in triton {
     x = tl.load(X + tl.arange(0, B))
-    y = tl.where(tl.arange(0, B) < B, x, (-float("inf")).to(tl.bfloat16))
+    y = tl.where(tl.arange(0, B) < B, x, tl.cast(-float("inf"), tl.bfloat16))
     tl.store(Y + tl.arange(0, B), y)
   }
 

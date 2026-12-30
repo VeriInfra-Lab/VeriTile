@@ -53,46 +53,46 @@ theorem bool_pointer_preserves_operand (input output : RegionName) :
     (boolPointer input output).surfaceBody.getLast? = some
       (.assign .bool [] "converted" (.alg (.ref .bool [] "finite"))) := rfl
 
-/-- error: `foo.to` is not defined -/
+/-- error: `foo` is not defined -/
 #guard_msgs in
 example := pointerTypeCase%[tl.int1] {
   converted = foo.to(unknown_target)
 }
 
-/-- error: pointer .type.element_ty cast needs a pointer with a declared element type -/
+/-- error: `container.output` is not defined -/
 #guard_msgs in
 example := pointerTypeCase%[tl.int1] {
   value = tl.load(input)
   converted = value.to(container.output.type.element_ty)
 }
 
-/-- error: pointer .type.element_ty cast needs a pointer with a declared element type -/
+/-- error: `missing` is not defined -/
 #guard_msgs in
 example := pointerTypeCase%[tl.int1] {
   value = tl.load(input)
   converted = value.to(missing.type.element_ty)
 }
 
-/-- error: finite helper and extern names cannot be rebound, aliased, or used outside direct calls -/
+/-- error: `_finitef` is not defined -/
 #guard_msgs in
 example := pointerTypeCase%[tl.int1] {
   converted = _finitef.to(output.type.element_ty)
 }
 
-/-- error: finite helper and extern names cannot be rebound, aliased, or used outside direct calls -/
+/-- error: `isfinite_func` is not defined -/
 #guard_msgs in
 example := pointerTypeCase%[tl.int1] {
   converted = isfinite_func.to(output.type.element_ty)
 }
 
-/-- error: finite helper and extern names cannot be rebound, aliased, or used outside direct calls -/
+/-- error: `_finitef` is not defined -/
 #guard_msgs in
 example := pointerTypeCase%[tl.int1] {
   value = tl.load(input)
   converted = value.to(_finitef.type.element_ty)
 }
 
-/-- error: finite helper and extern names cannot be rebound, aliased, or used outside direct calls -/
+/-- error: `isfinite_func` is not defined -/
 #guard_msgs in
 example := pointerTypeCase%[tl.int1] {
   value = tl.load(input)

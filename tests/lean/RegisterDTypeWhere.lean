@@ -173,7 +173,7 @@ example (X Z : RegionName) : ComputeKernel := triton (X : *fp32, Z : *i8) {
   r = x.to(z.type.element_ty)
 }
 
-/-- error: .to(foo.dtype): `foo` is not a tensor with a known type here -/
+/-- error: `foo` is not defined -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)

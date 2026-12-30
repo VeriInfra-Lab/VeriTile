@@ -442,10 +442,13 @@ partial def pythonConstant? : TSyntax `tritonExpr → Option (Bool × Int × Nat
       if ← literalTruth? c then pythonConstant? a else pythonConstant? b
   | _ => none
 where
+  /-- One of the two, unless it is a Bool. -/
   extremum (a b : TSyntax `tritonExpr) (first : Int → Int → Bool) : Option (Bool × Int × Nat) := do
-    let (floatA, n₁, _) ← pythonConstant? a
-    let (floatB, n₂, _) ← pythonConstant? b
-    if floatA || floatB then none else some (Bool.false, if first n₁ n₂ then n₁ else n₂, 1)
+    let (floatA, n₁, _) ← number a
+    let (floatB, n₂, _) ← number b
+    if floatA || floatB then none
+    else if (truth (if first n₁ n₂ then a else b)).isSome then none
+    else some (Bool.false, if first n₁ n₂ then n₁ else n₂, 1)
   integers (a b : TSyntax `tritonExpr) : Option (Int × Int) := do
     let (floatA, n₁, _) ← pythonConstant? a
     let (floatB, n₂, _) ← pythonConstant? b
@@ -1195,6 +1198,12 @@ def undecidedConditionKey (name : String) : String := "condition that decides th
 def undecidedPathPrefix (holds : Bool) : String :=
   if holds then "where the condition holds: " else "where the condition does not hold: "
 
+/-- Whether an entry says that the value of a variable from before it can no longer be read
+as it stands. Such an entry holds until the next binding of the variable, also with the
+entries of other variables in between. -/
+def isLossRecord (entry : String × DInfo × SInfo × Option DInfo) (name : String) : Bool :=
+  [finishedLoopIndexKey name, unknownIndexKey name, staleIndexKey name, lostBlockPointerKey name].contains entry.1
+
 /-- The newest binding of a variable, with the records in front of it. -/
 def newestBinding (env : Env) (name : String) : Env :=
   go env []
@@ -1204,7 +1213,7 @@ where
     | entry :: rest, records =>
         if entry.1 == name then (entry :: records).reverse
         else if entry.1.endsWith (": " ++ name) then go rest (entry :: records)
-        else go rest []
+        else go rest (records.filter (isLossRecord · name))
 
 /-- A new binding of `name` with that record. It keeps the binding that `name` has where
 `condition` holds, in `thenEnv`, and where it does not, in `elseEnv`: a statement that
@@ -1278,9 +1287,22 @@ def onEachPath {α : Type} (condition : Syntax) (check : Bool → MacroM α) : M
       | other => throw other
   return (← path Bool.true, ← path Bool.false)
 
+/-- The variables that a `range` loop in `new` left undefined: it may have no other entry
+there. -/
+def finishedIndices (new : Env) : List String :=
+  let key := finishedLoopIndexKey ""
+  ((new.filter (·.1.startsWith key)).map fun entry => (entry.1.drop key.length).toString).eraseDups
+
+/-- Whether a `range` loop has left its index undefined on only one of two paths. -/
+def finishedOnOnePath (thenEnv elseEnv : Env) : Bool :=
+  (finishedIndices (thenEnv ++ elseEnv)).any fun name =>
+    envIsFinishedLoopIndex thenEnv name != envIsFinishedLoopIndex elseEnv name
+
 /-- Whether two paths of an `if` on a compile-time condition leave a variable
-with different types: integers, floats, a Bool beside a number, other shapes. -/
+with different types: integers, floats, a Bool beside a number, other shapes. The index of
+a `range` loop that only one path has ended is undefined after that path. -/
 def leavesUndecidedVariable (thenEnv elseEnv : Env) (name : String) : Bool :=
+  if envIsFinishedLoopIndex thenEnv name != envIsFinishedLoopIndex elseEnv name then Bool.true else
   if undecidedVariable thenEnv name || undecidedVariable elseEnv name then
     -- Another condition may decide the type in the same way on both paths.
     let same (a b : String × DInfo × SInfo × Option DInfo) : Bool :=
@@ -2756,70 +2778,6 @@ where
   joined (a b : TSyntax `tritonExpr) (decides : Bool) : Bool :=
     let (first, second) := (mayBeConstantCondition env value a, mayBeConstantCondition env value b)
     if decides then first || second else first && second
-
-/-- Python divides two integers when Triton compiles the kernel, and has no
-quotient or remainder by zero and no shift by a negative count. Of a conditional
-expression under a condition that Triton knows then, it visits one branch, and of
-`and` and `or` the operands up to the first one that decides. With `everyBranch`
-both branches are read where the condition depends on a constexpr name. -/
-partial def rejectZeroDivision (env : Env) (stx : Syntax) (everyBranch : Bool := Bool.false) : MacroM Unit := do
-  let check (a b : TSyntax `tritonExpr) : MacroM Unit := do
-    if ((pythonConstant? a).isSome || certainPythonInteger env a) && (pythonConstant? b).any (·.2.1 == 0) then
-      Macro.throwErrorAt stx "division by zero: Python raises ZeroDivisionError when Triton compiles this"
-  -- The statements of a suite are read one by one.
-  let visit (stx : Syntax) : MacroM Unit := do
-    let args := stx.getArgs
-    for i in [0:args.size] do
-      unless i > 0 && args[i-1]!.isAtom && args[i-1]!.getAtomVal.trimAscii.toString == "{" do
-        rejectZeroDivision env args[i]! everyBranch
-  let joined (a b : TSyntax `tritonExpr) (isAnd : Bool) : MacroM Unit := do
-    rejectZeroDivision env a.raw everyBranch
-    match literalTruth? a with
-    | some first => if first == isAnd then rejectZeroDivision env b.raw everyBranch
-    | none =>
-        if mayBeKnown env a then
-          try rejectZeroDivision env b.raw everyBranch
-          catch _ => Macro.throwErrorAt b "Triton reads this operand, which divides by zero or shifts by a \
-            negative count, for some values of the constexpr names before it only; the DSL reads every operand"
-        else rejectZeroDivision env b.raw everyBranch
-  match (⟨stx⟩ : TSyntax `tritonExpr) with
-  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
-      rejectZeroDivision env c.raw everyBranch
-      match literalTruth? c with
-      | some first => rejectZeroDivision env (if first then a.raw else b.raw) everyBranch
-      | none => if everyBranch || !staticConditionSyntax env c then
-          rejectZeroDivision env a.raw everyBranch
-          rejectZeroDivision env b.raw everyBranch
-  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) => joined a b Bool.true
-  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) => joined a b Bool.false
-  | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) | `(tritonExpr| $a:tritonExpr % $b:tritonExpr)
-  | `(tritonExpr| $a:tritonExpr / $b:tritonExpr)
-  | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) =>
-      check a b
-      visit stx
-  | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
-      if certainPythonInteger env a && (literalInteger? b).any (· < 0) then
-        Macro.throwErrorAt stx "negative shift count: Python raises ValueError when Triton compiles this"
-      visit stx
-  | _ => visit stx
-
-/-- An `and` or `or` with a known value leaves no operand in the kernel, so a
-division by zero that Triton reads for some values of the constexpr names only
-could not take the value away. It is rejected. -/
-partial def rejectDroppedDivision (env : Env) (stx : Syntax) : MacroM Unit := do
-  let e : TSyntax `tritonExpr := ⟨stx⟩
-  let joined := match e with
-    | `(tritonExpr| $_:tritonExpr and $_:tritonExpr) | `(tritonExpr| $_:tritonExpr or $_:tritonExpr) => Bool.true
-    | _ => Bool.false
-  if joined && (literalTruth? e).isSome then
-    try rejectZeroDivision env stx (everyBranch := Bool.true)
-    catch _ => Macro.throwErrorAt stx "Triton reads this condition, which divides by zero or shifts by a \
-      negative count, for some values of the constexpr names only; the DSL knows its value and keeps no operand of it"
-  else
-    let args := stx.getArgs
-    for i in [0:args.size] do
-      unless i > 0 && args[i-1]!.isAtom && args[i-1]!.getAtomVal.trimAscii.toString == "{" do
-        rejectDroppedDivision env args[i]!
 
 /-- A Python integer whose value is not written in the kernel: a constexpr
 parameter or another Lean value, and arithmetic on these such as `S * D`. It

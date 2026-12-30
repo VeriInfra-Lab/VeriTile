@@ -54,14 +54,14 @@ def sigmoidFP64Spelled (X : RegionName) : ComputeKernel := triton (X : *fp64) {
 example (X : RegionName) :
     (sigmoidFP64 X).surfaceBody = (sigmoidFP64Spelled X).surfaceBody := rfl
 
-/-- error: tl.sigmoid: Triton accepts fp32 or fp64 operands only, got fp16; widen the operand with .to(tl.float32) -/
+/-- error: Triton rejects tl.sigmoid on fp16: it needs fp32 or fp64 -/
 #guard_msgs in
 def sigmoidFP16 (X : RegionName) : ComputeKernel := triton (X : *fp16) {
   x = tl.load(X)
   r = tl.sigmoid(x)
 }
 
-/-- error: tl.sigmoid: Triton accepts fp32 or fp64 operands only, got bf16; widen the operand with .to(tl.float32) -/
+/-- error: Triton rejects tl.sigmoid on bf16: it needs fp32 or fp64 -/
 #guard_msgs in
 def sigmoidBF16 (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)

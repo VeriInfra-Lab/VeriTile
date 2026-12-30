@@ -10,7 +10,7 @@ namespace VeriTile.Tests.BranchVariableTypes
 
 open VeriTile.Triton
 
-/-- error: if: `a` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
+/-- error: Triton rejects the values of `a` after this `if`: it is fp16 in one arm and fp32 in the other -/
 #guard_msgs (error) in
 example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X : *fp32) {
   n = tl.program_id(0)
@@ -21,7 +21,7 @@ example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X 
   tl.store(O, a * a)
 }
 
-/-- error: if: `a` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
+/-- error: Triton rejects the values of `a` after this `if`: it was fp32 before and becomes fp16 -/
 #guard_msgs (error) in
 example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X : *fp32) {
   n = tl.program_id(0)
@@ -72,7 +72,7 @@ fp32[], but the then block redefines it as fp64[]`), even when the two paths
 agree with each other. A constexpr `if` is resolved first and may change the
 type. -/
 
-/-- error: if: `a` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
+/-- error: Triton rejects the values of `a` after this `if`: it was fp32 before and becomes fp64 -/
 #guard_msgs (error) in
 example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   a = tl.load(X)
@@ -81,7 +81,7 @@ example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   tl.store(O, a + 1.0)
 }
 
-/-- error: if: `a` has one type or shape before this `if` and its then path gives it another; Triton rejects that even when both paths agree. Give it one type, for example with an explicit conversion -/
+/-- error: Triton rejects the values of `a` after this `if`: it was fp32 before and becomes fp16 -/
 #guard_msgs (error) in
 example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X : *fp32) {
   a = tl.load(X)
@@ -92,7 +92,7 @@ example (O H X : RegionName) : ComputeKernel := triton (O : *fp32, H : *fp16, X 
   tl.store(O, a)
 }
 
-/-- error: if: `a` has one type or shape before this `if` and its then path gives it another; Triton rejects that even when both paths agree. Give it one type, for example with an explicit conversion -/
+/-- error: Triton rejects the values of `a` after this `if`: it was fp32 before and becomes fp64 -/
 #guard_msgs (error) in
 example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   a = tl.load(X)
@@ -104,7 +104,7 @@ example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
 }
 
 /- An integer literal and a constexpr integer agree in type, and not with the value before. -/
-/-- error: if: `a` has one type or shape before this `if` and its then path gives it another; Triton rejects that even when both paths agree. Give it one type, for example with an explicit conversion -/
+/-- error: Triton rejects the values of `a` after this `if`: it was fp32 before and becomes int32 -/
 #guard_msgs (error) in
 example (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
   a = tl.load(X)
@@ -116,7 +116,7 @@ example (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
 }
 
 /- A variable new on both paths has one precision on both. -/
-/-- error: if: `z` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
+/-- error: Triton rejects the values of `z` after this `if`: it is fp32 in one arm and fp64 in the other -/
 #guard_msgs (error) in
 example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   x = tl.load(X)
@@ -188,7 +188,7 @@ def loadedBesideArithmetic (A O NR : RegionName) : ComputeKernel :=
       tl.store(O + o, y + z)
     }
 
-/-- error: if: `y` is an integer of one width on one path through this `if` and of another width on the other; Triton rejects that. Convert one of them explicitly -/
+/-- error: Triton rejects the values of `y` after this `if`: it was int32 before and becomes int64 -/
 #guard_msgs (error) in
 example (A O NR : RegionName) : ComputeKernel := triton (A : *i32, O : *i32, NR : *i32) {
   o = tl.arange(0, 8)
@@ -200,7 +200,7 @@ example (A O NR : RegionName) : ComputeKernel := triton (A : *i32, O : *i32, NR 
   tl.store(O + o, y)
 }
 
-/-- error: if: `y` is an integer of one width on one path through this `if` and of another width on the other; Triton rejects that. Convert one of them explicitly -/
+/-- error: Triton rejects the values of `y` after this `if`: it was int32 before and becomes int64 -/
 #guard_msgs (error) in
 example (A O NR : RegionName) : ComputeKernel := triton (A : *i32, O : *i32, NR : *i32) {
   o = tl.arange(0, 8)

@@ -354,7 +354,7 @@ example (I L : RegionName) :
 
 /-! ### Types on the paths -/
 
-/-- error: if: a conditional expression or an `and` or `or` with an atomic is an integer of one width on one path through this `if` and of another width on the other; Triton rejects that. Convert one of them explicitly -/
+/-- error: Triton rejects the values of a conditional expression or an `and` or `or` with an atomic after this `if`: it is int64 in one arm and int32 in the other -/
 #guard_msgs (error) in
 def branchWidths (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   v = tl.atomic_add(L, 1) if tl.load(I) > 1 else 3
@@ -374,7 +374,7 @@ def sameType (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L
   tl.store(L, y + x)
 }
 
-/-- error: if: `x` is an integer of one width on one path through this `if` and of another width on the other; Triton rejects that. Convert one of them explicitly -/
+/-- error: Triton rejects the values of `x` after this `if`: it was int64 before and becomes int32 -/
 #guard_msgs (error) in
 def literalNarrows (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
   x = tl.load(L)
@@ -383,7 +383,7 @@ def literalNarrows (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *
   tl.store(L, x)
 }
 
-/-- error: if: `x` is an integer of one width on one path through this `if` and of another width on the other; Triton rejects that. Convert one of them explicitly -/
+/-- error: Triton rejects the values of `x` after this `if`: it was int32 before and becomes int64 -/
 #guard_msgs (error) in
 def literalWidens (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
   x = 0
@@ -393,7 +393,7 @@ def literalWidens (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i
   tl.store(L, x)
 }
 
-/-- error: if: `x` is an integer of one width on one path through this `if` and of another width on the other; Triton rejects that. Convert one of them explicitly -/
+/-- error: Triton rejects the values of `x` after this `if`: it is int64 in one arm and int32 in the other -/
 #guard_msgs (error) in
 def pathsDiffer (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
   u = tl.load(L)
@@ -404,7 +404,7 @@ def pathsDiffer (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32
   tl.store(L, x)
 }
 
-/-- error: if: `x` is an integer of one width on one path through this `if` and of another width on the other; Triton rejects that. Convert one of them explicitly -/
+/-- error: Triton rejects the values of `x` after this `if`: it was int32 before and becomes int64 -/
 #guard_msgs (error) in
 def bothWiden (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
   x = 0

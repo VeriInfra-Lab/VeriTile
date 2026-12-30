@@ -1,5 +1,6 @@
 import VeriTile.Triton.DSL.SourceDType
 import VeriTile.Triton.DSL.ConstexprAnnotations
+import VeriTile.Triton.DSL.JitArguments
 
 /-! Compile-time integer aliases in a pasted body, made of the constexpr
 arguments and earlier aliases. The expansion of the kernel replaces the others,
@@ -46,7 +47,7 @@ private def futureAliases (body : List (TSyntax `tritonStmt)) : List Name :=
   body.filterMap fun stmt => ConstexprAnnotations.annotated? stmt.raw
 
 /-- The aliases are Lean lets outside the kernel IR, like the source's
-compile-time bindings. An annotation that is no natural number of constexpr
+compile-time bindings. The value stays in the body for the check of the types. An annotation that is no natural number of constexpr
 names stays in the body, and so does one of a name that a block annotates too. -/
 def prepare (constants aliases : List Name) (body : List (TSyntax `tritonStmt)) :
     MacroM (List (Ident × TSyntax `term) × List (TSyntax `tritonStmt)) := do
@@ -57,10 +58,14 @@ def prepare (constants aliases : List Name) (body : List (TSyntax `tritonStmt)) 
     | stmt :: tail => do
       if let `(tritonStmt| $name:ident : tl.constexpr = $value:tritonExpr) := stmt then
         let key := name.getId.eraseMacroScopes
+        let evaluated ← withRef stmt `(tritonStmt| tl.evaluated $value:tritonExpr)
+        if JitArguments.unreadPrefix.isPrefixOf key.toString then
+          let (bindings,tail) ← go aliases tail
+          return (bindings,evaluated::tail)
         if !blocks.contains key then
           if let some value := ← (expression (constants++aliases) value).run then
             let (bindings,tail) ← go (key::aliases) tail
-            return ((name,value)::bindings,tail)
+            return ((name,value)::bindings,evaluated::tail)
       checkRuntime (constants++aliases) stmt.raw
       let later := (futureAliases tail).filter (!blocks.contains ·)
       if let some name := (identifiers stmt.raw).find? later.contains then

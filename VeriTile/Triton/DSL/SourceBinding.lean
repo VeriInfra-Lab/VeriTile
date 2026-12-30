@@ -86,7 +86,7 @@ def isStaticRange (raw : Syntax) : Bool :=
 def hasElse (raw : Syntax) : Bool := raw.getArgs.any fun arg => atomText arg == "else"
 
 /-- Whether the statements assign `name` on every path. -/
-private partial def alwaysAssigns (name : Name) (statements : List Syntax) : Bool :=
+partial def alwaysAssigns (name : Name) (statements : List Syntax) : Bool :=
   statements.any fun st =>
     match suites st with
     | [] => (assignedNames st).contains name
@@ -136,51 +136,9 @@ private partial def staticFlag? (scope : Scope) (raw : Syntax) : MacroM (Option 
     | none => return none
   | _ => return none
 
-/-- Whether the text is a Python number: numbers and constexpr names under the
-operators and functions of Python. A call of anything else gives a tensor. -/
-private partial def isPythonNumber (scope : Scope) (raw : Syntax) : Bool := Id.run do
-  if raw.isIdent then
-    let name := raw.getId
-    return name.isAtomic &&
-      (scope.indices.contains name || !scope.runtime.contains name && !scope.pointers.contains name)
-  if raw.isAtom then
-    let text := atomText raw
-    return ["(", ")", ",", "+", "-", "*", "/", "//", "%", "**", "&", "|", "^", "~", "<<", ">>",
-        "if", "else", "<", "<=", ">", ">=", "==", "!=", "and", "or", "not",
-        "True", "False", "min(", "max(", "tl.cdiv(", "triton.cdiv(", "float("].contains text ||
-      (text.front.isDigit || text.front == '"')
-  let args := raw.getArgs
-  if raw.getKind == choiceKind then return isPythonNumber scope args[0]!
-  for i in [1:args.size] do
-    if args[i-1]!.isIdent && atomText args[i]! == "(" then return Bool.false
-  return args.all (isPythonNumber scope)
-
-private partial def withoutParentheses (e : TSyntax `tritonExpr) : TSyntax `tritonExpr := match e with
-  | `(tritonExpr| ($e:tritonExpr)) => withoutParentheses e
-  | _ => e
-
-/-- The value whose method `to` an expression calls. -/
-private def conversionReceiver? (raw : Syntax) : Option Syntax :=
-  if raw[0].isIdent && atomText raw[1] == "(" then
-    match raw[0].getId.eraseMacroScopes with
-    | .str receiver "to" => if receiver.isAnonymous then none else some (mkIdentFrom raw[0] receiver)
-    | _ => none
-  else if atomText raw[1] == "." && atomText raw[2] == "to" then some raw[0]
-  else none
-
-/-- `(2 * K).to(tl.float32)` of constexpr numbers, and `i.to(tl.float32)` of the
-index of a `tl.static_range` loop: Triton 3.7.1 has a Python number there, which
-has no members. -/
-private def rejectNumberMember (scope : Scope) (raw : Syntax) : MacroM Unit := do
-  if let some receiver := conversionReceiver? raw then
-    if isPythonNumber scope receiver then
-      let shown := (PythonSyntaxText.render (withoutParentheses ⟨receiver⟩)).trimAscii.toString
-      Macro.throwErrorAt raw s!"`{shown}` is a Python number in Triton, which has no members; write tl.cast({shown}, dtype)"
-
 /-- Put each constexpr that `raw` reads into the internal form. The name of a
 keyword argument reads nothing. -/
 private partial def bindConstants (scope : Scope) (raw : Syntax) : MacroM Syntax := withRef raw do
-  rejectNumberMember scope raw
   if ["num_stages", "loop_unroll_factor"].contains (atomText raw[0]) && raw[2].isIdent &&
       scope.runtime.contains raw[2].getId then
     Macro.throwErrorAt raw[2] s!"tl.range: `{atomText raw[0]}` is a number that Triton knows when it compiles the \
@@ -289,12 +247,15 @@ def isConstexprAnnotation (raw : Syntax) : Bool :=
 private partial def annotates (raw : Syntax) : Bool := isConstexprAnnotation raw || raw.getArgs.any annotates
 
 /-- The suite that Triton visits of an `if` whose conditions it knows, when they
-are written with numbers only. -/
+are written with numbers only. A Python float selects none: Triton rejects it as a
+condition, and so does the reader of the statement. -/
 def knownSuite? (raw : Syntax) : MacroM (Option (List Syntax)) := do
   unless atomText (raw.getArg 0) == "if" do return none
   let (conditions, last) := branches raw
   for (condition, suite) in conditions do
-    match literalTruth? ⟨← foldPythonLiterals condition⟩ with
+    let condition : TSyntax `tritonExpr := ⟨← foldPythonLiterals condition⟩
+    if floatCondition? [] condition == some Bool.true then return none
+    match literalTruth? condition with
     | some Bool.true => return some suite
     | some Bool.false => continue
     | none => return none
@@ -369,7 +330,7 @@ partial def checkConstexprs (bound : Bound) (statements : List Syntax) : MacroM 
       let paths ← (conditions.map (·.2) ++ [last]).mapM (checkConstexprs bound)
       let scope : Scope := {constants := [], runtime := bound.runtime}
       if conditions.all (isStatic scope ·.1) then
-        bound := {names := paths.flatMap (·.names), runtime := paths.flatMap (·.runtime)}
+        bound := {names := (paths.flatMap (·.names)).eraseDups, runtime := (paths.flatMap (·.runtime)).eraseDups}
       else
         let common := (paths.flatMap (·.runtime)).eraseDups.filter fun name =>
           paths.all (·.runtime.contains name)
@@ -496,82 +457,6 @@ private partial def bindCompound (outside inside : Scope) (raw : Syntax) : TermE
   return raw.setArgs out
 end
 
-/-- A place that reads a name without a value. -/
-structure UndefinedRead where
-  place : Syntax
-  /-- Whether some path to the place assigns the name. -/
-  onSomePath : Bool
-  /-- The name is assigned inside a compile-time `if` or an unrolled loop, which
-  can leave it without a value. -/
-  staticOnly : Bool := Bool.false
-
-/-- The names that an expression reads: a keyword, a function that is called and
-the names of types and operations are not among them. -/
-private partial def readsOf (raw : Syntax) : List Syntax :=
-  if raw.isIdent then [raw] else
-    let kind := raw.getKind.toString
-    if ["ScanOp", "DType", "Lean."].any (fun part => (kind.splitOn part).length > 1) then [] else
-      let args := raw.getArgs
-      if raw.getKind == choiceKind then readsOf args[0]! else
-        (List.range args.size).flatMap fun i =>
-          let called := args[i]!.isIdent && args[i]!.getId.isAtomic &&
-            (args[i+1]?.any fun next => atomText next == "(")
-          if called || Constants.isLabel args i then [] else readsOf args[i]!
-
-/-- The reads of names that have no value there, in the order of the text.
-`known name` holds for the names that the kernel gets from outside, and `runtime`
-are those among them that have no value when the kernel is compiled. -/
-partial def undefinedReads (known : Name → Bool) (runtime : List Name) (statements : List Syntax) :
-    List UndefinedRead :=
-  (go [] [] [] statements).1
-where
-  go (always static some' : List Name) (statements : List Syntax) :
-      List UndefinedRead × List Name × List Name × List Name := Id.run do
-    let mut always := always
-    let mut static := static
-    let mut some' := some'
-    let mut out := []
-    for st in statements do
-      let have' := always
-      let fixed := static
-      let maybe := some'
-      let missing (raw : Syntax) : List UndefinedRead := (readsOf raw).filterMap fun id =>
-        let name := id.getId.getRoot
-        if have'.contains name || ["tl", "triton", "libdevice"].contains name.toString || known name then none
-        else some {place := id, onSomePath := maybe.contains name, staticOnly := fixed.contains name}
-      let args := st.getArgs
-      let assigned := assignedNames st
-      match suites st with
-      | [] =>
-          match assignment? args with
-          | some (equal, operator) =>
-              let targets := args.extract 0 equal
-              if operator != "" then out := out ++ targets.toList.flatMap missing
-              out := out ++ (args.extract (equal + 1) args.size).toList.flatMap missing
-          | none => out := out ++ missing st
-          always := assigned ++ always
-      | inner =>
-          let index := (loopIndex? st).toList
-          let head := if index.isEmpty then header st else (header st).drop 2
-          out := out ++ head.flatMap missing
-          let results := inner.map fun suite => go (index ++ have') fixed maybe suite
-          out := out ++ results.flatMap (·.1)
-          let isIf := atomText (st.getArg 0) == "if"
-          let decided := if isIf then
-              (branches st).1.all (isStatic {constants := [], runtime := runtime ++ have' ++ fixed ++ maybe} ·.1)
-            else isStaticRange st
-          if isIf && hasElse st then
-            always := (assigned.filter fun name => results.all fun result => result.2.1.contains name) ++ always
-          -- A compile-time `if` or loop gives a name a value on every path
-          -- through the suite that gives it one there.
-          let fixedInside := assigned.filter fun name => results.any fun (_, always, static, _) =>
-            always.contains name || static.contains name
-          if decided then
-            static := fixedInside ++ static
-            some' := (assigned.filter (!fixedInside.contains ·)) ++ some'
-          else some' := assigned ++ some'
-    return (out, always, static, some')
-
 /-- The names that end the statements as the index of a finished loop: one of a
 `range` loop, or with `static` one of a `tl.static_range` loop. -/
 private partial def finishedIndices (static : Bool) (statements : List Syntax) : List Name :=
@@ -618,20 +503,6 @@ partial def checkFinishedIndices (runtime : List Name) (statements : List Syntax
     let inside := if isStaticRange st then runtime.filter (!index.contains ·) else index ++ runtime
     for suite in inner do checkFinishedIndices inside suite
     runtime := (assignedNames st).filter (fun name => !(isStaticRange st && index.contains name)) ++ inside
-
-/-- Whether `name` has a meaning in the surrounding Lean context. -/
-def isLeanName (context : LocalContext) (globals : List Name) (name : Name) : Bool :=
-  (context.findFromUserName? name).isSome || globals.contains name
-
-/-- The undefined reads of a body whose own arguments are `own`, of which
-`runtime` have no value when the kernel is compiled. -/
-def undefined (own runtime : List Name) (statements : List Syntax) : TermElabM (List UndefinedRead) := do
-  let context ← getLCtx
-  let mut globals := []
-  for name in ((statements.flatMap identifiers).map Name.getRoot).eraseDups do
-    unless (← resolveGlobalName name).isEmpty do globals := name :: globals
-  let found := globals
-  return undefinedReads (fun name => own.contains name || isLeanName context found name) runtime statements
 
 def isPointer (type : Expr) : Bool :=
   type.isConstOf ``RegionName || type.getAppFn.isConstOf ``Region

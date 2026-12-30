@@ -29,7 +29,7 @@ def explicitInteger (output : RegionName) (N : Nat) : ComputeKernel :=
 example (output : RegionName) (N : Nat) : copied output N = explicitInteger output N := by
   rfl
 
-/-- error: runtime integer division: a nonnegative integer does not combine with a float -/
+/-- error: Triton rejects `//` between int32 and the Python float 2.0: it needs integers, and the common type is fp32 -/
 #guard_msgs in
 example (output : RegionName) (N : Nat) : ComputeKernel :=
   with_triton_signature signature in triton {

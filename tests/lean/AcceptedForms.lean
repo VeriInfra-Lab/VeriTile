@@ -565,7 +565,7 @@ def conditionalShapes (X I : RegionName) : ComputeKernel := triton (X : *fp32, I
   r = x if i > 0 else 0.0
 }
 
-/-- error: conditional expression: under a condition that is a tensor the two branches must have one float type; Triton rejects this (inconsistent types) -/
+/-- error: Triton rejects `... if ... else ...` between fp32 and fp64: the arms are fp32 and fp64; cast one of them -/
 #guard_msgs (error) in
 def conditionalTypes (X D : RegionName) : ComputeKernel := triton (X : *fp32, D : *fp64) {
   x = tl.load(X)
@@ -573,7 +573,7 @@ def conditionalTypes (X D : RegionName) : ComputeKernel := triton (X : *fp32, D 
   r = x if x > 0 else d
 }
 
-/-- error: tl.cdiv: with a Bool divisor the dividend becomes a signed integer -/
+/-- error: Triton rejects tl.cdiv between uint8 and int1: int32 and int1 differ in signedness; cast one of them -/
 #guard_msgs (error, substring := true) in
 def ceilingByBool (V : RegionName) : ComputeKernel := triton (V : *u8) {
   v = tl.load(V)

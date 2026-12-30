@@ -288,7 +288,8 @@ private def namedLoadCast? (raw : Syntax) : MacroM (Option (TSyntax `tritonExpr)
 /-- Write the type in place of a query that names one: `x.to(i.dtype)` for an
 int32 tensor `i` is `x.to(tl.int32)`, and `x.to(p.dtype.element_ty)` converts to
 the element type of the pointer that `p` is at this statement. A load of that
-type already is unchanged. -/
+type already is unchanged. For a block pointer `p` the target is a block type, and Triton
+converts a block of any shape to its element type (`checkBlockTargets` has the scalars). -/
 partial def annotateCastTargets (env : Env) (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw ← match raw with
     | .node info kind args => pure (.node info kind (← args.mapM (annotateCastTargets env)))
@@ -297,6 +298,10 @@ partial def annotateCastTargets (env : Env) (raw : Syntax) : MacroM Syntax := wi
   unless load?.isSome || isNamedCast raw do return raw
   let some target := methodCastTargetName? ⟨raw⟩ | return raw
   let value : TSyntax `tritonExpr := load?.getD ⟨raw[0]⟩
+  let castTarget? (env : Env) (target : Name) : MacroM (Option (TSyntax `tritonDType)) :=
+    match blockElement? env target with
+    | some type => elementDTypeSyntax? type
+    | none => castTarget? env target
   -- A number has no method `.to`: `tl.cast` makes it a tensor first.
   let number := match withoutParentheses value with
     | `(tritonExpr| tl.__number($inner:tritonExpr)) => inner
@@ -364,7 +369,8 @@ partial def annotateLoadStorage (regions : Inference.RegionDTypes) (raw : Syntax
   | _ => return raw
 
 /-- A Bool offset of a pointer is 0 or 1: Triton 3.7.1 extends an offset of an
-unsigned type or of int1 with zeros. -/
+unsigned type or of int1 with zeros. Python's `False` is 0; `True` is an int1 number, which
+is -1 there, and stays without a value. -/
 partial def annotateBoolOffsets (env : Env) (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw ← match raw with
     | .node info kind args => pure (.node info kind (← args.mapM (annotateBoolOffsets env)))
@@ -373,13 +379,16 @@ partial def annotateBoolOffsets (env : Env) (raw : Syntax) : MacroM Syntax := wi
     (Inference.pointerElementType? (Inference.pointersInForce env) e).isSome
   let isBool (e : TSyntax `tritonExpr) : MacroM Bool := do
     return operandInteger? env ⟨← annotateLoadStorage (Inference.pointersInForce env) e.raw⟩ == some .bool
+  let isFalse (e : TSyntax `tritonExpr) : Bool := boolLiteralSyntax env e && literalTruth? e == some Bool.false
   if let `(tritonStmt| $p:ident += $offset:tritonExpr) := (⟨raw⟩ : TSyntax `tritonStmt) then
     unless isPointer (← `(tritonExpr| $p:ident)) do return raw
+    if isFalse offset then return (← withRef raw `(tritonStmt| $p:ident += 0)).raw
     unless ← isBool offset do return raw
     return (← withRef raw `(tritonStmt| $p:ident += ($offset:tritonExpr).to(tl.int32))).raw
   match (⟨raw⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| $p:tritonExpr + $offset:tritonExpr) =>
       unless isPointer p do return raw
+      if isFalse offset then return (← withRef raw `(tritonExpr| $p:tritonExpr + 0)).raw
       unless ← isBool offset do return raw
       return (← withRef raw `(tritonExpr| $p:tritonExpr + ($offset:tritonExpr).to(tl.int32))).raw
   | _ => return raw
@@ -1396,9 +1405,14 @@ private def elementTypeTest? (env : Env) (raw : Syntax) : MacroM (Option Bool) :
   let equal := raw.getKind == ``tritonElementTypeIs
   unless equal || raw.getKind == ``tritonElementTypeIsNot do return none
   let target := raw[0].getId.eraseMacroScopes
+  -- The type of a pointer is no scalar type either.
+  let pointer := match target with
+    | .str name "dtype" => (env.find? (·.1 == name.toString)).any fun entry => entry.2.1 == .ptr || entry.2.1 == .blockPtr
+    | _ => Bool.false
+  if pointer || (typeOfNoElement? env target).isSome then return some !equal
   let some type ← castTarget? env target
-    | Macro.throwErrorAt raw ("the DSL cannot tell the type that `" ++ target.toString ++
-        "` names here: declare the pointer in the header")
+    | Macro.throwErrorAt raw ("the DSL does not support this test of `" ++ target.toString ++
+        "`; compare the element type of a pointer, as in `X.dtype.element_ty == tl.float32`")
   let text (dtype : Syntax) : String := (dtype.find? (·.isAtom)).elim "" (·.getAtomVal.trimAscii.toString)
   let (left, right) := (text type.raw, text raw[2])
   -- A type parameter stands for a floating type.
@@ -1642,8 +1656,26 @@ def choiceConditions (env : Env) (st : TSyntax `tritonStmt) : List (TSyntax `tri
 them each operation whose type depends on one is a statement of its own first. -/
 def maxStatementConditions : Nat := 2
 
-/-- The most conditions that are tried where a choice may not be what is wrong. -/
-def maxTriedConditions : Nat := 6
+/-- The most paths that are tried where a choice may not be what is wrong. -/
+def maxTriedPaths : Nat := 64
+
+/-- The paths through the choices on constexprs in the head of a statement, or more: a chain
+of `n` choices, each under the other branch of the one before, has `n + 1` of them, and `n`
+choices side by side have `2 ^ n`. One condition decides its choices together. -/
+def choicePathCount (env : Env) (st : TSyntax `tritonStmt) : Nat :=
+  let rec paths (fuel : Nat) (raw : Syntax) : Nat := match fuel with
+    | 0 => maxTriedPaths + 1
+    | fuel + 1 =>
+        let below (raw : Syntax) : Nat := raw.getArgs.foldl (init := 1) fun count part => count * paths fuel part
+        match (⟨raw⟩ : TSyntax `tritonExpr) with
+        | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+            if staticConditionSyntax env c || compileTimeConstant env c then
+              paths fuel c.raw * (paths fuel a.raw + paths fuel b.raw)
+            else below raw
+        | _ => below raw
+  let conditions := (choiceConditions env st).length
+  let written := (statementHead st.raw).foldl (init := 1) fun count part => count * paths 1000 part
+  if conditions ≤ maxTriedPaths.log2 then min written (2 ^ conditions) else written
 
 /-- A statement with choices on constexprs, for each value of one condition: that of the
 choice at `choice?` where it is given, or the first. Triton compiles only the chosen
@@ -1654,6 +1686,9 @@ def choicePaths? (env : Env) (st : TSyntax `tritonStmt) (choice? : Option Syntax
   let conditions := choiceConditions env st
   let own? := choice?.bind fun choice => (choicesConditions env choice).find? fun c => conditions.any (·.raw == c.raw)
   let some condition := own? <|> conditions.head? | return none
+  -- A condition that is a Python float on some path, which Triton rejects, is decided itself first.
+  let condition := if floatCondition? env condition == some Bool.false then condition
+    else ((choicesConditions env condition).head?).getD condition
   let path (holds : Bool) : MacroM (TSyntax `tritonStmt) := do
     let head := (statementHead st.raw).length
     let mut args := st.raw.getArgs
@@ -2007,19 +2042,62 @@ partial def separateLoadCasts (regions : Inference.RegionDTypes) (raw : Syntax) 
         fp_downcast_rounding=$m:str))).raw
   | _ => return raw
 
+/-- A type of a tensor in Triton, told from the others: the carrier and the width of an
+integer, `none` for a float. -/
+private def typeKey (stored : DInfo) (integer? : Option (Bool × Nat)) (float64 : Bool) : DInfo × Option (Bool × Nat) :=
+  match integer?, stored with
+  | some type, _ => (.int, some type)
+  | none, .int | none, .int32 | none, .nat => (.int, some (Bool.true, 32))
+  | none, .int8 => (.int, some (Bool.true, 8))
+  | none, .real | none, .fp32 => (if float64 then .real else .fp32, none)
+  | none, other => (other, none)
+
+mutual
+
+/-- Triton converts no scalar to a block type, such as `p.dtype.element_ty` of a block
+pointer `p`. A scalar that has the element type already is returned as it is. -/
+partial def checkBlockTargets (env : Env) (fpSource : FPSourceContext) (raw : Syntax) : MacroM Unit := withRef raw do
+  let load? ← namedLoadCast? raw
+  let target? := if load?.isSome || isNamedCast raw then methodCastTargetName? ⟨raw⟩ else none
+  let some type := target?.bind (blockElement? env) |
+    for arg in raw.getArgs do checkBlockTargets env fpSource arg
+  let value : TSyntax `tritonExpr := load?.getD ⟨raw[0]⟩
+  let number := match withoutParentheses value with
+    | `(tritonExpr| tl.__number($inner:tritonExpr)) => inner
+    | bare => bare
+  let wanted := typeKey type.carrier type.integer? type.float64
+  let found ← if isPythonNumber env number then
+      pure <| if pythonBoolean env number then typeKey .bool none Bool.false
+        else if certainPythonInteger env number then typeKey .int none Bool.false else typeKey .fp32 none Bool.false
+    else do
+      let value ← annotateExpression env fpSource value
+      let out ← expandExpr env value
+      unless out.shape.eq SInfo.scalar do return
+      let integer? := match integerType? env value with
+        | some (.tensor signed width) => some (signed, width)
+        | _ => none
+      pure (typeKey out.dtype (if [DInfo.nat, .int, .int32, .int8].contains out.dtype then integer? else none)
+        (out.computeDType? == some .real))
+  unless found == wanted do
+    Macro.throwError ("`" ++ ((target?.map (·.toString)).getD "") ++ "` is a block type here, and Triton converts no scalar \
+      to it; name the element type of the pointer argument")
+
 /-- An expression with the conversions and the element types that the pointers in
 force give it: a query of a type becomes the type, and each load names the
 element type that it reads. Every expression of a statement passes here,
 the condition before a `return` included. -/
-def annotateExpression (env : Env) (fpSource : FPSourceContext) (e : TSyntax `tritonExpr) :
+partial def annotateExpression (env : Env) (fpSource : FPSourceContext) (e : TSyntax `tritonExpr) :
     MacroM (TSyntax `tritonExpr) := do
   let pointers := Inference.pointersInForce env
   checkExplicitLoadDTypes pointers e.raw
+  checkBlockTargets env fpSource e.raw
   let raw ← annotateBoolOffsets env (← separateLoadCasts pointers (← annotateCastTargets env e.raw))
   unless fpSource.legacyPointerCasts do checkElementCasts env raw
   let raw ← annotateLoadStorage pointers raw
   let raw ← annotateMachineLoadCasts pointers raw
   let raw ← annotateFloatingLoadStorage pointers raw
   return ⟨← annotateIntegerLoads pointers raw⟩
+
+end
 
 end VeriTile.Triton.DSL

@@ -94,7 +94,7 @@ example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   tl.store(p, tl.reshape(x, [4, 2]))
 }
 
-/-- error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly -/
+/-- error: Triton rejects tl.store of fp32 to a block pointer to int32: the value is fp32 and memory holds int32; cast the value -/
 #guard_msgs in
 example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
@@ -103,7 +103,7 @@ example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   tl.store(p, m.to(tl.float32))
 }
 
-/-- error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly -/
+/-- error: Triton rejects tl.store of int1 to a block pointer to int32: the value is int1 and memory holds int32; cast the value -/
 #guard_msgs in
 example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
@@ -112,7 +112,7 @@ example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   tl.store(p, m > 0)
 }
 
-/-- error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly -/
+/-- error: Triton rejects tl.store of the Python float 2.5 to a block pointer to int32: the value is fp32 and memory holds int32; cast the value -/
 #guard_msgs in
 example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))
@@ -121,7 +121,7 @@ example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   tl.store(p, 2.5)
 }
 
-/-- error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly -/
+/-- error: Triton rejects tl.store of int64 to a block pointer to int32: the value is int64 and memory holds int32; cast the value -/
 #guard_msgs in
 example (A O : RegionName) : ComputeKernel := triton (A : *i32, O : *i32) {
   x = tl.load(A + tl.arange(0, 8))

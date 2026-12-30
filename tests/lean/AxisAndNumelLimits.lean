@@ -20,7 +20,7 @@ def numProgramsAxis (A : RegionName) : ComputeKernel := triton (A : *fp32) {
   p = tl.num_programs(3)
 }
 
-/-- error: tl.arange: 2097152 elements exceed Triton's maximum of 1048576: Triton rejects this -/
+/-- error: Triton rejects tl.arange from the Python integer 0 to the Python integer 2097152: a block has at most 1048576 elements -/
 #guard_msgs in
 def longArange (A : RegionName) : ComputeKernel := triton (A : *fp32) {
   o = tl.arange(0, 2097152)

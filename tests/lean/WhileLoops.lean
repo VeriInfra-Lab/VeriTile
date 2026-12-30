@@ -280,7 +280,7 @@ def scans (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 
 /-! ## Rejected, as Triton rejects them -/
 
-/-- error: loop: `p` is pointer<fp32> before the loop and pointer<fp64> after its body; Triton rejects that in a `range` or `while` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal -/
+/-- error: Triton rejects the change of `p` in this loop: it is a pointer to fp32 before the loop and becomes a pointer to fp64 -/
 #guard_msgs (error) in
 def pointerChanges (X D I : RegionName) : ComputeKernel :=
   triton (X : *fp32, D : *fp64, I : *i32) {
@@ -292,7 +292,7 @@ def pointerChanges (X D I : RegionName) : ComputeKernel :=
   tl.store(p, 1.0)
 }
 
-/-- error: loop: `p` is pointer<int32> before the loop and pointer<int64> after its body; Triton rejects that in a `range` or `while` loop, and a `tl.static_range` loop that does it is expanded only when its count is a literal -/
+/-- error: Triton rejects the change of `p` in this loop: it is a pointer to int32 before the loop and becomes a pointer to int64 -/
 #guard_msgs (error) in
 def pointerChangesInRange (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   p = I
@@ -329,7 +329,7 @@ def constexprCondition (I : RegionName) (n : Nat) : ComputeKernel := triton (I :
   tl.store(I, i)
 }
 
-/-- error: while: the condition must be a Bool; Triton rejects a number here -/
+/-- error: Triton rejects int32 as the condition of `while`: it must be an int1 tensor, such as a comparison -/
 #guard_msgs (error) in
 def integerCondition (I : RegionName) : ComputeKernel := triton (I : *i32) {
   i = tl.load(I)
@@ -338,7 +338,7 @@ def integerCondition (I : RegionName) : ComputeKernel := triton (I : *i32) {
   tl.store(I, i)
 }
 
-/-- error: while: the condition must be a Bool; Triton rejects a number here -/
+/-- error: Triton rejects fp32 as the condition of `while`: it must be an int1 tensor, such as a comparison -/
 #guard_msgs (error) in
 def floatCondition (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)

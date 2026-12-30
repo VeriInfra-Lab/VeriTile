@@ -59,7 +59,7 @@ def noAxis : ComputeKernel := triton {
   v, i = tl.min(x, return_indices=True)
 }
 
-/-- error: tl.min tuple binding requires `return_indices=True` -/
+/-- error: Triton rejects this assignment: 2 names take the parts of a tuple, and the value is fp32 -/
 #guard_msgs (error) in
 def notIndices : ComputeKernel := triton {
   x = tl.zeros([4, 8], dtype=tl.float32)

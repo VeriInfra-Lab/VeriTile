@@ -44,7 +44,7 @@ example (X : RegionName) :
           (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x"))))
         (.intToReal (.floatToInt (some .fp32) .real 64 (.ref .real [] "x")))))))) := rfl
 
-/-- error: tl.floor: Triton accepts fp32 or fp64 operands only -/
+/-- error: Triton rejects tl.math.floor on bf16: it needs fp32 or fp64 -/
 #guard_msgs in
 def narrowFloor (X : RegionName) : ComputeKernel := triton (X : *bf16) {
   x = tl.load(X)

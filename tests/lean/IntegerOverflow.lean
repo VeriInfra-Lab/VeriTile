@@ -308,7 +308,7 @@ def accumulated (A B : RegionName) : ComputeKernel := triton (A : *i8, B : *i8) 
   a = tl.load(A + i[None, :])
   b = tl.load(B + i[:, None])
   acc = tl.zeros([1, 1], dtype=tl.int32)
-  acc = tl.dot(a, b, acc)
+  acc = tl.dot(a, b, acc, out_dtype=tl.int32)
 }
 
 /-- The fused accumulator sum is an int32 result that wraps. -/

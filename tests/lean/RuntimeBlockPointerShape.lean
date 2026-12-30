@@ -59,7 +59,7 @@ example (X : RegionName) :
     }).surfaceBody.head? =
       some (.assign .blockPtr [2] "bp" (.alg (.makeBlockPtrDyn X (.constNat 0) [8] [2] [1] [0]))) := rfl
 
-/-- error: tl.make_block_ptr shape: an entry must be an integer; Triton rejects another -/
+/-- error: Triton rejects fp32 as a shape or stride of tl.make_block_ptr: it needs an integer -/
 #guard_msgs (error) in
 def floatEntry (X : RegionName) : ComputeKernel := triton (X : *fp32, N : fp32) {
   bp = tl.make_block_ptr(X, shape=(N,), strides=(1,), offsets=(0,), block_shape=(2,), order=(0,))

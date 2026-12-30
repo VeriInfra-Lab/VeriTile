@@ -93,7 +93,7 @@ def byParameter (X : RegionName) (J : Nat) : ComputeKernel := triton (X : *fp32)
   tl.store(X + o, t[J])
 }
 
-/-- error: the tuple `t` used as a value: read a component with `t[0]` or unpack it -/
+/-- error: Triton rejects tl.store of (fp32, int32) to a pointer to fp32: (fp32, int32) is not a tensor or a number -/
 #guard_msgs (error) in
 def asValue (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
@@ -102,7 +102,7 @@ def asValue (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   tl.store(X + o, t)
 }
 
-/-- error: 3 names for a tuple of 2 values: Python rejects this -/
+/-- error: Triton rejects this assignment: 3 names take the 2 parts of a tuple -/
 #guard_msgs (error) in
 def wrongCount (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
@@ -111,7 +111,7 @@ def wrongCount (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   a, b, c = t
 }
 
-/-- error: index out of range for the tuple `t` of 2 values -/
+/-- error: Triton rejects (fp32, int32) indexed by the Python integer 2: the tuple has no such part -/
 #guard_msgs (error) in
 def outOfRange (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
@@ -120,7 +120,7 @@ def outOfRange (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   r = t[2]
 }
 
-/-- error: `x` is not a tuple: Triton rejects unpacking a tensor -/
+/-- error: Triton rejects this assignment: 2 names take the parts of a tuple, and the value is fp32 -/
 #guard_msgs (error) in
 def notATuple (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   o = tl.arange(0, 4)
@@ -237,7 +237,7 @@ def partlyKnown (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) 
   tl.store(L, 3)
 }
 
-/-- error: `x` holds a tuple on one path of this statement and another kind of value, or a tuple of another length, on another path; Triton rejects this. Use another name -/
+/-- error: Triton rejects the values of `x` after this `if`: it was (int32, int32) before and becomes int32 -/
 #guard_msgs (error) in
 def bothUnknown (L : RegionName) : ComputeKernel := triton (L : *i64) {
   p = tl.program_id(0)
@@ -341,7 +341,7 @@ example (L : RegionName) (n : Nat) : (manyConditions L n).surfaceBody.length = 4
 
 /- A function of Triton returns a tensor also for numbers, so this condition is
 not known when Triton compiles the kernel. -/
-/-- error: `x` holds a tuple on one path of this statement and another kind of value, or a tuple of another length, on another path; Triton rejects this. Use another name -/
+/-- error: Triton rejects the values of `x` after this `if`: it was (int32, int32) before and becomes int32 -/
 #guard_msgs (error) in
 def tensorCondition (L : RegionName) : ComputeKernel := triton (L : *i64) {
   x = (4, 2)

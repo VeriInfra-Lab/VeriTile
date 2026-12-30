@@ -33,7 +33,7 @@ def onIntsExplicit (I X O : RegionName) (B : Nat) : ComputeKernel :=
 example (I X O : RegionName) (B : Nat) :
     (onInts I X O B).surfaceBody = (onIntsExplicit I X O B).surfaceBody := rfl
 
-/-- error: tl.inline_asm_elementwise: an operand that is not a 32-bit integer; the assembly adds its bit pattern, which is modelled only for int32 and uint32 operands -/
+/-- error: Triton rejects the operand fp32 of `add.u32`: it needs an integer of 32 bits -/
 #guard_msgs in
 def onFloats (I X O : RegionName) (B : Nat) : ComputeKernel :=
   with_triton_signature signature in triton {

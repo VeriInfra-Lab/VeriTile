@@ -47,25 +47,25 @@ example (X H I U : RegionName) : (stores X H I U).surfaceBody[4]? = some
       (.maskOther (.lt .nat .scalarR (.ref .nat [4] "o") (.constNat 2))
         (.broadcast (.constNat 44) [4]))))) := rfl
 
-/-- error: tl.arange: the length 6 is not a power of 2: Triton rejects this -/
+/-- error: Triton rejects tl.arange from the Python integer 0 to the Python integer 6: the length is not a power of two -/
 #guard_msgs (error) in
 def oddLength : ComputeKernel := triton {
   o = tl.arange(0, 6)
 }
 
-/-- error: tl.arange: the end must be greater than the start: Triton rejects this -/
+/-- error: Triton rejects tl.arange from the Python integer 4 to the Python integer 4: the end must be greater than the start -/
 #guard_msgs (error) in
 def emptyRange : ComputeKernel := triton {
   o = tl.arange(4, 4)
 }
 
-/-- error: tl.arange: each bound must lie in [0, 2^32): Triton rejects this (arange must fit in int32) -/
+/-- error: Triton rejects tl.arange from the Python integer -4 to the Python integer 4: both ends must lie between 0 and 4294967295 -/
 #guard_msgs (error) in
 def negativeStart : ComputeKernel := triton {
   o = tl.arange(-4, 4)
 }
 
-/-- error: tl.arange: each bound must lie in [0, 2^32): Triton rejects this (arange must fit in int32) -/
+/-- error: Triton rejects tl.arange from the Python integer 4294967296 to the Python integer 4294967300: both ends must lie between 0 and 4294967295 -/
 #guard_msgs (error) in
 def wideBounds : ComputeKernel := triton {
   o = tl.arange(4294967296, 4294967300)
@@ -101,7 +101,7 @@ def largeFull : ComputeKernel := triton {
   z = tl.full([1024, 2048], 0.0, dtype=tl.float32)
 }
 
-/-- error: tl.arange: 2097152 elements exceed Triton's maximum of 1048576: Triton rejects this -/
+/-- error: Triton rejects tl.arange from the Python integer 0 to the Python integer 2097152: a block has at most 1048576 elements -/
 #guard_msgs (error) in
 def largeRange : ComputeKernel := triton {
   o = tl.arange(0, 2097152)
@@ -213,7 +213,7 @@ def flipBelowRank : ComputeKernel := triton {
   g = tl.flip(x, -3)
 }
 
-/-- error: runtime integer division: Triton rejects this operator on a floating operand -/
+/-- error: Triton rejects `//` between fp32 and fp32: it needs integers, and the common type is fp32 -/
 #guard_msgs (error) in
 def floatFloorDiv : ComputeKernel := triton {
   x = tl.zeros([4], dtype=tl.float32)
@@ -221,7 +221,7 @@ def floatFloorDiv : ComputeKernel := triton {
   z = x // y
 }
 
-/-- error: `&`: Triton rejects this operator on a floating operand -/
+/-- error: Triton rejects `&` between fp32 and fp32: it needs integers, and the common type is fp32 -/
 #guard_msgs (error) in
 def floatBitAnd : ComputeKernel := triton {
   x = tl.zeros([4], dtype=tl.float32)
@@ -229,7 +229,7 @@ def floatBitAnd : ComputeKernel := triton {
   z = x & y
 }
 
-/-- error: `<<`: Triton rejects this operator on a floating operand -/
+/-- error: Triton rejects `<<` between fp32 and fp32: it needs integers, and the common type is fp32 -/
 #guard_msgs (error) in
 def floatShift : ComputeKernel := triton {
   x = tl.zeros([4], dtype=tl.float32)
@@ -237,7 +237,7 @@ def floatShift : ComputeKernel := triton {
   z = x << y
 }
 
-/-- error: boolean ~: Triton rejects this operator on a floating operand -/
+/-- error: Triton rejects `~` on fp32: it needs an integer -/
 #guard_msgs (error) in
 def floatInvert : ComputeKernel := triton {
   x = tl.zeros([4], dtype=tl.float32)

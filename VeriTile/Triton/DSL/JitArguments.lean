@@ -179,8 +179,16 @@ private partial def placeInBlock (constants : List Name) (name : Name) (value : 
     Assign the parameter to another name first"
 end
 
+private partial def identifiers (raw : Syntax) : List Name :=
+  if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap identifiers
+
+/-- A number that the function does not read is a constexpr with a name that begins
+like this. -/
+def unreadPrefix : String := "__veritile_unread_"
+
 /-- The statements of the call with each number at the reads of its parameter.
-`constants` are the names that Triton knows in the caller. -/
+`constants` are the names that Triton knows in the caller. Triton computes also a
+number that nothing reads, so one stands before the statements. -/
 def place (constants : List Name) (numbers : List (Name × TSyntax `tritonExpr))
     (statements : Array (TSyntax `tritonStmt)) : MacroM (Array (TSyntax `tritonStmt)) := do
   let known := numbers.map (·.1) ++ constants
@@ -202,6 +210,11 @@ def place (constants : List Name) (numbers : List (Name × TSyntax `tritonExpr))
         | some i => statements.splitAt (i + 1)
         | none => ([], statements)
       return before ++ only.raw :: (← `(tritonStmt| $id:ident = $value:tritonExpr)).raw :: after
-  return (placed.map (⟨·⟩)).toArray
+  let read := statements.toList.flatMap (identifiers ·.raw)
+  let unread ← (numbers.filter fun (name, value) => !read.contains name && isConstant constants value.raw).mapM
+    fun (name, value) => do
+      let id := mkIdent (.mkSimple (unreadPrefix ++ name.toString))
+      `(tritonStmt| $id:ident : tl.constexpr = $value:tritonExpr)
+  return unread.toArray ++ (placed.map (⟨·⟩)).toArray
 
 end VeriTile.Triton.DSL.JitArguments

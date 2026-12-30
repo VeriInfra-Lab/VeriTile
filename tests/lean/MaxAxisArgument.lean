@@ -26,9 +26,7 @@ def elementwise (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   m = tl.maximum(a, b)
 }
 
-/--
-error: tl.max: the axis must be an integer constant; the element-wise operation on two tensors is tl.maximum(a, b)
--/
+/-- error: `b` is fp32, and Triton needs this value while it compiles the kernel -/
 #guard_msgs in
 def twoTensors (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   a = tl.load(X + tl.arange(0, 4))

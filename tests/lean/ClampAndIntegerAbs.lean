@@ -35,7 +35,7 @@ example (X : RegionName) :
           (.castFloat .bf16 .fp32 (.ref .bf16 [] "x")) (.constFloat .fp32 0.0)))
         (.constFloat .fp32 1.0)))) := rfl
 
-/-- error: tl.clamp: Triton clamps floating values only; an integer operand needs a floating bound or .to(tl.float32) -/
+/-- error: Triton rejects tl.clamp of int32 to the Python integer 0 and the Python integer 1: it computes in a float type, and the common type is int32 -/
 #guard_msgs in
 def clampInt (X : RegionName) : ComputeKernel := triton (X : *i32) {
   x = tl.load(X)

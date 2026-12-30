@@ -124,7 +124,7 @@ private partial def substitute (parameter : Name) (argument : Ident) (raw : Synt
     | _ => Bool.false
   let zero : MacroM (TSyntax `tritonExpr) := do
     let dtype : TSyntax `term := ⟨mkIdent (argument.getId.eraseMacroScopes ++ `dtype)⟩
-    `(tritonExpr| (0.0).to($dtype:term))
+    `(tritonExpr| (tl.__number(0.0)).to($dtype:term))
   -- Promote only a zero whose neighbouring tensor fixes its type. A bare
   -- integer return keeps its integer type at the call-assignment boundary.
   if let `(tritonExpr| $value:tritonExpr > 0) := raw then

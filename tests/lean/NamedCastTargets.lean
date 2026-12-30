@@ -104,7 +104,7 @@ def sameTypeExplicit (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y 
 example (X Y : RegionName) :
     (sameType X Y).surfaceBody = (sameTypeExplicit X Y).surfaceBody := rfl
 
-/-- error: .to(Q.dtype.element_ty): `Q` is not a pointer with a declared element type here -/
+/-- error: `Q` is not defined -/
 #guard_msgs (error) in
 def unknownPointer (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)

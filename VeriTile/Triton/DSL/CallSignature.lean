@@ -14,6 +14,7 @@ import VeriTile.Triton.DSL.RawBodyDTypeControl
 import VeriTile.Triton.DSL.RawBodyNestedLoads
 import VeriTile.Triton.DSL.RangeForms
 import VeriTile.Triton.DSL.SourceBinding
+import VeriTile.Triton.DSL.PythonSyntaxText
 import VeriTile.Triton.DSL.BodyReader
 import VeriTile.Triton.DSL.ElaborationErrors
 import Lean
@@ -127,7 +128,7 @@ private partial def normalizeRawBody (parserEnv : Environment) (raw : Syntax) : 
       unless isAttribute || (← dtypeSyntaxOfName? name).isSome do return raw
       match Parser.runParserCategory parserEnv `tritonExpr
           ("(" ++ receiver.toString ++ ").to(" ++ name.toString ++ ")") with
-      | .ok expression => return expression
+      | .ok expression => return PythonSyntaxText.relocate raw expression
       | .error message => Macro.throwErrorAt raw message
   | `(tritonExpr| tl.zeros(($dims:tritonExpr,*))) =>
       return (← `(tritonExpr| tl.zeros([$dims,*]))).raw
@@ -454,7 +455,6 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
         liftMacroM <| RangeForms.rejectRuntimeCounts runtime st.raw
       discard <| liftMacroM <| SourceBinding.checkConstexprs
         {names := names.map Name.mkSimple, runtime} (stmts.toList.map (·.raw))
-      let undefined ← SourceBinding.undefined ((names ++ moduleNames).map Name.mkSimple) runtime (stmts.toList.map (·.raw))
       let changed := (constants.map Name.mkSimple).filter assigned.contains
       let flags ← (constants.map Name.mkSimple).filterM fun name => do
         let some decl := (← getLCtx).findFromUserName? name | return Bool.false
@@ -566,10 +566,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
         return (⟨← PythonConstants.lower stmt.raw⟩ : TSyntax `tritonStmt)
       let (reads, writes) := Metadata.blockRegions stmts.toList
       for region in reads ++ writes do
-        let `(term| $id:ident) := region
-          | throwErrorAt region "call signature requires named external pointer parameters"
-        unless (pointers.map Prod.fst ++ floatingPointers.map Prod.fst).contains id.getId.eraseMacroScopes.toString do
-          throwErrorAt region "pointer parameter {id} is missing from the call signature"
+        unless region.raw.isIdent do throwErrorAt region "call signature requires named external pointer parameters"
       for (regions,ports) in [(reads,readPorts),(writes,writePorts)] do
         unless ports.isEmpty do
           for region in regions do
@@ -605,10 +602,10 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
           declarations := declarations.push (← `(tritonStmt| tl.region $id:ident = storage_dtype($dtype:ident)))
           dtypeBindings := dtypeBindings ++ [(name,⟨dtype.raw⟩)]
         for (name, kind) in scalars do
-          if values.any (fun p => p.1.toString == name) then continue
-          if kind matches .i32 then
+          let bound := values.any fun p => p.1.toString == name
+          if !bound && kind matches .i32 then
             Macro.throwError "int32 runtime arguments require an explicit call_args binding"
-          if kind matches .u32 | .u64 then
+          if !bound && kind matches .u32 | .u64 then
             Macro.throwError "unsigned runtime arguments require an explicit integer_args binding"
           let id := mkIdent (Name.mkSimple name)
           let dtName := match kind with
@@ -616,7 +613,8 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
             | .i32 => `tl.int32 | .u32 => `tl.uint32 | .u64 => `tl.uint64
           let some dt ← dtypeSyntaxOfName? dtName
             | Macro.throwError "unsupported scalar dtype"
-          declarations := declarations.push (← `(tritonStmt| tl.param $id:ident : $dt:tritonDType))
+          declarations := declarations.push (← if bound then `(tritonStmt| tl.bound_argument $id:ident : $dt:tritonDType)
+            else `(tritonStmt| tl.param $id:ident : $dt:tritonDType))
         RawBodyDTypeControl.emit dtypeBindings (fun selected => do
           let mut body := selected
           for (name, kind) in pointers do
@@ -638,7 +636,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
         let term ← liftMacroM <| storageBindings.reverse.foldlM (init:=term) fun body (name,value) =>
           `(let $name:ident : FloatDType := $value:term; $body:term)
         let term : TSyntax `term := ⟨← specializeRanges (constants.map Name.mkSimple) [] term.raw⟩
-        ElaborationErrors.explained assigned undefined (← getRef) raw (elabTerm term expected)
+        ElaborationErrors.explained assigned bound.toList (← getRef) raw (elabTerm term expected)
       let result ← elaborate term
       let result ← if fp32Values then do
         synthesizeSyntheticMVarsNoPostponing

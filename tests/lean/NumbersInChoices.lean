@@ -269,7 +269,7 @@ example (X : RegionName) (b : Bool) : (triton (X : *fp32) {
         (.intToReal (.intRequire (.constBool Bool.false) (.constInt 0)))))) .none]
     (triton (X : *fp32) { tl.store(X, 0.1 / 2) }).surfaceBody] := rfl
 
-/-- error: division by zero: Python raises ZeroDivisionError when Triton compiles this -/
+/-- error: Triton rejects `/` between the Python float 0.1 and the Python integer 0: division by zero -/
 #guard_msgs in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) { tl.store(X, 0.1 / 0) }
 
@@ -455,14 +455,19 @@ example (G : RegionName) (b : Bool) : ((triton (G : *fp64) {
 
 /-- `tl.clamp` takes no integers, `tl.broadcast_to` no number, and int32 no 3000000000. -/
 example (I X : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32, X : *fp32) {
-  i = tl.load(I)
-  x = tl.load(X)
-  tl.store(X, tl.clamp(i, 0 if b else 0.5, 5))
-  v = tl.broadcast_to(x if b else 0.1, [4])
-  tl.store(X, i + (3000000000 if b else 0.5))
+  tl.store(X, tl.clamp(tl.load(I), 0 if b else 0.5, 5))
 }
 
-/-- error: tl.store: the value does not have the element type of the block pointer; Triton does not convert it and rejects this. Convert it explicitly -/
+example (X : RegionName) (b : Bool) : ComputeKernel := triton (X : *fp32) {
+  x = tl.load(X)
+  v = tl.broadcast_to(x if b else 0.1, [4])
+}
+
+example (I X : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32, X : *fp32) {
+  tl.store(X, tl.load(I) + (3000000000 if b else 0.5))
+}
+
+/-- error: Triton rejects tl.store of fp16 to a block pointer to fp64: the value is fp16 and memory holds fp64; cast the value. This is so if `b` is true; Triton rejects the kernel in every other case too -/
 #guard_msgs in
 example (H G : RegionName) (b : Bool) : ComputeKernel := triton (H : *fp16, G : *fp64) {
   h = tl.load(H + tl.arange(0, 4))
@@ -542,7 +547,7 @@ example (T L : RegionName) : (triton (T : *i1, L : *i64) {
     tl.store(L, t.to(tl.uint32) // 3000000000)
   }).surfaceBody := rfl
 
-/-- error: runtime integer division: Triton rejects `/`, `//` and `%` between a Bool, which is unsigned, and a signed integer. Convert one of them explicitly -/
+/-- error: Triton rejects `//` between int1 and the Python integer 5: int1 and int32 differ in signedness; cast one of them -/
 #guard_msgs in
 example (T L : RegionName) : ComputeKernel := triton (T : *i1, L : *i64) {
   t = tl.load(T)
@@ -561,21 +566,21 @@ example (T L : RegionName) (b : Bool) : (triton (T : *i1, L : *i64) {
         tl.store(L, tl.cdiv(t, 4000000000))
   }).surfaceBody := rfl
 
-/-- error: tl.cdiv: with a Bool divisor the dividend becomes a signed integer, and Triton rejects a signed integer divided by a Bool. Convert the divisor with .to(...) -/
+/-- error: Triton rejects tl.cdiv between the Python integer 3000000000 and int1: int32 holds only -2147483648 to 2147483647 -/
 #guard_msgs in
 example (T L : RegionName) : ComputeKernel := triton (T : *i1, L : *i64) {
   t = tl.load(T)
   tl.store(L, tl.cdiv(3000000000, t))
 }
 
-/-- error: runtime integer division: Triton rejects `/`, `//` and `%` between a Bool, which is unsigned, and a signed integer. Convert one of them explicitly -/
+/-- error: Triton rejects `//` between int1 and the Python integer 5000000000: int1 and int64 differ in signedness; cast one of them -/
 #guard_msgs in
 example (T L : RegionName) : ComputeKernel := triton (T : *i1, L : *i64) {
   t = tl.load(T)
   tl.store(L, t // 5000000000)
 }
 
-/-- error: Python integer 99999999999999999999 is outside 64 bits and cannot be a Triton value: Triton rejects this -/
+/-- error: Triton rejects `&` between int1 and the Python integer 99999999999999999999: the integer does not fit 64 bits -/
 #guard_msgs in
 example (T L : RegionName) : ComputeKernel := triton (T : *i1, L : *i64) {
   t = tl.load(T)

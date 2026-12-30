@@ -482,6 +482,15 @@ value, and uses keep its FP32/FP64 precision or signed Int64 type. Source does
 not write it. -/
 syntax "tl.param " ident " : " tritonDType : tritonStmt
 
+/-- The type of a run-time argument whose value stands in the body already. Only the
+walk of the types (`Typing/Walk.lean`) reads it: `x.to(n.dtype)` names the argument. -/
+syntax (name := tritonBoundArgument) "tl.bound_argument " ident " : " tritonDType : tritonStmt
+
+/-- A value that Python computes and that no statement of the kernel reads: that of a
+constexpr which a pass has put where it is read, or an argument that a helper function
+leaves alone. Only the walk of the types reads it. -/
+syntax (name := tritonEvaluated) "tl.evaluated " tritonExpr : tritonStmt
+
 /-- Source ABI metadata for a preceding direct external Int/Nat scalar binding.
 It supplies no value and emits no execution statement. RandomProfile rejects
 annotations on arbitrary computed values and invalidates them on reassignment. -/

@@ -9,6 +9,7 @@ import VeriTile.Triton.DSL.Expansion.Statement.Assignment
 import VeriTile.Triton.DSL.Expansion.Statement.Memory
 import VeriTile.Triton.DSL.Expansion.Statement.Check
 import VeriTile.Triton.DSL.Expansion.Statement.ControlFlow
+import VeriTile.Triton.DSL.Types
 
 open Lean
 open Lean.Elab
@@ -29,21 +30,6 @@ def loopSuite? (loop : Syntax) : Option (Bool × List (TSyntax `tritonStmt)) := 
   let place ← args.findIdx? (word · == "{")
   let suite ← args[place + 1]?
   return (first == "while", suite.getArgs.toList.map (⟨·⟩))
-
-/-- Reject an atomic whose `mask` is a Python value: Triton makes no tensor of it. -/
-def rejectKnownAtomicMask (env : Env) (call : Syntax) : MacroM Unit := do
-  let name := if call[0].isAtom then call[0].getAtomVal.trimAscii.toString else ""
-  unless name.startsWith "tl.atomic_" do return
-  let rec masks (fuel : Nat) (raw : Syntax) : List Syntax := match fuel with
-    | 0 => []
-    | fuel + 1 =>
-        if raw.isOfKind nullKind || raw.isOfKind groupKind then raw.getArgs.toList.flatMap (masks fuel)
-        else if raw.getNumArgs == 3 && raw[0].isIdent && raw[0].getId.eraseMacroScopes == `mask then [raw[2]]
-        else []
-  for mask in call.getArgs.toList.flatMap (masks 4) do
-    if !isNoneMask ⟨mask⟩ && compileTimeConstant env ⟨mask⟩ then
-      Macro.throwErrorAt mask ((name.dropEnd 1).toString ++ ": the mask is known when the kernel is compiled; an \
-        atomic takes a tensor, and Triton rejects this")
 
 /-- Reject a loop that carries a block pointer which Triton cannot replace by its
 offsets. `all` is for a `while` loop, where every carried one is such a pointer;
@@ -133,7 +119,9 @@ where
     else if ["for", "tl.for", "tl.static_range"].contains (word st) then
       let index := st[1].getId
       let static := isStaticLoop st
-      (index, static) :: (if static then ((suites st).flatMap afterSuite).filter (·.1 != index) else [])
+      -- The body may leave the index of a loop inside it under the same name.
+      let body := if static then (suites st).flatMap afterSuite else []
+      (index, static && body.lookup index != some Bool.false) :: body.filter (·.1 != index)
     else if ["if", "tl.if"].contains (word st) then
       let paths := (suites st).map afterSuite
       -- What the statement itself assigns is not in the environment.
@@ -146,6 +134,229 @@ where
         | [yes, no] => yes.filter fun (name, constexpr) => !constexpr && no.lookup name == some Bool.false
         | _ => []
     else []
+
+/-- `st` may give a tensor descriptor an entry of its shape or its strides
+(`descriptorCreation?`), which must be a scalar number. Triton converts an entry of the
+shape to int32, which changes a large number of a wider or an unsigned type; the result
+is the statement with that conversion. -/
+def descriptorExtent (env : Env) (st : TSyntax `tritonStmt) : MacroM (TSyntax `tritonStmt) := do
+  let `(tritonStmt| $target:ident = $e:tritonExpr) := st | return st
+  let name := target.getId.eraseMacroScopes.toString
+  unless name.startsWith "__desc_" && !name.endsWith "_base" do return st
+  let isShape := (name.splitOn "_shape_").length > 1
+  let entry := match e with
+    | `(tritonExpr| tl.to_tensor($entry:tritonExpr).to(tl.int64)) | `(tritonExpr| tl.cast($entry:tritonExpr, tl.int64)) => entry
+    | _ => e
+  let ctx := "tl.make_tensor_descriptor"
+  if (pythonConstant? entry).any (·.1) || (isPythonNumber env entry && !certainPythonInteger env entry && !pythonBoolean env entry) then
+    Macro.throwErrorAt entry (ctx ++ ": an entry of the shape or the strides must be an integer; Triton rejects a Python float")
+  if let some value := literalInteger? entry then
+    if isShape && !(-(2 ^ 31) ≤ value && value < 2 ^ 31) then
+      Macro.throwErrorAt entry (ctx ++ s!": Triton holds an entry of the shape in int32, and {value} does not fit")
+  checkDescriptorScalar expandExpr env ctx "an entry of the shape or the strides" entry
+  match integerType? env entry with
+  | some (.tensor signed width) =>
+      if isShape && (width > 32 || (width == 32 && !signed)) then
+        `(tritonStmt| $target:ident = tl.cast(tl.cast($entry:tritonExpr, tl.int32), tl.int64))
+      else return st
+  | _ => return st
+
+/-- The register of the index of the kept `tl.static_range` loops over `name` in `st`;
+`none` where they differ. -/
+partial def staticIndexCarrier? (st : Syntax) (name : Name) : Option DInfo :=
+  match (carriers st).eraseDups with
+  | [carrier] => some carrier
+  | _ => none
+where
+  carriers (raw : Syntax) : List DInfo :=
+    let args := raw.getArgs
+    let own := if isStaticLoop raw && raw[1].isIdent && raw[1].getId == name then
+        let header := args.toList.takeWhile fun arg => !(arg.isAtom && arg.getAtomVal.trimAscii.toString == "{")
+        let signed := header.any fun arg =>
+          arg.isAtom && ["ascending", "descending"].contains (arg.getAtomVal.trimAscii.toString)
+        [if signed then DInfo.int else DInfo.nat]
+      else []
+    own ++ args.toList.flatMap carriers
+
+/-- An index in `indices` whose number before `st` is not in the register that the kept
+loops over it in `st` have: the name, the same number in their register, and the
+environment with it. A negative number has no natural register. -/
+def convertedIndex? (st : Syntax) (indices : List (Name × Bool)) (env : Env) :
+    MacroM (Option (String × DInfo × TSyntax `term × Env)) :=
+  indices.findSomeM? fun (index, constexpr) => do
+    let name := index.toString
+    let known := envPythonInteger? env name
+    unless constexpr && (known.isSome || envIsPythonIndex env name) do return none
+    let some before := env.find? (·.1 == name) | return none
+    let some carrier := staticIndexCarrier? st index | return none
+    let converted := (name, carrier, SInfo.scalar, none) :: env
+    if before.2.1 == carrier then
+      -- The register may hold the number of another loop.
+      let some value := known.filter fun _ => envIsStaleIndex env name | return none
+      let literal := Syntax.mkNumLit (toString value.natAbs)
+      let term ← if carrier == .nat then `(Op.constNat $literal)
+        else if value < 0 then `(Op.constInt (-$literal)) else `(Op.constInt $literal)
+      return some (name, carrier, term, markPythonInteger value converted)
+    match before.2.1 == .nat, carrier == .nat, known with
+    | Bool.true, Bool.false, some value =>
+        let literal := Syntax.mkNumLit (toString value)
+        return some (name, carrier, ← `(Op.constInt $literal), markPythonInteger value converted)
+    | Bool.true, Bool.false, none =>
+        let register := Syntax.mkStrLit name
+        return some (name, carrier, ← `(Op.castNatToInt (Op.ref TileDType.nat [] $register)), markPythonIndex converted)
+    | Bool.false, Bool.true, some value =>
+        if value < 0 then return none
+        let literal := Syntax.mkNumLit (toString value)
+        return some (name, carrier, ← `(Op.constNat $literal), markPythonInteger value converted)
+    | _, _, _ => return none
+
+/-- The condition under which the kept `tl.static_range` loop `st` runs an iteration. One with
+a written count does. -/
+def staticLoopRuns? (st : Syntax) : MacroM (Option (TSyntax `tritonExpr)) := do
+  match (⟨st⟩ : TSyntax `tritonStmt) with
+  | `(tritonStmt| for $_:ident in tl.static_range($($n:term)) { $_* })
+  | `(tritonStmt| tl.static_range $_:ident in $($n:term) { $_* }) =>
+      some <$> `(tritonExpr| $(($n : Nat)) != 0)
+  | `(tritonStmt| for $_:ident in tl.static_range($n:num) { $_* })
+  | `(tritonStmt| tl.static_range $_:ident in $n:num { $_* }) => some <$> `(tritonExpr| $n:num != 0)
+  | `(tritonStmt| tl.static_range $_:ident in $($start:term), $($stop:term), $($_:term) { $_* }) =>
+      some <$> `(tritonExpr| $(($start : Nat)) < $(($stop : Nat)))
+  | `(tritonStmt| tl.static_range $_:ident in ascending $($start:term), $($stop:term), $($_:term) { $_* }) =>
+      some <$> `(tritonExpr| $(($start : Int)) < $(($stop : Int)))
+  | `(tritonStmt| tl.static_range $_:ident in descending $($start:term), $($stop:term), $($_:term) { $_* }) =>
+      some <$> `(tritonExpr| $(($start : Int)) > $(($stop : Int)))
+  | _ => return none
+
+/-- Whether the body of the loop `st` gives `name` a value in an assignment. -/
+partial def assignsInBody (name : Name) (st : Syntax) : Bool :=
+  let args := st.getArgs
+  args.any (assignsInBody name) || (args.size ≥ 3 && args[0]!.isIdent && args[0]!.getId == name &&
+    args[1]!.isAtom && args[1]!.getAtomVal.trimAscii.toString.endsWith "=")
+
+/-- The register types of the assignments to `name` in the lowered statement `term`. -/
+partial def assignedRegisters (name : String) (term : Syntax) : List DInfo :=
+  let own := if term.isOfKind ``Lean.Parser.Term.app && term[0].getId.eraseMacroScopes == `Stmt.assign &&
+      term[1][2].isStrLit? == some name then
+      [if term[1][0].getId.eraseMacroScopes == `TileDType.nat then DInfo.nat
+        else if term[1][0].getId.eraseMacroScopes == `TileDType.int then .int else .real]
+    else []
+  own ++ term.getArgs.toList.flatMap (assignedRegisters name)
+
+/-- Whether `name` holds something else than an int32 number, which the register of an index
+has. An int32 tensor is the same number there. -/
+def holdsOtherType (env : Env) (name : String) : Bool :=
+  (env.find? (·.1 == name)).any fun held =>
+    if [DInfo.nat, .int, .int32, .int8].contains held.2.1 then
+      (variableIntegerType? env name).any (· != (Bool.true, 32))
+    else Bool.true
+
+/-- `index` is that of a loop inside the loop `st`, and the name held another type before `st`.
+An iteration of `st` need not run the loop inside it, so the name has no one type then. -/
+def innerIndexOfOtherType (st : Syntax) (env : Env) (index : Name) : Bool :=
+  st[1].getId != index && holdsOtherType env index.toString
+
+/-- The environment where an iteration of the kept `tl.static_range` loop `st` has run if `ran`
+holds. The indices of `range` loops in its body are undefined then. The index of a
+`tl.static_range` loop is a number then, also where the name held something else than an
+int32 number before. Where the body assigns the index, the value is in the register of the
+assignments in `lowered?`, the loop as a term. -/
+def leaveStaticLoop (st : Syntax) (ran : TSyntax `tritonExpr) (indices : List (Name × Bool)) (env : Env)
+    (lowered? : Option Syntax := none) : Env :=
+  indices.foldr (init := env) fun (index, constexpr) env =>
+    let name := index.toString
+    -- A new binding, so that nothing is known of the values before.
+    let unknown : Env := (unknownIndexKey name, .nat, .dims [], none) :: (name, .nat, SInfo.scalar, none) :: env
+    match env.find? (·.1 == name) with
+    | none => env
+    | some before =>
+        if !constexpr then
+          if envIsFinishedLoopIndex env name then env
+          else markUndecidedVariable ran.raw (markFinishedLoopIndex env name) env name env
+        else if innerIndexOfOtherType st env index then unknown
+        else if assignsInBody index st then
+          match lowered?.map fun lowered => (assignedRegisters name lowered).eraseDups with
+          | some [register] =>
+              if register == before.2.1 && !undecidedVariable env name then env
+              else if register == .nat then
+                markUndecidedVariable ran.raw (markPythonIndex ((name, .nat, SInfo.scalar, none) :: env)) env name env
+              else unknown
+          | _ => unknown
+        -- The natural register does not have the number of a loop with a signed one.
+        else if !undecidedVariable env name && !holdsOtherType env name &&
+            !(before.2.1 == .nat && staticIndexCarrier? st index == some .int) then env
+        else match staticIndexCarrier? st index with
+          | some carrier =>
+              markUndecidedVariable ran.raw (markPythonIndex ((name, carrier, SInfo.scalar, none) :: env)) env name env
+          | none => unknown
+
+/-- The environment after a statement that left the indices of the loops in `indices`
+(`loopIndicesAfter`). The index of a `range` loop is undefined there. The index of a
+`tl.static_range` loop that stays a loop is a number that only the register holds: the
+last one of the loop, or the one from before where the loop ran no iteration. -/
+def leaveLoops (st : Syntax) (indices : List (Name × Bool)) (env : Env) : Env :=
+  indices.foldr (init := env) fun (index, constexpr) env =>
+    let name := index.toString
+    if !constexpr then markFinishedLoopIndex env name
+    else if (envPythonInteger? env name).isNone && !envIsPythonIndex env name then env
+    else match env.find? (·.1 == name), staticIndexCarrier? st index with
+      | some before, some carrier =>
+          if before.2.1 == carrier then markPythonIndex ((name, carrier, SInfo.scalar, none) :: env)
+          else (unknownIndexKey name, .nat, .dims [], none) :: env
+      | _, _ => (unknownIndexKey name, .nat, .dims [], none) :: env
+
+/-- The environment `after` a `range` or `while` loop or a runtime `if`, whose suites have
+`tl.static_range` loops: Triton goes back to the numbers `before` the statement, and the
+registers of these indices have the numbers of the loops. -/
+partial def restoreIndices (before : Env) (st : Syntax) (after : Env) : Env :=
+  let decided := ["if", "tl.if"].contains (word st) &&
+    (compileTimeConstant before ⟨st[1]⟩ || staticConditionSyntax before ⟨st[1]⟩)
+  if isStaticLoop st || decided || !["if", "tl.if", "for", "tl.for", "while", "tl.while"].contains (word st) then after
+  -- The index of `st` itself is undefined after it.
+  else ((indices st).eraseDups.filter (· != own)).foldl (init := after) fun after name =>
+    match envPythonInteger? before name, before.find? (·.1 == name) with
+    | some value, some entry =>
+        (staleIndexKey name, .nat, .dims [], none) :: markPythonInteger value (entry :: after)
+    | _, some _ => (unknownIndexKey name, .nat, .dims [], none) :: after
+    | _, none => after
+where
+  word (st : Syntax) : String :=
+    if st.getNumArgs ≥ 1 && st[0].isAtom then st[0].getAtomVal.trimAscii.toString else ""
+  own : String := if st.getNumArgs ≥ 2 && st[1].isIdent then st[1].getId.toString else ""
+  indices (raw : Syntax) : List String :=
+    (if isStaticLoop raw && raw[1].isIdent then [raw[1].getId.toString] else []) ++
+      raw.getArgs.toList.flatMap indices
+
+/-- The condition that an iteration of the kept `tl.static_range` loop `st` is not the first. -/
+def laterIteration? (st : Syntax) : MacroM (Option (TSyntax `tritonExpr)) := do
+  match (⟨st⟩ : TSyntax `tritonStmt) with
+  | `(tritonStmt| for $i:ident in tl.static_range($($_:term)) { $_* })
+  | `(tritonStmt| for $i:ident in tl.static_range($_:num) { $_* })
+  | `(tritonStmt| tl.static_range $i:ident in $($_:term) { $_* })
+  | `(tritonStmt| tl.static_range $i:ident in $_:num { $_* }) => some <$> `(tritonExpr| $i:ident != 0)
+  | `(tritonStmt| tl.static_range $i:ident in $($start:term), $($_:term), $($_:term) { $_* }) =>
+      some <$> `(tritonExpr| $i:ident != $(($start : Nat)))
+  | `(tritonStmt| tl.static_range $i:ident in ascending $($start:term), $($_:term), $($_:term) { $_* })
+  | `(tritonStmt| tl.static_range $i:ident in descending $($start:term), $($_:term), $($_:term) { $_* }) =>
+      some <$> `(tritonExpr| $i:ident != $(($start : Int)))
+  | _ => return none
+
+/-- The environment `inner` at the start of a suite of `st`. An iteration of a kept
+`tl.static_range` loop after the first starts with the indices that the loops in the body
+left, and one of a `range` or `while` loop with the numbers from before the loop. -/
+def enterSuite (env : Env) (st : Syntax) (inner : Env) : MacroM Env := do
+  if !isStaticLoop st then
+    if st.getNumArgs ≥ 1 && st[0].isAtom && ["if", "tl.if"].contains (st[0].getAtomVal.trimAscii.toString) then return inner
+    else return restoreIndices env st inner
+  let indices := (loopIndicesAfter env st).filter (·.1 != st[1].getId)
+  let start ← match ← laterIteration? st with
+    | some later => pure (leaveStaticLoop st later indices inner)
+    | none => pure inner
+  let start := leaveLoops st (indices.filter fun (index, _) => !undecidedVariable start index.toString) start
+  -- No iteration needs the value that the one before gives such an index.
+  return indices.foldl (init := start) fun start (index, constexpr) =>
+    if constexpr && innerIndexOfOtherType st inner index then
+      (restartedIndexKey index.toString, .nat, .dims [], none) :: start
+    else start
 
 /-- Triton 3.7.1 lets no path of a runtime `if`, and no `for` or `while` loop,
 turn a constexpr into a tensor or a tensor into a constexpr
@@ -202,6 +413,106 @@ partial def keywordValue? (name : Name) (call : Syntax) : Option (Syntax × (Syn
     else if arg.getNumArgs == 3 && arg[0].isIdent && arg[0].getId == name && arg[1].isAtom then
       some (arg[2], fun new => call.setArg index (arg.setArg 2 new))
     else none
+
+/-! ### The mask of an atomic
+
+`Types.atomicMask` says which masks Triton takes. A mask with a constexpr name may
+be a tensor for some values of it and a Python value for others. -/
+
+/-- The element type of a pointer, for the typing rules. An integer type without a
+declared width counts as one of 64 bits. -/
+def ruleElement? (type : ElementType) : Option (Types.Rule Types.Elem) :=
+  let integer (signed : Bool) (width : Types.Width) : Option (Types.Rule Types.Elem) := some (.ok (.int signed width))
+  match type.integer? with
+  | some (signed, width) =>
+      ([.w8, .w16, .w32, .w64].find? fun (w : Types.Width) => w.bits == width).bind (integer signed)
+  | none => match type.carrier with
+    | .real => some (.ok .fp64) | .fp32 => some (.ok .fp32) | .fp16 => some (.ok .fp16) | .bf16 => some (.ok .bf16)
+    | .f8e4 => some (.ok .fp8e4nv) | .f8e5 => some (.ok .fp8e5) | .bool => some (.ok .int1)
+    | .int8 => integer Bool.true .w8 | .int32 => integer Bool.true .w32
+    | .int => integer Bool.true .w64 | .nat => integer Bool.false .w64
+    | .floatVar name => some (Types.dtypeParameter name.toName)
+    | .ptr | .blockPtr => none
+
+/-- The Triton type of a mask with at most `depth` levels. Every tensor counts as
+int1 here; the expansion of the mask rejects a tensor of another type. -/
+def maskType (env : Env) (facts : StaticBoolFacts) (depth : Nat) (mask : TSyntax `tritonExpr) :
+    Types.Rule Types.TTy := do
+  let depth + 1 := depth
+    | .error { kind := .unsupported, subject := "a mask", reason := "it has too many levels of operators" }
+  let visit := maskType env facts depth
+  let name (kind : ConstantKind) : PyExpr := .name (.mkSimple (ErrorText.shown mask)) kind
+  if isNoneMask mask then return .none
+  let compared : Bool := match mask with
+    | `(tritonExpr| $_:tritonExpr < $_:tritonExpr) | `(tritonExpr| $_:tritonExpr <= $_:tritonExpr)
+    | `(tritonExpr| $_:tritonExpr > $_:tritonExpr) | `(tritonExpr| $_:tritonExpr >= $_:tritonExpr)
+    | `(tritonExpr| $_:tritonExpr == $_:tritonExpr) | `(tritonExpr| $_:tritonExpr != $_:tritonExpr) =>
+        compileTimeConstant env mask
+    | _ => Bool.false
+  if pythonBoolean env mask || compared then
+    return .py (.bool (match literalTruth? mask <|> knownStaticBool? env facts mask with
+      | some value => .known value
+      | none => .unknown (name .bool)))
+  if certainPythonInteger env mask then
+    return .py (.int (match pythonConstant? mask with
+      | some (_, value, _) => .known value
+      | none => .unknown (name .integer)))
+  match mask with
+  | `(tritonExpr| ($e:tritonExpr)) => visit e
+  | `(tritonExpr| not $e:tritonExpr) => match ← Types.not_ (← visit e) with
+      | .constant value => return .py value
+      | _ => return .tensor .int1
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) => joined visit Bool.true a b
+  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) => joined visit Bool.false a b
+  | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+      match ← Types.conditional (m := Types.Rule) visit c a b with
+      | .one _ chosen => return chosen
+      | .both .. => return .tensor .int1
+  | `(tritonExpr| min($a:tritonExpr, $b:tritonExpr)) => extremum visit Bool.false a b
+  | `(tritonExpr| max($a:tritonExpr, $b:tritonExpr)) => extremum visit Bool.true a b
+  | _ =>
+      unless compileTimeConstant env mask do return .tensor .int1
+      return .py (.float (match pythonConstant? mask with
+        | some (_, value, part) => .known (PyFloat.ofRatio value part)
+        | none => .unknown (name .float)))
+where
+  joined (visit : TSyntax `tritonExpr → Types.Rule Types.TTy) (isAnd : Bool) (a b : TSyntax `tritonExpr) :
+      Types.Rule Types.TTy := do
+    match ← Types.boolOp (m := Types.Rule) visit isAnd a [b] with
+    | .operand value => return value
+    | .combine _ => return .tensor .int1
+  extremum (visit : TSyntax `tritonExpr → Types.Rule Types.TTy) (largest : Bool) (a b : TSyntax `tritonExpr) :
+      Types.Rule Types.TTy := do
+    match ← Types.pythonExtremum largest (← visit a) (← visit b) with
+    | .constant value => return .py value
+    | _ => return .tensor .int1
+
+/-- Reject an atomic with a mask that Triton does not take, for all values of the
+constexprs or for some. -/
+def checkAtomicMask (env : Env) (fpSource : FPSourceContext) (facts : StaticBoolFacts) (call : Syntax) : MacroM Unit := do
+  let head := if call[0].isAtom then call[0].getAtomVal.trimAscii.toString else ""
+  let some op := [Types.AtomicOp.add, .max, .min, .and, .or, .xor, .xchg].find? fun op =>
+    head == s!"tl.atomic_{op.name}(" | return
+  let some (written, _) := keywordValue? `mask call | return
+  let mask : TSyntax `tritonExpr := ⟨written⟩
+  let type := maskType env facts 256 mask
+  if type.used matches .ok (.tensor _) | .ok .none then return
+  let pointer : TSyntax `tritonExpr := ⟨call[1]⟩
+  -- A pointer without an element type is an error of its own.
+  let some element := (Inference.pointerElementType? (Inference.pointersInForce env) pointer).bind ruleElement? | return
+  let pointer ← annotateExpression env fpSource pointer
+  let shape ← match ← expandStaticPtrExpr env pointer with
+    | some place => pure place.shape
+    | none => pure (← expandExpr env pointer).shape
+  let .dims dims := shape
+  let rule : Types.Rule Unit := do Types.atomicMask op (← element) dims.isEmpty (← type)
+  match rule.cases with
+  | .error error => Macro.throwErrorAt mask error.message
+  | .ok cases =>
+      let error? := cases.findSome? fun c => match c.result with | .error e => some e | .ok _ => none
+      if let some error := error? then
+        Macro.throwErrorAt mask (error.message ++ ". The DSL reads one kernel for every value of the constexprs. \
+          Write `&` for `and` and `|` for `or`, or an `if` on the constexprs")
 
 /-! ### Operations that only an assignment computes
 
@@ -342,7 +653,10 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
   let site : StatementSite := {
     env, pinned, intPinned, fpSource, facts, stx, pointers
     expandStatement := expandStmt env pinned intPinned fpSource facts
-    expandStatements := fun env facts stmts => expandStmts env pinned intPinned fpSource facts stmts }
+    expandStatements := fun inner facts stmts => do
+      let (alg, compute, after, hasCompute) ←
+        expandStmts (← enterSuite env stx.raw inner) pinned intPinned fpSource facts stmts
+      return (alg, compute, restoreIndices env stx.raw after, hasCompute) }
   site.expandTupleAssignment <| site.expandAtomicAssignment <| site.expandAssignmentStatement <|
     site.expandMemoryStatement <| site.expandCheckStatement <| site.expandLoop <| site.expandControlFlow
 
@@ -471,7 +785,9 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
       unless undecided.isEmpty do
         let read := match st with
           | `(tritonStmt| $_:ident = $value:tritonExpr) => [value.raw]
-          | _ => statementHead st.raw
+          -- A loop gives its index a value.
+          | _ => if st.raw[0].isAtom && ["for", "tl.for", "tl.static_range"].contains (st.raw[0].getAtomVal.trimAscii.toString)
+              then (statementHead st.raw).eraseIdx 1 else statementHead st.raw
         if let some place := read.findSome? (readOf? undecided) then
           let some condition := undecidedCondition? env (readVariable place)
             | Macro.throwErrorAt place (variableShown (readVariable place) ++ " has one type on one path \
@@ -486,7 +802,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           return ← expandPerPath env pinned intPinned fpSource facts ⟨condition⟩ (← path Bool.true) (← path Bool.false) rest
       -- The index of an unrolled `tl.static_range` loop is a number here, and
       -- Python evaluates the arithmetic on it before Triton sees the statement.
-      let st ← resolveStatement env st
+      let st ← resolveLogic env (← resolveStatement env st)
       if Returns.isReturn st.raw then return (#[], #[], env, Bool.false)
       -- A statement that has no one typing for all values of its choices on
       -- constexprs is written once for each of them.
@@ -512,7 +828,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
               if choice?.isSome && conditions.length > maxStatementConditions then
                 if let some statements ← assignDecision? env [] st then
                   return ← expandStmts env pinned intPinned fpSource facts (statements ++ rest)
-              if choice?.isSome || conditions.length ≤ maxTriedConditions then
+              if choice?.isSome || choicePathCount env st ≤ maxTriedPaths then
                 if let some (condition, first, second) ← choicePaths? env st choice? then
                   -- What is wrong on both paths is the reason, unless the choice is not at fault.
                   let atFault := match failure with
@@ -520,6 +836,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                     | _ => Bool.false
                   return ← expandPerPath env pinned intPinned fpSource facts condition first second rest
                     (if atFault then none else some failure)
+      let st ← descriptorExtent env st
       if let some statements ← assignOperation? env pinned intPinned fpSource facts st then
         return ← expandStmts env pinned intPinned fpSource facts (statements ++ rest)
       -- `a, b = x.shape` names the dimensions.
@@ -545,7 +862,9 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
       -- the variables known there.
       let st ← if st.raw.getArgs.any fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString == "{" then
           pure st
-        else pure ⟨← annotateBoolOffsets env <| ← separateLoadCasts pointers <| ← annotateCastTargets env (← annotateConstructors env <| ← markPointerSubtraction env (← readSignedBytes fpSource pointers
+        else do
+          checkBlockTargets env fpSource st.raw
+          pure ⟨← annotateBoolOffsets env <| ← separateLoadCasts pointers <| ← annotateCastTargets env (← annotateConstructors env <| ← markPointerSubtraction env (← readSignedBytes fpSource pointers
           (← resolveShapes env st.raw)))⟩
       if Inference.isRegionDirective st || st.raw.getKind == ``tritonCallSignature then
         return ← expandStmts env pinned intPinned fpSource facts rest
@@ -553,13 +872,6 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
       -- (`Returns.needsCheck`). There a `return` only ends its suite.
       let checking := env.any (·.1 == Returns.checkKey)
       rejectFloatConditions env st.raw
-      -- Triton reads the condition before it chooses a path. In a path that it
-      -- may not visit such a number has no value.
-      let visited := !facts.any (·.1 == unvisitedPath)
-      if st.raw.getNumArgs ≥ 2 && st.raw[0].isAtom &&
-          ["if", "tl.if"].contains st.raw[0].getAtomVal.trimAscii.toString then
-        if visited then rejectZeroDivision env st.raw[1]
-        rejectDroppedDivision env st.raw[1]
       if Returns.ends st.raw && (← ifReturnCond? st).isNone then
         if !checking && (← Returns.paths (st :: rest) 1) > Returns.maxPaths then
           Macro.throwErrorAt st "`return`: the paths through this kernel that go on after an `if` with a \
@@ -593,6 +905,12 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
         checkPointerTypes env st.raw
       rejectConstexprRedefinition env st
       withRef st <| checkRestored env st
+      if let some (name, carrier, value, converted) ← convertedIndex? st.raw (loopIndicesAfter env st.raw) env then
+        let dtype ← if carrier == .nat then `(TileDType.nat) else `(TileDType.int)
+        let register := Syntax.mkStrLit name
+        let (alg, compute, after, hasCompute) ← expandStmts converted pinned intPinned fpSource facts (st :: rest)
+        return (#[← `(Stmt.assign $dtype [] $register $value)] ++ alg,
+          #[← `(ComputeStmt.assign $dtype [] $register (ComputeExpr.alg $value))] ++ compute, after, hasCompute)
       -- `first` changes the register of `name` and is no statement of the
       -- kernel: the index of an unrolled loop stays a constexpr in Triton.
       let withRetyped (env : Env) (name : String) (first : TSyntax `tritonStmt) :
@@ -777,7 +1095,9 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
             if let some (cond, thenStmts, elseStmts) := staticIfParts? env st then
               let (_, _, thenEnv, _) ← expandStmts env pinned intPinned fpSource (withStaticBool env facts cond Bool.true) thenStmts
               let (_, _, elseEnv, _) ← expandStmts env pinned intPinned fpSource (withStaticBool env facts cond Bool.false) elseStmts
-              if staticBranchChangesType env
+              -- Where one path leaves a loop index undefined, a statement that reads it is
+              -- written for each path (`expandPerPath`), which one of them may not allow.
+              if !finishedOnOnePath thenEnv elseEnv && staticBranchChangesType env
                   (staticBranchExitEnv env thenEnv thenStmts)
                   (staticBranchExitEnv env elseEnv elseStmts) then
                 let thenTail := (thenStmts ++ rest).toArray
@@ -885,11 +1205,15 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
             | `(tritonStmt| $_:ident = $value:tritonExpr) => some value.raw
             | _ => some st.raw
           if let some call := atomicCall? then
-            rejectKnownAtomicMask env call
+            checkAtomicMask env fpSource facts call
             -- A tensor-descriptor atomic is the pointer atomic on its lanes;
             -- its operand is the fifth argument of the internal statement.
             let descriptorWrite := call.getNumArgs ≥ 10 && call[0].isAtom &&
               call[0].getAtomVal.trimAscii.toString == "tl.__descriptor_write("
+            -- Below, a variable takes the address of an atomic; the offsets are in it before.
+            if descriptorWrite && !(call[5].isIdent || (call[5].getNumArgs == 1 && call[5][0].isIdent)) then
+              checkDescriptorOffsets expandExpr env
+                ("tensor descriptor " ++ (call[1].isStrLit?).getD "") call[5]
             -- The statement with another argument at one place of the call. The
             -- other arguments keep their values, also where they are written
             -- like the replaced one.
@@ -1034,8 +1358,6 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           -- made a tensor.
           let pointer (name : String) : Bool := (pointerType? env name).isSome
           rejectNonrepresentableInteger env pointer st.raw
-          if visited then rejectZeroDivision env st.raw
-          rejectDroppedDivision env st.raw
           checkIndexNumbers env pointer st.raw
           let loopBody? := loopSuite? st.raw
           if let some (whileLoop, body) := loopBody? then
@@ -1176,14 +1498,17 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                   (loopIndexEndedPrefix ++ index, DInfo.nat, SInfo.scalar, none) :: nextEnv
                 else nextEnv
             | _ => nextEnv
-          -- After a `range` loop its index name is undefined in Triton.
-          let nextEnv :=
-            let raw := st.raw
-            if raw.getNumArgs ≥ 2 && raw[0].isAtom &&
-                ["for", "tl.for"].contains raw[0].getAtomVal.trimAscii.toString && raw[1].isIdent &&
-                !(raw.find? (fun n => n.isAtom && n.getAtomVal.trimAscii.toString == "tl.static_range")).isSome then
-              markFinishedLoopIndex nextEnv raw[1].getId.toString
-            else nextEnv
+          -- An unrolled loop gives its index a number by a statement of its own.
+          let indices := if st.raw.getNumArgs == 3 && isPythonIndexLiteral st.raw[2] then []
+            else loopIndicesAfter env st.raw
+          -- An `if` that Triton decides has them on its paths (`mergeStaticBranchEnv`).
+          let indices := if (ifParts? st).any fun (cond, _, _) =>
+              staticBoolCond? env cond || compileTimeConstant env cond then indices.filter (·.2) else indices
+          let ran? ← if isStaticLoop st.raw then staticLoopRuns? st.raw else pure none
+          let nextEnv := ran?.elim nextEnv fun ran => leaveStaticLoop st.raw ran indices nextEnv algTerm.raw
+          let nextEnv := restoreIndices env st.raw (leaveLoops st.raw
+            (if isStaticLoop st.raw then indices.filter fun (index, _) => !undecidedVariable nextEnv index.toString
+              else indices) nextEnv)
           let nextEnv := (loopIndicesAfter env st.raw).foldr (init := nextEnv) fun (name, constexpr) nextEnv =>
             markLoopIndexKind nextEnv name.toString constexpr
           -- Every pointer binding has an element type.

@@ -59,8 +59,8 @@ partial def lowerExpressions (raw : Syntax) : MacroM Syntax := withRef raw do
       return (← `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr))).raw
   | _ => return raw
 
-/-- `x.T` of a tensor `x` is `tl.trans(x)`. `x is None` is `False` and `x is not None` is `True`: a name of a kernel
-holds a value. An argument that may be `None` is declared with
+/-- `x.T` of a tensor `x` is `tl.trans(x)`. `x is None` is `False` and `x is not None` is `True`: the DSL
+has no variable that holds `None`, and rejects an assignment of it. An argument that may be `None` is declared with
 `optional_pointers`, whose pass runs before this one. -/
 private partial def lowerNames (written : List Name) (raw : Syntax) : TermElabM Syntax := withRef raw do
   let check (i : Ident) : TermElabM Unit := do
@@ -71,9 +71,11 @@ private partial def lowerNames (written : List Name) (raw : Syntax) : TermElabM 
   let constant (name : Name) : TermElabM Syntax := do
     let value : Ident := mkIdent name
     return (← `(tritonExpr| $value:ident)).raw
+  if raw.getKind == ``tritonIsNotNone || raw.getKind == ``tritonIsNone then
+    -- In a pasted body the value of an argument may stand here.
+    if raw[0].isIdent then check ⟨raw[0]⟩
+    return ← constant (if raw.getKind == ``tritonIsNotNone then `True else `False)
   match (⟨raw⟩ : TSyntax `tritonExpr) with
-  | `(tritonExpr| $i:ident is not None) => check i; return ← constant `True
-  | `(tritonExpr| $i:ident is None) => check i; return ← constant `False
   | `(tritonExpr| $i:ident) =>
       if let .str tensor "T" := i.getId.eraseMacroScopes then
         if written.contains tensor then
@@ -365,7 +367,6 @@ partial def pointersFirst (pointers : List Name) (raw : Syntax) : MacroM Syntax 
 
 /-- The pass over a whole kernel body. -/
 def lower (stmts : Array (TSyntax `tritonStmt)) : TermElabM (Array (TSyntax `tritonStmt)) := do
-  liftMacroM <| ConstexprAnnotations.check [] (stmts.map (·.raw))
   let stmts ← liftMacroM <| stmts.mapM fun st => return (⟨← lowerExpressions st.raw⟩ : TSyntax `tritonStmt)
   let plain := stmts.filter fun st => st.raw.getKind != ``tritonAnnAssign
   let written := plain.toList.flatMap fun st => writtenNames st.raw

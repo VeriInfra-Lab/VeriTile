@@ -74,7 +74,7 @@ def nestedReturn (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64,
 }
 
 /- Nothing runs after the `if`, and Triton compiles it all the same. -/
-/-- error: tl.arange: the length 3 is not a power of 2: Triton rejects this -/
+/-- error: Triton rejects tl.arange from the Python integer 0 to the Python integer 3: the length is not a power of two -/
 #guard_msgs (error) in
 def bothReturn (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for i in tl.static_range(2):
@@ -85,7 +85,7 @@ def bothReturn (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A
   y = tl.arange(0, 3)
 }
 
-/-- error: tl.arange: the length 3 is not a power of 2: Triton rejects this -/
+/-- error: Triton rejects tl.arange from the Python integer 0 to the Python integer 3: the length is not a power of two -/
 #guard_msgs (error) in
 def bothReturnWithoutLoop (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   if A > 0:

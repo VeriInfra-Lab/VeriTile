@@ -134,14 +134,14 @@ def complements (I : RegionName) (A W n m : Nat) : ComputeKernel :=
   }
 
 /- Triton needs a length, a count and an axis when it compiles the kernel. -/
-/-- error: tensor shape: Triton needs this number when it compiles the kernel, and a runtime argument is known only at the launch -/
+/-- error: `A` is int32, and Triton needs this value while it compiles the kernel -/
 #guard_msgs in
 def plainLength (I : RegionName) (A W n m : Nat) : ComputeKernel :=
   with_triton_call signature call_args [A := A, W := W] in triton {
     x = tl.zeros([A], tl.int32)
   }
 
-/-- error: tl.program_id(axis): Triton needs this number when it compiles the kernel, and a runtime argument is known only at the launch -/
+/-- error: `A` is int32, and Triton needs this value while it compiles the kernel -/
 #guard_msgs in
 def programAxis (I : RegionName) (A W n m : Nat) : ComputeKernel :=
   with_triton_call signature call_args [A := A, W := W] in triton {
@@ -166,7 +166,7 @@ def assignedCount (I : RegionName) (A W n m : Nat) : ComputeKernel :=
         x = s
   }
 
-/-- error: tl.arange(start, end) end: Triton needs this number when it compiles the kernel, and a runtime argument is known only at the launch -/
+/-- error: Triton rejects tl.arange from the Python integer 0 to int32: both ends must be Python integers -/
 #guard_msgs in
 def length (I : RegionName) (A W n m : Nat) : ComputeKernel :=
   with_triton_call signature call_args [A := A, W := W] in triton {

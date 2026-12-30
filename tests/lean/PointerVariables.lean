@@ -79,8 +79,8 @@ example (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i
 /-! An address is not a number. -/
 
 /--
-@ +2:14...19
-error: tl.store: the value is a pointer; Triton converts one only to int64, and in the DSL an address is not a number
+@ +2:2...20
+error: Triton rejects tl.store of a pointer to fp32 to a pointer to fp32: a pointer converts only to a 64-bit integer or int1, not to fp32
 -/
 #guard_msgs (positions := true) in
 example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
@@ -111,9 +111,7 @@ noncomputable example (X H : RegionName) : ComputeKernel := with_triton_signatur
 /-! The last statement too leaves one element type in a variable, unless its
 condition is on constexprs. -/
 
-/--
-error: if: `p` is pointer<fp16> on one path through this `if` and pointer<fp32> on the other; Triton rejects that
--/
+/-- error: Triton rejects the values of `p` after this `if`: it was a pointer to fp32 before and becomes a pointer to fp16 -/
 #guard_msgs in
 example (X H : RegionName) : ComputeKernel := triton (X : *fp32, H : *fp16) {
   p = X + 1

@@ -53,14 +53,14 @@ def advanceConverted (X : RegionName) (b : Int) : ComputeKernel := triton (X : *
   tl.store(p, 1.0)
 }
 
-/-- error: tl.make_block_ptr: an offset is an integer of 32 bits, and this one has 64; Triton rejects it. Convert it with .to(tl.int32) -/
+/-- error: Triton rejects int64 as an offset of a block: it needs a 32-bit integer; cast it with .to(tl.int32) -/
 #guard_msgs (error) in
 def offsetInt64 (X : RegionName) (b : Int) : ComputeKernel := triton (X : *fp32, B : i64 := b) {
   p = tl.make_block_ptr(X, (32,), (1,), (B,), (16,), (0,))
   tl.store(p, 1.0)
 }
 
-/-- error: tl.make_block_ptr: an offset is an integer of 32 bits, and this one has 64; Triton rejects it. Convert it with .to(tl.int32) -/
+/-- error: Triton rejects int64 as an offset of a block: it needs a 32-bit integer; cast it with .to(tl.int32) -/
 #guard_msgs (error) in
 def offsetInt64FromMemory (X J : RegionName) : ComputeKernel := triton (X : *fp32, J : *i64) {
   p = tl.make_block_ptr(X, (32, 64), (16, 1), (tl.load(J), 0), (16, 16), (1, 0))
@@ -68,35 +68,35 @@ def offsetInt64FromMemory (X J : RegionName) : ComputeKernel := triton (X : *fp3
 }
 
 /- Triton does not widen a narrow offset. -/
-/-- error: tl.make_block_ptr: an offset is an integer of 32 bits, and this one has 8; Triton rejects it. Convert it with .to(tl.int32) -/
+/-- error: Triton rejects int8 as an offset of a block: it needs a 32-bit integer; cast it with .to(tl.int32) -/
 #guard_msgs (error) in
 def offsetInt8 (X : RegionName) (a : Int) : ComputeKernel := triton (X : *fp32, A : i32 := a) {
   p = tl.make_block_ptr(X, (32,), (1,), (A.to(tl.int8),), (16,), (0,))
   tl.store(p, 1.0)
 }
 
-/-- error: tl.make_block_ptr: an offset is an integer of 32 bits, and this one has 16; Triton rejects it. Convert it with .to(tl.int32) -/
+/-- error: Triton rejects uint16 as an offset of a block: it needs a 32-bit integer; cast it with .to(tl.int32) -/
 #guard_msgs (error) in
 def offsetUint16 (X : RegionName) (a : Int) : ComputeKernel := triton (X : *fp32, A : i32 := a) {
   p = tl.make_block_ptr(X, (32,), (1,), (A.to(tl.uint16),), (16,), (0,))
   tl.store(p, 1.0)
 }
 
-/-- error: tl.make_block_ptr: 5000000000 does not fit int32; Triton rejects this -/
+/-- error: Triton rejects the Python integer 5000000000 as an offset of a block: the value must lie between -2147483648 and 2147483647 -/
 #guard_msgs (error) in
 def offsetLargeLiteral (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   p = tl.make_block_ptr(X, (32,), (1,), (5000000000,), (16,), (0,))
   tl.store(p, 1.0)
 }
 
-/-- error: tl.make_block_ptr: an offset is an integer; Triton rejects a Bool. Convert it with .to(tl.int32) -/
+/-- error: Triton rejects int1 as an offset of a block: it needs a 32-bit integer; cast it with .to(tl.int32) -/
 #guard_msgs (error) in
 def offsetBool (X : RegionName) (a : Int) : ComputeKernel := triton (X : *fp32, A : i32 := a) {
   p = tl.make_block_ptr(X, (32,), (1,), (A > 0,), (16,), (0,))
   tl.store(p, 1.0)
 }
 
-/-- error: tl.make_block_ptr: an entry must be an integer; Triton rejects another -/
+/-- error: Triton rejects fp32 as an offset of a block: it needs a 32-bit integer; cast it with .to(tl.int32) -/
 #guard_msgs (error) in
 def offsetFloat (X : RegionName) (a : Int) : ComputeKernel := triton (X : *fp32, A : i32 := a) {
   p = tl.make_block_ptr(X, (32,), (1,), (A * 1.0,), (16,), (0,))
@@ -110,7 +110,7 @@ def offsetTensor (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   tl.store(p, 1.0)
 }
 
-/-- error: tl.advance: an offset is an integer of 32 bits, and this one has 64; Triton rejects it. Convert it with .to(tl.int32) -/
+/-- error: Triton rejects int64 as an offset of a block: it needs a 32-bit integer; cast it with .to(tl.int32) -/
 #guard_msgs (error) in
 def advanceInt64 (X : RegionName) (b : Int) : ComputeKernel := triton (X : *fp32, B : i64 := b) {
   p = tl.make_block_ptr(X, (32,), (1,), (0,), (16,), (0,))
@@ -150,7 +150,7 @@ def strideConditional (X : RegionName) (a : Int) : ComputeKernel := triton (X : 
   tl.store(p, 1.0)
 }
 
-/-- error: tl.make_block_ptr strides: a stride is an integer or a Bool tensor; Triton rejects a Python Bool. Write an integer, such as `1 if … else 0` -/
+/-- error: Triton rejects the Python bool `n > 3` as a shape or stride of tl.make_block_ptr: it needs an integer, not a bool -/
 #guard_msgs in
 def strideBool (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
   p = tl.make_block_ptr(X, (32,), (n > 3,), (0,), (16,), (0,))
@@ -167,7 +167,7 @@ def strideBoolTensor (X I : RegionName) : ComputeKernel := triton (X : *fp32, I 
 
 def wideArgument : CallSignature := {pointers := [("X", .fp32)], scalars := [("A", .i32), ("W", .i64)]}
 
-/-- error: tl.advance: an offset is an integer of 32 bits, and this one has 64; Triton rejects it. Convert it with .to(tl.int32) -/
+/-- error: Triton rejects int64 as an offset of a block: it needs a 32-bit integer; cast it with .to(tl.int32) -/
 #guard_msgs in
 example (X : RegionName) (A W : Int) : ComputeKernel := with_triton_call wideArgument call_args [A := A, W := W] in triton {
   p = tl.make_block_ptr(X, (32,), (1,), (0,), (16,), (0,))

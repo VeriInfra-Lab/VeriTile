@@ -180,7 +180,7 @@ def numberBesideUnsigned (L U Q : RegionName) (n : Nat) : ComputeKernel := trito
       tl.store(U + 3 + i, u * (-i))
 }
 
-/-- error: a negative Python integer beside a uint8 tensor: Triton rejects this. Convert one of them explicitly -/
+/-- error: Triton rejects `-` between uint8 and the Python integer -1: a negative number cannot become uint8; cast one of them -/
 #guard_msgs (error) in
 def negativeBesideByte (L G : RegionName) : ComputeKernel := triton (L : *i64, G : *u8) {
   g = tl.load(G)
@@ -199,7 +199,7 @@ def complementOnPath (L I : RegionName) (a : Int) : ComputeKernel := triton (L :
 
 /-! ## Division by zero -/
 
-/-- error: division by zero: Python raises ZeroDivisionError when Triton compiles this -/
+/-- error: Triton rejects `%` between the Python integer 0 and the Python integer 0: division by zero -/
 #guard_msgs (error) in
 def zeroDivisorOfIndex (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   for i in tl.static_range(2):
@@ -248,7 +248,7 @@ def indexAgain (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A
   tl.store(L, i)
 }
 
-/-- error: `i` is the index of a `tl.static_range` loop, and a path of a runtime `if` makes it a tensor; Triton rejects this. Use another name -/
+/-- error: Triton rejects the values of `i` after this `if`: it is the Python integer 1, a compile-time constant, and cannot change here -/
 #guard_msgs (error) in
 def indexInBranch (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for i in tl.static_range(2):
@@ -258,7 +258,7 @@ def indexInBranch (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64
           tl.store(L + i, 2)
 }
 
-/-- error: `i` is the index of a `tl.static_range` loop, and a `for` or `while` loop makes it a tensor; Triton rejects this. Use another name -/
+/-- error: Triton rejects the change of `i` in this loop: it is the Python integer 1 before the loop and cannot change in it -/
 #guard_msgs (error) in
 def indexInLoop (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for i in tl.static_range(2):
@@ -279,7 +279,7 @@ def indexRestoredInLoop (L : RegionName) (a : Int) : ComputeKernel := triton (L 
           tl.store(L + i, 2)
 }
 
-/-- error: `i` is a tensor before a path of a runtime `if`, which makes it the index of a `tl.static_range` loop; Triton rejects this. Use another name -/
+/-- error: Triton rejects the values of `i` after this `if`: it was int32 before and becomes the Python integer 1 -/
 #guard_msgs (error) in
 def tensorBecomesIndex (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   i = A
@@ -288,7 +288,7 @@ def tensorBecomesIndex (L : RegionName) (a : Int) : ComputeKernel := triton (L :
           tl.store(L + i, 2)
 }
 
-/-- error: `i` is a tensor before a path of a runtime `if`, which makes it the index of a `tl.static_range` loop; Triton rejects this. Use another name -/
+/-- error: Triton rejects the values of `i` after this `if`: it was int32 before and becomes the Python integer 1 -/
 #guard_msgs (error) in
 def rangeIndexBecomesIndex (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for i in range(2):
@@ -310,7 +310,7 @@ def namedCountIndexInBranch (L : RegionName) (a : Int) (n : Nat) : ComputeKernel
 
 /-! ## A number held by a variable is a tensor -/
 
-/-- error: tl.arange: `u` is a variable of the kernel, and both bounds must be constexpr: Triton rejects this -/
+/-- error: Triton rejects tl.arange from the Python integer 0 to int32: both ends must be Python integers -/
 #guard_msgs (error) in
 def tensorAsLength (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   s, u = A, 4
@@ -360,7 +360,7 @@ def divisionAfterDecision (L : RegionName) (a : Int) : ComputeKernel := triton (
       tl.store(L, 2)
 }
 
-/-- error: division by zero: Python raises ZeroDivisionError when Triton compiles this -/
+/-- error: Triton rejects `//` between the Python integer 5 and the Python integer 0: division by zero -/
 #guard_msgs (error) in
 def divisionBeforeDecision (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for i in tl.static_range(2):
@@ -368,22 +368,19 @@ def divisionBeforeDecision (L : RegionName) (a : Int) : ComputeKernel := triton 
           tl.store(L, 1)
 }
 
-/-- error: Triton reads this operand, which divides by zero or shifts by a negative count, for some values of the constexpr names before it only; the DSL reads every operand -/
-#guard_msgs (error) in
+/-- Triton rejects these two only where it reads the operand: for `n > 3`. -/
 def divisionAfterName (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   if n > 3 and 5 // 0 > 1:
       tl.store(L, 1)
 }
 
-/-- error: Triton reads this condition, which divides by zero or shifts by a negative count, for some values of the constexpr names only; the DSL knows its value and keeps no operand of it -/
-#guard_msgs (error) in
 def divisionInKnownCondition (L : RegionName) (a : Int) (n : Nat) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   if n > 3:
       if A == 5 // 0 and 0:
           tl.store(L, 1)
 }
 
-/-- error: division by zero: Python raises ZeroDivisionError when Triton compiles this -/
+/-- error: Triton rejects `//` between the Python integer 5 and the Python integer 0: division by zero -/
 #guard_msgs (error) in
 def divisionInVisitedPath (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   if A > 2:
@@ -404,19 +401,22 @@ def floatsInConditions (L : RegionName) (a : Int) : ComputeKernel := triton (L :
       tl.store(L, 3)
 }
 
-/-- error: a Python float is not a condition in Triton: `if` takes an integer, a Bool or a tensor -/
+/-- error: Triton rejects the Python float 0.0 as a condition: a Python float cannot decide a branch -/
 #guard_msgs (error) in
 def floatAfterTensor (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   if A > 0 and 0.0:
       tl.store(L, 1)
 }
 
-/-- error: this condition is a Python float for some values of the constexpr names in it, and Triton rejects it then; the DSL needs a condition that never is one. Write a comparison -/
-#guard_msgs (error) in
+/-- For `n` above 5 the condition is 1.5, which Triton rejects: that path does not run. -/
 def floatForSomeNames (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   if n > 5 and 1.5:
       tl.store(L, 1)
 }
+
+example (L : RegionName) (n : Nat) : (floatForSomeNames L n).body =
+    [.ifThenElse (.gt .nat .nil (.constNat n) (.constNat 5))
+      [.ifThen (.lt .nat .nil (.natRequire (.constBool Bool.false) (.constNat 1)) (.constNat 0)) []] []] := rfl
 
 /-! ## A name after the index of a loop -/
 

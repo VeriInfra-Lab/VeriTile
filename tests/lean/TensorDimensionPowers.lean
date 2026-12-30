@@ -40,19 +40,19 @@ example : ComputeKernel := triton {
   b = tl.broadcast_to(a, [3, 8])
 }
 
-/-- error: tl.static_assert: the condition is false; Triton rejects this -/
+/-- error: Triton rejects tl.static_assert of False: the test is false -/
 #guard_msgs in
 example : ComputeKernel := triton {
   tl.static_assert(8 == 9)
 }
 
-/-- error: tl.static_assert: an integer is not a compile-time condition; Triton rejects this -/
+/-- error: Triton rejects tl.static_assert of the Python integer 1: the test must be a Python bool -/
 #guard_msgs in
 example : ComputeKernel := triton {
   tl.static_assert(1)
 }
 
-/-- error: tl.static_assert: the condition depends on the launch and cannot be decided at compile time; Triton rejects this -/
+/-- error: Triton rejects tl.static_assert of int1: the test must be a Python bool -/
 #guard_msgs in
 example : ComputeKernel := triton {
   tl.static_assert(tl.program_id(0) == 0)

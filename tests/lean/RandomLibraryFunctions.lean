@@ -599,7 +599,7 @@ def unprofiledSeed (seed : Int) : ComputeKernel := triton {
   r = tl.randn(seed_arg, o)
 }
 
-/-- error: tl.philox_impl: the first counter requires a uint32 or uint64 source profile; Triton rejects every other type -/
+/-- error: Triton rejects philox_impl of int32: it needs uint32 or uint64 -/
 #guard_msgs in
 def signedCounter (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   c = tl.arange(0, 4)
@@ -608,9 +608,7 @@ def signedCounter (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed
 
 -- A name the loop assigns has no type on entry to the body: an earlier
 -- iteration may have left something else in it.
-/--
-error: tl.rand: seed has no known integer type; state the type of the argument in the header, `triton (seed : i32 := value) { … }`, or in the call signature
--/
+/-- error: Triton rejects the change of `seed_arg` in this loop: it is int32 before the loop and becomes fp32 -/
 #guard_msgs in
 def seedAssignedInLoop (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   o = tl.arange(0, 4)
@@ -622,13 +620,13 @@ def seedAssignedInLoop (seed : Int) : ComputeKernel := triton (seed_arg : i32 :=
 /-! Triton calls `offset.to(tl.uint32)`, so the offset must be a tensor.
 Checked on Triton 3.7.1. -/
 
-/-- error: tl.randint: the offset is a Python integer; Triton rejects this (the offset must be a tensor) -/
+/-- error: Triton rejects a random function with offsets of the Python integer 127: it needs a tensor -/
 #guard_msgs in
 def integerOffset (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   x = tl.randint(seed_arg, 127)
 }
 
-/-- error: tl.rand: the offset is a Python integer; Triton rejects this (the offset must be a tensor) -/
+/-- error: Triton rejects a random function with offsets of the Python integer 127: it needs a tensor -/
 #guard_msgs in
 def integerOffsetRand (seed : Int) : ComputeKernel := triton (seed_arg : i32 := seed) {
   x = tl.rand(seed_arg, 127)

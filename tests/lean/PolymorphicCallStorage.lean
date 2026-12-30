@@ -96,7 +96,7 @@ theorem dtype_branch_exact (dtype : FloatDType) (A B : RegionName) :
     dtypeBranch dtype A B=
       if dtype=.f8e4 then fp8Branch dtype A B else fp16Branch dtype A B := by rfl
 
-/-- error: pointer parameter B is missing from the call signature -/
+/-- error: pointer `B` has no element type. Triton takes it from the call: declare it before the body, `triton (B : *fp32) { … }`, or in the call signature -/
 #guard_msgs in
 def rejectMissingStorage (A B : RegionName) : ComputeKernel :=
   with_triton_signature ({pointers := [("A",.fp32)]} : CallSignature) in triton {

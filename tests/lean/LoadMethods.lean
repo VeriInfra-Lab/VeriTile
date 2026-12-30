@@ -57,7 +57,7 @@ def normalPair (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   tl.store(X, t[1])
 }
 
-/-- error: index out of range for the tuple `t` of 2 values -/
+/-- error: Triton rejects (fp32, fp32) indexed by the Python integer 2: the tuple has no such part -/
 #guard_msgs in
 def pastThePair (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   t = tl.pair_uniform_to_normal(tl.load(X), tl.load(X + 1))

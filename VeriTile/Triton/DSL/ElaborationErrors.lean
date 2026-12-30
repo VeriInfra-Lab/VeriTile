@@ -41,12 +41,43 @@ private def isInternal (text : String) : Bool :=
     "ComputeExpr", "Broadcast", "don't know how to synthesize", "FloatDType", "⊢", "Unknown constant",
     "Function expected"].any fun mark => (text.splitOn mark).length > 1
 
-/-- The message for `text`, which Lean reports at `written` in the body. -/
-private def explanation? (assigned : List Name) (written text : String) : Option String := do
+private def readAfter (name : Name) : String :=
+  s!"`{name}` gets its value inside a compile-time `if` or loop, and the DSL does not support reading it \
+    after that; assign it before the `if` or loop too"
+
+/-- The statements that end before the place `pos`, and the one that holds it with its
+suite there. A pass may have made a statement again, so only its beginning is known. -/
+private def splitAt (pos : String.Pos.Raw) (statements : List Syntax) : List Syntax × Option (Syntax × List Syntax) :=
+  let begun (st : Syntax) : Bool := st.getPos?.any (· ≤ pos)
+  match (statements.takeWhile begun).reverse with
+  | [] => ([], none)
+  | last :: before =>
+      let suite := ((SourceBinding.suites last).filter (·.head?.any begun)).getLast?
+      (before.reverse, some (last, suite.getD []))
+
+/-- What stands before the place `pos` gives `name` a value on every path to it. -/
+private partial def hasValue (name : Name) (pos : String.Pos.Raw) (statements : List Syntax) : Bool :=
+  let (before, last?) := splitAt pos statements
+  SourceBinding.alwaysAssigns name before || last?.any fun (st, suite) =>
+    !suite.isEmpty && (SourceBinding.loopIndex? st == some name || hasValue name pos suite)
+
+/-- The place `pos` is in a loop over `tl.static_range` with this index. -/
+private partial def isStaticIndex (name : Name) (pos : String.Pos.Raw) (statements : List Syntax) : Bool :=
+  (splitAt pos statements).2.any fun (st, suite) =>
+    !suite.isEmpty && ((SourceBinding.loopIndex? st == some name && SourceBinding.isStaticRange st) || isStaticIndex name pos suite)
+
+/-- The message for `text`, which Lean reports at `written` in the body. `onSomePath` are the
+names that have a value on some paths through the kernel only, and `unread` those of them
+that may have none at this place. -/
+private def explanation? (assigned onSomePath unread arguments : List Name) (isIndex : Name → Bool) (written text : String) : Option String := do
   if let some spelled := between? text "Unknown identifier `" "`" then
     if let some component := ErrorText.tupleComponent? spelled then
       return s!"`{component}` is not defined on every path to this place"
     let name := spelled.toName
+    if unread.contains name then
+      return if arguments.contains name then s!"`{name}` is an argument of the kernel, and a compile-time `if` or loop gives the name \
+          another value; the DSL does not support reading it after that. Use another name there" else readAfter name
+    if isIndex name then return s!"the DSL does not support the index `{name}` of a `tl.static_range` loop at this place"
     if assigned.contains name then
       return s!"`{name}` is a variable of the kernel, and a length, a shape or a count needs a constexpr"
     -- The register of a load inside a larger expression.
@@ -66,6 +97,10 @@ private def explanation? (assigned : List Name) (written text : String) : Option
       return if Signatures.isTensorMember member then s!"the DSL does not support `{name}`"
         else s!"a tensor of Triton 3.7.1 has no member `{member}`"
     return s!"`{name}` is not defined"
+  -- The lowering takes a name that has no value there for that of a pointer.
+  if (text.splitOn "is a pointer; Triton converts one only to int64").length > 1 then
+    let words := written.splitToList fun c => !(c.isAlphanum || c == '_')
+    if let some name := onSomePath.find? fun name => words.contains name.toString then return readAfter name
   unless isInternal text do none
   let here := if written.isEmpty then "this kernel" else s!"`{written}`"
   if let some member := between? text "Invalid field `" "`" then
@@ -90,24 +125,6 @@ private def explanation? (assigned : List Name) (written text : String) : Option
         if type.all fun c => c.isAlphanum || c == '_' || c.val > 127 then
           return s!"{here} has the Lean type `{type}`; a constexpr has the type `Nat`, `Int`, `ℝ` or `Bool`"
       return s!"the DSL does not support {here} at this place"
-
-/-- The first name without a value that the kernel reads before `stop`, where an
-error `text` ends. An error that names it itself says more. -/
-private def undefinedBefore? (undefined : List SourceBinding.UndefinedRead) (stop : Option String.Pos.Raw)
-    (text : String) : Option (Syntax × String) := do
-  -- What a compile-time `if` assigns has a value in the launches that Triton
-  -- compiles, so such a read is the error only where Lean finds no value.
-  if let some read := undefined.find? fun read =>
-      read.staticOnly && text.startsWith s!"Unknown identifier `{read.place.getId.getRoot}`" then
-    return (read.place, s!"`{read.place.getId.getRoot}` gets its value inside a compile-time `if` or loop, and the \
-      DSL does not support reading it after that; assign it before the `if` or loop too")
-  let read ← undefined.find? fun read =>
-    !read.staticOnly && stop.all fun stop => read.place.getPos?.any (·.byteIdx < stop.byteIdx)
-  let name := read.place.getId.getRoot
-  let names := (text.splitOn s!"`{name}`").length > 1
-  if names && !text.startsWith "Unknown identifier" && !text.endsWith "is not defined" then none
-  some (read.place, if read.onSomePath then s!"`{name}` is not defined on every path to this place"
-    else s!"`{name}` is not defined")
 
 /-- The names of the calls that are open where the text `before` ends, from the
 inside out. -/
@@ -143,9 +160,12 @@ private def asWritten (before written text : String) : String := Id.run do
 
 /-- Run `act`, which lowers and elaborates the statements of the body `raw` of
 `stx`. An error of Lean in the body is said of the author's text, once for each
-place; a term in the header keeps Lean's words. Where the kernel reads a name of
-`undefined`, that is the error, whatever the lowering trips over first. -/
-def explained (assigned : List Name) (undefined : List SourceBinding.UndefinedRead) (stx raw : Syntax) (act : TermElabM Expr) : TermElabM Expr := do
+place; a term in the header keeps Lean's words. -/
+def explained (assigned : List Name) (statements : List Syntax) (stx raw : Syntax) (act : TermElabM Expr) : TermElabM Expr := do
+  let onSomePath := (statements.flatMap Constants.assignedNames).filter (!SourceBinding.alwaysAssigns · statements)
+  let context ← getLCtx
+  let arguments := onSomePath.filter fun name =>
+    (context.findFromUserName? name).isSome || (context.findFromUserName? (SourceBinding.argumentName name)).isSome
   let source := (← getFileMap).source
   let lines ← getFileMap
   let start := stx.getPos?
@@ -155,16 +175,14 @@ def explained (assigned : List Name) (undefined : List SourceBinding.UndefinedRe
     let text := " ".intercalate ((text.splitToList Char.isWhitespace).filter (!·.isEmpty))
     if some pos == start || text.startsWith "{" then "" else
       if text.length ≤ 70 then text else (text.take 67).toString ++ "..."
-  let explain? (pos stop : String.Pos.Raw) (text : String) : Option (Option Syntax × String) :=
+  let explain? (pos stop : String.Pos.Raw) (text : String) : Option String :=
     let whole := some pos == start
     if whole || body.any (·.byteIdx ≤ pos.byteIdx) then
-      match undefinedBefore? undefined (if whole then none else some ⟨max stop.byteIdx (pos.byteIdx + 1)⟩) text with
-      | some (place, text) => some (some place, text)
-      | none =>
-          let here := written pos stop
-          let before := String.Pos.Raw.extract source (body.getD pos) pos
-          let said := asWritten before here ((explanation? assigned here text).getD text)
-          if said == text then none else some (none, said)
+      let here := written pos stop
+      let before := String.Pos.Raw.extract source (body.getD pos) pos
+      let said := asWritten before here ((explanation? assigned onSomePath (onSomePath.filter (!hasValue · pos statements)) arguments
+        (isStaticIndex · pos statements) here text).getD text)
+      if said == text then none else some said
     else none
   let before ← Core.getAndEmptyMessageLog
   try act
@@ -172,7 +190,7 @@ def explained (assigned : List Name) (undefined : List SourceBinding.UndefinedRe
     let .error ref message := error | throw error
     let pos := (ref.getPos?.orElse fun _ => start).getD ⟨0⟩
     match explain? pos (ref.getTailPos?.getD pos) (← message.toString) with
-    | some (place, text) => throw (.error (place.getD ref) m!"{text}")
+    | some text => throw (.error ref m!"{text}")
     | none => throw error
   finally
     let mut out : MessageLog := {}
@@ -183,13 +201,10 @@ def explained (assigned : List Name) (undefined : List SourceBinding.UndefinedRe
       let text ← message.data.toString
       match if message.severity == .error then explain? pos stop text else none with
       | none => out := out.add message
-      | some (place, text) =>
-          let (pos, stop) := match place with
-            | none => (message.pos, message.endPos)
-            | some place => (lines.toPosition (place.getPos?.getD pos), place.getTailPos?.map lines.toPosition)
+      | some text =>
           unless seen.contains (text, pos) do
             seen := (text, pos) :: seen
-            out := out.add {message with data := m!"{text}", pos, endPos := stop}
+            out := out.add {message with data := m!"{text}"}
     Core.setMessageLog (before ++ out)
 
 end VeriTile.Triton.DSL.ElaborationErrors

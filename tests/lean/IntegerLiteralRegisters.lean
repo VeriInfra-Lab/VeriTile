@@ -187,7 +187,7 @@ example (I L : RegionName) (b : Bool) : (chosenOperand I L b).surfaceBody = (tri
       tl.store(L, tl.maximum(tl.load(I), 7))
   }).surfaceBody := rfl
 
-/-- error: if: `v` is an integer of one type on one path through this `if` and of another type on the other; Triton rejects that. Convert one of them explicitly -/
+/-- error: Triton rejects the values of `v` after this `if`: it was int32 before and becomes uint32 -/
 #guard_msgs in
 def runtimeTypes (I L : RegionName) : ComputeKernel := triton (I : *i32, L : *i64) {
   v = 7

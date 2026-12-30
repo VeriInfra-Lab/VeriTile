@@ -40,7 +40,7 @@ example (label : Region .int) (x y : RegionName) : ∃ m e, (reversed label x y)
 
 /- An fp32 path and an fp64 path do not join, in either order: the variable
 has a different Triton type on the two paths. -/
-/-- error: if: `z` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
+/-- error: Triton rejects the values of `z` after this `if`: it is fp32 in one arm and fp64 in the other -/
 #guard_msgs (error) in
 example (label : Region .int) (x y : RegionName) : ComputeKernel :=
     triton (x : *fp32, y : *fp32) {
@@ -54,7 +54,7 @@ example (label : Region .int) (x y : RegionName) : ComputeKernel :=
       tl.store(y, (z).to(tl.float32))
     }
 
-/-- error: if: `z` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
+/-- error: Triton rejects the values of `z` after this `if`: it is fp64 in one arm and fp32 in the other -/
 #guard_msgs (error) in
 example (label : Region .int) (x y : RegionName) : ComputeKernel :=
     triton (x : *fp32, y : *fp32) {

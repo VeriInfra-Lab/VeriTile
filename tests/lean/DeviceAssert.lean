@@ -30,7 +30,7 @@ def unasserted (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp3
 example (X Y : RegionName) :
     (asserted X Y).surfaceBody.eraseIdx 2 = (unasserted X Y).surfaceBody := rfl
 
-/-- error: tl.static_assert: `a` has no value when the kernel is compiled; Triton rejects this -/
+/-- error: Triton rejects tl.static_assert of int1: the test must be a Python bool -/
 #guard_msgs in
 def staticallyAsserted (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   a = tl.load(X)

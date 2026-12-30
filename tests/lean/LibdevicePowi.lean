@@ -34,7 +34,7 @@ example : sourceNegative.surfaceBody =
     [.assign .real [] "y" (.compute (.alg .fp32
       (.libdevicePowi .nil (.castFloat .real .real (.const 2.0)) (.constInt (-2)))))] := rfl
 
-/-- error: tl.extra.cuda.libdevice.pow: integer exponent must fit the native int32 overload -/
+/-- error: Triton rejects libdevice.pow between fp32 and the Python integer 2147483648: it needs two operands of fp32 or of fp64, or an int32 exponent -/
 #guard_msgs in
 example : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), 2147483648)
@@ -46,13 +46,13 @@ example (n : Nat) : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float32), n)
 }
 
-/-- error: tl.extra.cuda.libdevice.pow: integer-power overload requires an fp32 or fp64 base; cast the source operand explicitly -/
+/-- error: Triton rejects libdevice.pow between fp16 and the Python integer 2: it needs two operands of fp32 or of fp64, or an int32 exponent -/
 #guard_msgs in
 example : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float16), 2)
 }
 
-/-- error: tl.extra.cuda.libdevice.pow: Triton takes a floating operand here and rejects an integer. Write a float, or convert with tl.cast(x, tl.float32) -/
+/-- error: Triton rejects libdevice.pow between the Python integer `n` and the Python integer 2: it needs two operands of fp32 or of fp64, or an int32 exponent. This is so if `n` lies between 0 and 18446744073709551615; Triton rejects the kernel in every other case too -/
 #guard_msgs in
 example (n : Nat) : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(n, 2)

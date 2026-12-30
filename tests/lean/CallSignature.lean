@@ -130,7 +130,7 @@ theorem signed_cast_in_arithmetic (Y : RegionName) (BASE : Nat) :
       tl.store(Y + linear, tl.full([], 0.0, dtype=tl.float32))
     }) := rfl
 
-/-- error: pointer parameter X is missing from the call signature -/
+/-- error: pointer `X` has no element type. Triton takes it from the call: declare it before the body, `triton (X : *fp32) { … }`, or in the call signature -/
 #guard_msgs in
 def missingPointer (X : RegionName) : ComputeKernel :=
   with_triton_signature ({} : Triton.CallSignature) in
@@ -142,7 +142,7 @@ def duplicate : ComputeKernel :=
   with_triton_signature ({scalars := [("gain",.fp32),("gain",.fp64)]} : Triton.CallSignature) in
   triton { y = gain }
 
-/-- error: pointer parameter p is missing from the call signature -/
+/-- error: `p` is not defined on every path to this place -/
 #guard_msgs in
 def escapedLoopAlias (Y : RegionName) : ComputeKernel :=
   with_triton_signature gainSignature in

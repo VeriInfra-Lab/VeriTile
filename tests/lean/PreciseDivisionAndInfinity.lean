@@ -86,7 +86,7 @@ def nanLiteral (out : RegionName) : ComputeKernel :=
     tl.store(out, value)
   }
 
-/-- error: float(...): only literal inf, -inf and nan are supported -/
+/-- error: `float` of a string is not supported: write the number without `float` -/
 #guard_msgs in
 example (out : RegionName) : ComputeKernel :=
   with_triton_signature outputSignature in triton {
@@ -99,7 +99,7 @@ def wideSignature : CallSignature where
   scalars := []
   constexpr := []
 
-/-- error: tl.div_rn requires FP32 operands -/
+/-- error: Triton rejects tl.math.div_rn between fp64 and fp64: a tensor operand must be fp32 -/
 #guard_msgs in
 example (x y out : RegionName) : ComputeKernel :=
   with_triton_signature wideSignature in triton {

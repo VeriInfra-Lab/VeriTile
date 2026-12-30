@@ -185,8 +185,8 @@ def staticIndex (H O : RegionName) : ComputeKernel := triton (H : *bf16, O : *bf
   tl.store(O, r)
 }
 
-example (H O : RegionName) : ∃ x, (staticIndex H O).surfaceBody[3]? = some (.assign .bf16 [] "r"
-    (.alg (.mul .bf16 .nil (.ref .bf16 [] "h") x))) := ⟨_, rfl⟩
+example (H O : RegionName) : ∃ x y, (staticIndex H O).surfaceBody[2]? =
+    some (.forLoop "j" 2 [.assign .bf16 [] "r" (.alg (.mul .bf16 .nil x y))]) := ⟨_, _, rfl⟩
 
 /- Integer arithmetic has no recorded width in the DSL. Triton makes
 `a + 1` int32 here. Any integer of at most 64 bits converts to fp16 with

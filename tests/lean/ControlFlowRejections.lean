@@ -56,21 +56,21 @@ def flipUnitAxis (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 
 /-! ## 8-bit floating tensors have no comparison -/
 
-/-- error: tl.sort: Triton cannot compile this operation on fp8 operands; widen them with .to(tl.float16) or .to(tl.float32) -/
+/-- error: tl.sort on fp8e5 is not supported: the backend cannot combine fp8; cast to a wider type. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs (error) in
 def sortFloat8 (X : RegionName) : ComputeKernel := triton (X : *fp8e5) {
   o = tl.arange(0, 8)
   tl.store(X + o, tl.sort(tl.load(X + o)))
 }
 
-/-- error: tl.argmax: Triton cannot compile this operation on fp8 operands; widen them with .to(tl.float16) or .to(tl.float32) -/
+/-- error: tl.argmax on fp8e5 is not supported: the backend cannot combine fp8; cast to a wider type. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs (error) in
 def argmaxFloat8 (X I : RegionName) : ComputeKernel := triton (X : *fp8e5, I : *i32) {
   o = tl.arange(0, 8)
   tl.store(I, tl.argmax(tl.load(X + o), 0))
 }
 
-/-- error: tl.max return_indices: Triton cannot compile this operation on fp8 operands; widen them with .to(tl.float16) or .to(tl.float32) -/
+/-- error: tl.max with indices on fp8e5 is not supported: the backend cannot combine fp8; cast to a wider type. Triton compiles this only where its optimizer removes the operation -/
 #guard_msgs (error) in
 def maxIndexFloat8 (X Y I : RegionName) : ComputeKernel := triton (X : *fp8e5, Y : *fp32, I : *i32) {
   o = tl.arange(0, 8)
