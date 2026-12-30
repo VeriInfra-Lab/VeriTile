@@ -277,15 +277,6 @@ private def constantSyntax (value : Expr) : TermElabM (Option Node) := do
   if ← is ``Real then return some (← `(tritonExpr| $(($term : ℝ))))
   return none
 
-/-- The text may have a division by something else than a number. -/
-private partial def dividesByName (stx : Syntax) : Bool :=
-  let args := stx.getArgs
-  args.zipIdx.any fun (arg, i) =>
-    if !arg.isAtom then dividesByName arg else
-    let text := arg.getAtomVal.trimAscii.toString
-    (text.splitOn "cdiv").length > 1 || (["/", "//", "%", "/=", "//=", "%="].contains text &&
-      !args[i + 1]?.any fun by_ => (viewExpr ⟨by_⟩) matches .ok (.number (.int (.known (.ofNat (_ + 1))))))
-
 /-- A kernel that the walk accepts. -/
 structure Checked where
   /-- The reads of names that have no value for some constants. -/
@@ -309,13 +300,23 @@ def checkKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM Checked :
   if let some failure := state.rejection? then
     throwErrorAt failure.place "{failure.error.message}"
   let unbound := state.unboundReads
-  unless state.rejectedCases.any (·.unstated.any id) do return { unbound, statements := none }
-  -- The condition of the kernel also has the cases in which a named zero divides.
-  let state := if statements.any (dividesByName ·.raw) then walkKernel ctx slots statements.toList (divisions := Bool.true) else state
+  let usual := state.rejectedCases
+  unless usual.any (·.unstated.any id) do return { unbound, statements := none }
+  -- The condition of the kernel also has the numbers that are errors, but no usual ones.
+  let state := walkKernel ctx slots statements.toList (allAnswers := Bool.true)
   if let some failure := state.rejection? then
     throwErrorAt failure.place "{failure.error.message}"
   let unbound := state.unboundReads
   let cases := state.rejectedCases
+  -- A number that is not usual may have another type, with which Triton accepts what it else
+  -- rejects. The kernel that is lowered has the usual type, so it has no value there.
+  let union (tables : List (Family Bool)) : Family Bool := tables.foldl (·.map₂ (· || ·) ·) (.one Bool.false)
+  let outside (known : Family Bool) (part : Family Bool) : Bool := (part.map₂ (· && !·) known).any id
+  let all := union (cases.map (·.all))
+  let added := usual.map fun rejected => { rejected with parts := rejected.parts.filter (outside all) }
+  let more := union (added.flatMap (·.parts))
+  let cases := cases.map (fun rejected => { rejected with parts := rejected.parts.filter (outside more) }) ++
+    added.filter (!·.parts.isEmpty)
   let mut names : NameMap Node := {}
   let mut dtypes : NameMap Term := {}
   if cases.any (·.unstated.any id) then

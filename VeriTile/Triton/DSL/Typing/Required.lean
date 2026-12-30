@@ -1,4 +1,5 @@
 import VeriTile.Triton.DSL.Typing.Walk
+import VeriTile.Triton.Core.PythonInteger
 
 /-
 A kernel that Triton rejects for some values of its constexprs only.
@@ -26,23 +27,6 @@ private def integerSyntax (n : Int) : MacroM Node := do
   let size := Syntax.mkNumLit (toString n.natAbs)
   if n < 0 then `(tritonExpr| (-$size:num)) else `(tritonExpr| $size:num)
 
-/-- The last number of the loop, whose first one is there. -/
-private def lastIndex? : PyExpr × PyExpr × PyExpr → Option PyExpr
-  | (.int start, .int stop, .int step) =>
-      if step == 0 then none else some (.int (start + (-(start - stop).fdiv step - 1) * step))
-  | (start, stop, .int step) =>
-      if step == 0 then none else
-      -- The pass that computes a sum of written numbers is over, so a number is one here.
-      let next (n : Int) : PyExpr := match stop with
-        | .int stop => .int (stop + n)
-        | _ => if n < 0 then .binary .sub stop (.int (-n)) else .binary .add stop (.int n)
-      if step.natAbs == 1 then some (next (-step)) else
-      -- The number of steps from the first to the last.
-      let way := if step > 0 then PyExpr.binary .sub stop start else .binary .sub start stop
-      let steps := PyExpr.binary .floordiv (.binary .sub way (.int 1)) (.int step.natAbs)
-      some (.binary .add start (.binary .mul steps (.int step)))
-  | _ => none
-
 /-- The expression in the syntax of the DSL, if it has one. `names` gives that of a constant. -/
 private partial def expression? (names : Name → Option Node) (e : PyExpr) : OptionT MacroM Node := do
   let sub (e : PyExpr) : OptionT MacroM Node := expression? names e
@@ -53,7 +37,7 @@ private partial def expression? (names : Name → Option Node) (e : PyExpr) : Op
   match e with
   | .name n _ => OptionT.mk (pure (names n))
   -- Only the index after its loop is one number.
-  | .index (.num (.str _ "last") 1) start stop step => sub (← OptionT.mk (pure (lastIndex? (start, stop, step))))
+  | .index (.num (.str _ "last") 1) start stop step => sub (← OptionT.mk (pure (PyExpr.lastIndex? start stop step)))
   | .index .. => failure
   | .bool b => if b then `(tritonExpr| True) else `(tritonExpr| False)
   | .int n => integerSyntax n
@@ -102,13 +86,77 @@ private partial def expression? (names : Name → Option Node) (e : PyExpr) : Op
       | .shr => `(tritonExpr| ($x >> $y))
       | .pow => failure
 
+/-- The number as a Lean integer. The operations of the DSL have the integers of Triton, and a
+number that Python computes may be larger. A count of a shift and an exponent are not negative:
+the condition has this as a question of its own. -/
+private partial def integerTerm? (names : Name → Option Node) (e : PyExpr) : OptionT MacroM Term := do
+  let sub (e : PyExpr) : OptionT MacroM Term := integerTerm? names e
+  match e with
+  | .name n kind =>
+      let value : Term ← match ← OptionT.mk (pure (names n)) with
+        | `(tritonExpr| $name:ident) => pure (⟨name.raw⟩ : Term)
+        | `(tritonExpr| $(($value:term : $_))) => pure value
+        | _ => failure
+      match kind with
+      | .natural => `((($value : Nat) : Int))
+      | .integer => `(($value : Int))
+      | .bool => `((if ($value : Bool) then 1 else 0 : Int))
+      | _ => failure
+  | .index (.num (.str _ "last") 1) start stop step => sub (← OptionT.mk (pure (PyExpr.lastIndex? start stop step)))
+  | .int n =>
+      let size := Syntax.mkNumLit (toString n.natAbs)
+      if n < 0 then `((-$size : Int)) else `(($size : Int))
+  | .bool b => if b then `((1 : Int)) else `((0 : Int))
+  | .neg a => let a ← sub a; `((-$a : Int))
+  | .invert a => let a ← sub a; `((-1 - $a : Int))
+  | .extremum largest a b =>
+      let (a, b) := (← sub a, ← sub b)
+      if largest then `((max $a $b : Int)) else `((min $a $b : Int))
+  | .binary op a b =>
+      let (a, b) := (← sub a, ← sub b)
+      match op with
+      | .add => `(($a + $b : Int))
+      | .sub => `(($a - $b : Int))
+      | .mul => `(($a * $b : Int))
+      | .floordiv => `((Int.fdiv $a $b : Int))
+      | .mod => `((Int.fmod $a $b : Int))
+      | .and => `((pythonAnd $a $b : Int))
+      | .or => `((pythonOr $a $b : Int))
+      | .xor => `((pythonXor $a $b : Int))
+      | .shl => `(($a * 2 ^ Int.toNat $b : Int))
+      | .shr => `((Int.fdiv $a (2 ^ Int.toNat $b) : Int))
+      | .pow => `(($a ^ Int.toNat $b : Int))
+      | .truediv => failure
+  | _ => failure
+
 private def both (a b : Node) : MacroM Node := `(tritonExpr| ($a and $b))
 private def either (a b : Node) : MacroM Node := `(tritonExpr| ($a or $b))
 
 private def anyOf (first : Node) (rest : List Node) : MacroM Node := rest.foldlM either first
 
-/-- The integer `x`, which lies in `possible`, is in `values`. -/
-private def within (x : Node) (possible : Interval) (values : Interval.Set) : OptionT MacroM Node := do
+/-- The integer `e` is in `values`, as a Lean term. -/
+private def lies (names : Name → Option Node) (e : PyExpr) (values : Interval.Set) : OptionT MacroM Node := do
+  let x ← integerTerm? names e
+  let possible := e.possible
+  let number (n : Int) : OptionT MacroM Term := integerTerm? names (.int n)
+  let parts ← (Interval.Set.meet values possible).mapM fun (part : Interval) => (do
+    let low ← (part.low.filter (some · != possible.low)).mapM number
+    let high ← (part.high.filter (some · != possible.high)).mapM number
+    match low, high with
+    | some low, some high => `($low ≤ $x ∧ $x ≤ $high)
+    | some low, none => `($low ≤ $x)
+    | none, some high => `($x ≤ $high)
+    | none, none => `(True) : OptionT MacroM Term)
+  let first :: rest := parts | failure
+  let whole ← rest.foldlM (fun all part => `($all ∨ $part)) first
+  `(tritonExpr| $((decide ($whole) : Bool)))
+
+/-- The integer `e` is in `values`. -/
+private def within (names : Name → Option Node) (e : PyExpr) (values : Interval.Set) : OptionT MacroM Node := do
+  let possible := e.possible
+  let fits (n : Option Int) : Bool := n.all fun n => -2 ^ 63 ≤ n && n < 2 ^ 63
+  unless (Interval.Set.meet values possible).all fun part => fits part.low && fits part.high do return ← lies names e values
+  let x ← expression? names e
   if let [⟨some n, some k⟩] := values.foldl Interval.Set.without [possible] then
     if n == k then
       let n ← integerSyntax n
@@ -130,8 +178,7 @@ private def tests (names : Name → Option Node) (dtype : Name → Option Term) 
   let parts := n.next.toList.eraseDups
   match n.question with
   | .integer e =>
-      let x ← expression? names e
-      parts.mapM fun part => return (← within x e.possible ((Family.pieces n).flatMap fun (values, p) => if p == part then values else []), part)
+      parts.mapM fun part => return (← within names e ((Family.pieces n).flatMap fun (values, p) => if p == part then values else []), part)
   | .condition c =>
       let .truth e := c | failure
       let x ← expression? names e
@@ -226,7 +273,7 @@ private def allOf (facts : Facts) : Family Bool :=
   facts.foldr (init := .one Bool.true) fun fact rest => match fact with
     | .condition c holds => if holds then .ofCondition c rest (.one Bool.false) else .ofCondition c (.one Bool.false) rest
     | .dtype p d => .ofDType p (dtypes.map fun other => if other == d then rest else .one Bool.false)
-    | .mixed _ | .divisions => rest
+    | .mixed _ | .allAnswers => rest
 
 /-- Tables that have the cases of `rejected` together, each for a few facts that are enough for
 Triton to reject the kernel. `none` if there are more than `count`. -/
@@ -343,7 +390,7 @@ where
       let range ← part.range
       if Visited.range? loop range == some part then some range else none
     let [range] := ranges | failure
-    let last ← expression? names (← OptionT.mk (pure (lastIndex? range)))
+    let last ← expression? names (← OptionT.mk (pure (PyExpr.lastIndex? range.1 range.2.1 range.2.2)))
     let some before := before | return last
     if before == last then return last
     match range with
@@ -422,7 +469,7 @@ def requiring (ctx : Context) (slots : List (Name × Family Slot)) (cases : List
   -- Where a question has no form, the kernel is rejected if it is for each answer.
   let mut formless : List Question := []
   for rejected in cases do
-    for n in rejected.all.nodes do
+    for n in (rejected.all :: rejected.parts).flatMap (·.nodes.toList) do
       if (← (tests names dtype n).run).isNone then formless := n.question :: formless
   let certain (x : Family Bool) : Family Bool := x.certain (formless.contains ·)
   -- The indices that are read without a value only in cases that the test has.
@@ -430,19 +477,20 @@ def requiring (ctx : Context) (slots : List (Name × Family Slot)) (cases : List
     (name, (Family.map₂ (fun fails known => !fails || known) fails (certain rejected.all)).all id)
   let excluded := (statements.toList.flatMap staticIndices).eraseDups.filter fun name => reads.all fun read => read.1 != name || read.2
   let cases := cases.map fun rejected =>
-    if rejected.all.nodes.toList.any (formless.contains ·.question) then
+    if (rejected.all :: rejected.parts).any (·.nodes.any (formless.contains ·.question)) then
       let all := certain rejected.all
       { rejected with all, unstated := certain rejected.unstated, parts := [all] }
     else rejected
   unless cases.any (·.unstated.any id) do return none
-  let mut assertions := #[]
+  let mut assertions : Array Node := #[]
   -- A part that `without` leaves out takes its own assertions with it, so the test has all cases.
   for rejected in cases.flatMap (·.parts.filter (·.any id)) do
-    assertions := assertions.push (← required names dtype rejected)
+    let assertion ← required names dtype rejected
+    unless assertions.contains assertion do assertions := assertions.push assertion
   let some first := assertions[0]? | return none
   let test ← (assertions.toList.drop 1).foldlM both first
   let visited := if !hasParts statements then {} else
-    (walkKernel ctx slots statements.toList ((cases.map (·.all)).filter (·.any id)) (divisions := Bool.true)).visited
+    (walkKernel ctx slots statements.toList ((cases.map (·.all)).filter (·.any id)) (allAnswers := Bool.true)).visited
   let kept ← if !hasParts statements then pure statements else without visited statements
   let kept ← excluded.foldlM (fun kept name => readLast name names visited kept) kept
   return some (#[← `(tritonStmt| tl.__required($test:tritonExpr))] ++ kept)

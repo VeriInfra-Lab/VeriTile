@@ -166,7 +166,7 @@ def _root_.VeriTile.Triton.DSL.Fact.describe : Fact → String
   | .condition c holds => c.describe holds ++ if c.expr.hasIndex then " for every index" else ""
   | .mixed c => c.describe ++ " for some indices only"
   | .dtype p d => s!"`{p}` is {Elem.ofFloatDType d}"
-  | .divisions => ""
+  | .allAnswers => ""
 
 def Reject.message (r : Reject) : String :=
   let removed := "Triton compiles this only where its optimizer removes the operation"
@@ -258,7 +258,7 @@ def largestCases : Nat := 4096
 needs. An error means that no case has a result, or that a dtype has none: a rule on
 a dtype parameter must give a result for all six.
 - `Role.both`: the cases of both answers, also where one of them is an error.
-- `Role.expect` and `Role.divides`: the cases of the usual answer. Only if it has no result, the
+- `Role.expect`: the cases of the usual answer. Only if it has no result, the
 cases of the other answer follow; else Triton may compile the kernel for other
 constants too, and the facts of a case say which ones it covers.
 
@@ -292,7 +292,7 @@ where
           if left == 0 then return .error (tooMany facts)
           set (left - 1)
           let side (holds : Bool) := go (next holds) (facts ++ [.condition c holds])
-          let usual := match role with | .both => true | .expect b | .divides b => b
+          let usual := match role with | .both => true | .expect b => b
           let first ← side usual
           if role != .both && first matches .ok _ then return first
           let second ← side !usual
@@ -1518,8 +1518,8 @@ The number of indices may be unknown, or very large. So a visit with an index th
 stands for all later ones is repeated until it leaves a state that was there before;
 `same` compares two states. From there the states go round in a circle, and the
 number of indices says where the loop ends: `x, y = y, x` has two states, for an even
-and an odd number. The first visits have their own index if the start is known, so
-that `if i == 0:` is decided.
+and an odd number. The first visit has its own index, and so do some after it if the start
+is known. So `if i == 0:` is decided.
 
 `forget before after` is what the visit that stands for several indices left,
 without its index (`TypeState.forget`). A caller for which a result holds for
@@ -1532,7 +1532,7 @@ def staticFor {σ} (index : Lean.Name) (indices : StaticRange) (body : PyInt →
   -- The index of the visit `n`, counted from 0, and one that stands for this and all later ones.
   let own (n : Nat) : Option PyInt := match start, step with
     | .known start, .known step => some (.known (start + n * step))
-    | _, _ => none
+    | start, _ => if n == 0 then some start else none
   let later (n : Nat) (state : σ) : m σ :=
     return forget state (← body (.unknown (.index index ((own n).getD start).expr stop.expr step.expr)) state)
   /- The states of the visits from `n` on, beginning with the last of `states`, and the
@@ -1591,7 +1591,7 @@ def staticFor {σ} (index : Lean.Name) (indices : StaticRange) (body : PyInt →
             liftM (m := Rule) <| within "this loop over tl.static_range" <|
               unsupported s!"the types after it depend on the number of indices, `{count.expr}`"
       unless ← atLeast 1 do return before
-      visits 3 1 (← match own 0 with | some i => body i before | none => later 0 before)
+      visits 3 1 (← body start before)
 
 end Visits
 

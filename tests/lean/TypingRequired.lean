@@ -182,13 +182,14 @@ example (X : RegionName) (A : Int) (n : Nat) : ComputeKernel :=
   tl.store(X + 9, i)
 }
 
-/-- Triton compiles the kernel where the loop has an iteration. -/
+/-- Triton compiles the kernel where the loop has an iteration and its last index has 64 bits. -/
 example (L : RegionName) (n : Nat) :
     (triton (L : *i64) {
       for s in tl.static_range(n):
           pass
       tl.store(L, s)
-    } : ComputeKernel).surfaceBody.head? = some (requires (.ne .nat .nil (.constNat n) (.constNat 0))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requires (.boolAnd .nil (.ne .nat .nil (.constNat n) (.constNat 0))
+      (.constBool (decide ((n : Int) - 1 ≤ 18446744073709551615))))) := rfl
 
 /-- `K` has a value before its definition for `b = True`. -/
 def twoDefinitions (L : RegionName) (b : Bool) : ComputeKernel := triton (L : *i64) {
@@ -278,7 +279,8 @@ example (L : RegionName) (n m : Nat) :
           tl.store(L, 1.5 & 1)
       tl.store(L, n % m)
     } : ComputeKernel).surfaceBody.head? = some (requires
-      (.boolAnd .nil (.ne .nat .nil (.constNat n) (.constNat 1)) (.ne .nat .nil (.constNat m) (.constNat 0)))) := rfl
+      (.boolAnd .nil (.ne .nat .nil (.constNat n) (.constNat 1)) (.boolAnd .nil (.ne .nat .nil (.constNat m) (.constNat 0))
+        (.constBool (decide (Int.fmod n m ≤ 18446744073709551615)))))) := rfl
 
 /-- Python does not come to the remainder for `m = 0`, so this kernel has a value there. -/
 example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
@@ -401,5 +403,88 @@ example (L : RegionName) (n : Nat) : ComputeKernel := with_triton_signature sign
       tl.store(L, 1.5 & 1)
   tl.store(L, q)
 }
+
+/-! ## Numbers that Triton rejects -/
+
+/-- Triton rejects an integer outside 64 bits where it becomes a tensor. The condition of a kernel
+has the values for which a number is one. -/
+def product (L : RegionName) (n R : Nat) : ComputeKernel := triton (L : *i64) {
+  for q in tl.static_range(n):
+      pass
+  tl.store(L, q * R)
+}
+
+example (L : RegionName) (n R : Nat) :
+    (product L n R).surfaceBody.head? = some (requires (.boolAnd .nil (.ne .nat .nil (.constNat n) (.constNat 0))
+      (.constBool (decide ((R : Int) * ((n : Int) - 1) ≤ 18446744073709551615))))) := rfl
+
+/-- `2 * 2 ^ 63` is one too many. -/
+example (L : RegionName) (s : BlockState) : exec (product L 3 9223372036854775808).toAlgKernel s = none := by
+  simp [product, exec, stepStmts, stepStmt, evalOp]
+
+/-- A number of 64 bits is none. -/
+example (L : RegionName) (s : BlockState) :
+    (exec (product L 2 9223372036854775807).toAlgKernel s).isSome := by
+  simp [product, exec, stepStmts, stepStmt, evalOp]
+
+/-- Without another reason for a condition there is none: a public theorem leaves such constants
+out by itself (`Kernel.ConstantsFit`). -/
+example (L : RegionName) (n R : Nat) :
+    (triton (L : *i64) { tl.store(L, n * R) } : ComputeKernel).surfaceBody.length = 1 := rfl
+
+/-- Python computes with integers of any size, and only the number that meets the tensor counts. -/
+example (L : RegionName) (n R : Nat) :
+    (triton (L : *i64) {
+      for q in tl.static_range(n):
+          pass
+      tl.store(L, (q * R) % 7)
+    } : ComputeKernel).surfaceBody.head? =
+    some (requires (.ne .nat .nil (.constNat n) (.constNat 0))) := rfl
+
+/-- The number has to fit the type of the tensor beside it. -/
+example (L I : RegionName) (n R : Nat) :
+    (triton (L : *i64, I : *i32) {
+      for q in tl.static_range(n):
+          pass
+      tl.store(L, tl.load(I) + R)
+      tl.store(L + 1, q)
+    } : ComputeKernel).surfaceBody.head? ≠ some (requires (.ne .nat .nil (.constNat n) (.constNat 0))) := by
+  simp [requires]
+
+/-- In a loop the number of the last iteration counts, which is the largest one here. -/
+def shifts (L : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {
+  if b:
+      tl.store(L, 1.5 & 1)
+  for i in tl.static_range(n):
+      tl.store(L + i, 1 << (i * 20))
+}
+
+example (L : RegionName) (s : BlockState) : exec (shifts L 5 Bool.false).toAlgKernel s = none := by
+  simp [shifts, exec, stepStmts, stepStmt, evalOp]
+
+/-- Outside int32 `x` is int64 from the start, and Triton compiles the loop. The kernel has the
+int32 `x` of the other `n`, so it needs `n = 0` as without such numbers. -/
+example (L : RegionName) (n : Nat) (a : Int) :
+    (triton (L : *i64, A : i32 := a) {
+      x = n
+      for j in range(A):
+          for s in tl.static_range(n):
+              x -= tl.load(L)
+      tl.store(L, x)
+    } : ComputeKernel).surfaceBody.head? = some (requires (.eq .nat .nil (.constNat n) (.constNat 0))) := rfl
+
+/-- For a large `R` the arms of the `if` give `x` two types. -/
+def twoWidths (L I : RegionName) (n R : Nat) : ComputeKernel := triton (L : *i64, I : *i32) {
+  if n == 0:
+      tl.store(L, 1.5 & 1)
+  if tl.load(I) > 0:
+      x = R
+  else:
+      x = 5
+  tl.store(L, x)
+}
+
+example (L I : RegionName) (s : BlockState) : exec (twoWidths L I 1 2147483648).toAlgKernel s = none := by
+  simp [twoWidths, exec, stepStmts, stepStmt, evalOp]
 
 end VeriTile.Tests.TypingRequired

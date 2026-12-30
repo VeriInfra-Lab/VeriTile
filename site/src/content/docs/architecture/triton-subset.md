@@ -2844,6 +2844,13 @@ such condition. Examples with a constexpr Bool `b` and a natural number `n`:
   while it compiles, so the kernel needs it also for the runs that return before.
 - `tl.static_assert(b or A > 0)`. For `b = False` the test is no Python Bool. For `b = True`
   the assertion holds, and it is not in the kernel.
+- `for q in tl.static_range(n): …`, then `tl.store(L, q * R)`. The kernel needs `n != 0`, and
+  also that `(n - 1) * R` is an integer of 64 bits, since Triton makes a tensor of it. Once a
+  kernel has a condition, the condition covers each number computed from constexprs that is
+  outside its type where it meets a tensor, each named zero that divides, and each negative
+  shift count. Python computes with integers of any size, so `(q * R) % 7` needs
+  nothing more. In a loop over `tl.static_range` the numbers of the first and the last
+  iteration count.
 
 An arm or a loop that Triton visits only for the values that fail is not in the kernel,
 so it need not have a term. `tests/lean/TypingRequired.lean` has these kernels.
@@ -2857,6 +2864,8 @@ so it need not have a term. `tests/lean/TypingRequired.lean` has these kernels.
   of `io ⊨[M] f` and `original ≡[M, R] candidate` requires that every constant
   fits (`Kernel.ConstantsFit`). Only `exec`, the evaluator with exact integers
   that the internal lemmas use, computes a value for it.
+  A kernel that has a condition for another reason has this in it too, and `exec`
+  has no value there either (see above).
   *Why:* one kernel text covers every value of `K`, so the check belongs to the
   launch and not to the text.
 - **`tl.flip` of one axis whose length is a name.** Triton does not compile it
@@ -2876,7 +2885,8 @@ so it need not have a term. `tests/lean/TypingRequired.lean` has these kernels.
     fit the tensor beside it is the first point of this list.
   - An error that depends on the index of a `tl.static_range` loop with a named count, on
     `**`, or on the length of the shape of a tensor. The condition then has only
-    the cases in which the kernel fails for every index.
+    the cases in which the kernel fails for every index, and for a number outside its
+    type or a zero divisor those in which it fails in the first or the last iteration.
 
 - **An operation that the backend of Triton does not have**, such as a cast of fp64 to
   an 8-bit float. Triton compiles a kernel that never uses the result, because it

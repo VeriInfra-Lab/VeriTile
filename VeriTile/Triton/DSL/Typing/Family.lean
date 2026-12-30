@@ -39,6 +39,38 @@ def readsIndex (index : Lean.Name) : PyExpr → Bool
   | .neg a | .invert a | .not a | .toFloat a => a.readsIndex index
   | .binary _ a b | .compare _ a b | .extremum _ a b => a.readsIndex index || b.readsIndex index
 
+/-- The last number of a loop with this range, if it has one. -/
+def lastIndex? (start stop step : PyExpr) : Option PyExpr := do
+  let .int step := step | none
+  if step == 0 then none
+  match start, stop with
+  | .int start, .int stop => return .int (start + (-(start - stop).fdiv step - 1) * step)
+  | _, _ =>
+      -- The pass that computes a sum of written numbers is over, so a number is one here.
+      let next (n : Int) : PyExpr := match stop with
+        | .int stop => .int (stop + n)
+        | _ => if n < 0 then .binary .sub stop (.int (-n)) else .binary .add stop (.int n)
+      if step.natAbs == 1 then return next (-step)
+      -- The number of steps from the first to the last.
+      let way := if step > 0 then PyExpr.binary .sub stop start else .binary .sub start stop
+      let steps := PyExpr.binary .floordiv (.binary .sub way (.int 1)) (.int step.natAbs)
+      return .binary .add start (.binary .mul steps (.int step))
+
+/-- The expression with the last number of the loop for its index `index`. -/
+def atLastIndex? (index : Lean.Name) (e : PyExpr) : Option PyExpr := do
+  match e with
+  | .index loop start stop step =>
+      if loop == index then lastIndex? start stop step else
+        return .index loop (← start.atLastIndex? index) (← stop.atLastIndex? index) (← step.atLastIndex? index)
+  | .neg a => return .neg (← a.atLastIndex? index)
+  | .invert a => return .invert (← a.atLastIndex? index)
+  | .not a => return .not (← a.atLastIndex? index)
+  | .toFloat a => return .toFloat (← a.atLastIndex? index)
+  | .binary op a b => return .binary op (← a.atLastIndex? index) (← b.atLastIndex? index)
+  | .compare op a b => return .compare op (← a.atLastIndex? index) (← b.atLastIndex? index)
+  | .extremum op a b => return .extremum op (← a.atLastIndex? index) (← b.atLastIndex? index)
+  | e => return e
+
 /-- The expression with `value` for the index `index`. -/
 def replaceIndex (e : PyExpr) (index : Lean.Name) (value : PyExpr) : PyExpr := match e with
   | .index loop start stop step =>
@@ -385,7 +417,7 @@ def resolve (holds : Condition → Bool) (dtype : Lean.Name → FloatDType) (x :
   let isSo : Fact → Bool
     | .condition c b => holds c == b
     | .dtype p d => dtype p == d
-    | .mixed _ | .divisions => false
+    | .mixed _ | .allAnswers => false
   -- The path goes to nodes that stand before.
   let root := x.nodes.size.fold (init := x.root) fun k _ part =>
     let i := x.nodes.size - 1 - k
@@ -553,11 +585,10 @@ end Family
 
 /-- The result of a rule for every case that `facts` leaves open.
 
-A question with `Role.both` stays a question, and so does one with `Role.divides` where the
-facts have `Fact.divisions`. One with `Role.expect` has its usual
+A question with `Role.both` stays a question. One with `Role.expect` has its usual
 answer, which the caller of the kernel has to ensure (`Kernel.ConstantsFit`). The
 other answer counts only if the usual one gives no result that a program can use, as
-`usable` says. `note` adds the usual answers that were taken to a result.
+`usable` says, or if the facts have `Fact.allAnswers`. `note` adds the usual answers that were taken to a result.
 
 Equal results are not merged here, because a rule may have results that cannot be
 compared; `Family.restrict` does it. -/
@@ -577,13 +608,36 @@ where
               (go (facts ++ [.condition c false]) taken (next false))
             match role with
             | .both => both ()
-            | .expect b | .divides b =>
-                if role matches .divides _ && facts.contains .divisions then both () else
+            | .expect b =>
+                if facts.contains .allAnswers then both () else
                 let usual := go (facts ++ [.condition c b]) (taken ++ [.condition c b]) (next b)
                 if usual.any (fun | .ok a => usable a | .error _ => false) then usual else both ()
     | .askDType p next => match facts.dtype p with
         | some d => go facts taken (next d)
         | none => @Family.ofDType _ apart p (dtypes.map fun d =>
             go (facts ++ [.dtype p d]) taken (next d))
+
+/-- What the family gives in the last iteration of the loop `index`. -/
+def Family.atLastIndex? {α : Type} [Distinct α] (index : Lean.Name) (x : Family α) : Option (Family α) := do
+  let select (test : Cases Unit Bool) (yes no : Family α) : Family α :=
+    (test.family (fun _ answer => answer) []).bind fun _ answer => if answer matches .ok true then yes else no
+  let mut parts : Std.HashMap Part (Family α) := {}
+  for (a, i) in x.results.zipIdx do parts := parts.insert (.result i) (one a)
+  for (n, i) in x.nodes.zipIdx do
+    let first :: rest ← n.next.toList.mapM (parts[·]?) | none
+    let found ← match n.question with
+      | .integer e => do
+          let e ← e.atLastIndex? index
+          -- The part for a number is the one after the last cut that it reaches.
+          pure ((n.cuts.toList.zip rest).foldl (fun before (cut, part) => select (Cases.between e (some cut) none .both) part before) first)
+      | .condition c => do
+          let e ← c.expr.atLastIndex? index
+          let some no := rest.head? | none
+          pure (select (match c with
+            | .truth _ => Cases.truth e .both
+            | c => .ask (c.about e) .both .ok) first no)
+      | .dtype p => pure (.ofDType p (first :: rest))
+    parts := parts.insert (.node i) found
+  parts[x.root]?
 
 end VeriTile.Triton.DSL

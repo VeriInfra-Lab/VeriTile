@@ -451,7 +451,7 @@ def excludes (s : TypeState) (facts : Facts) (region : Family Bool := .one true)
     | .condition (.between e ..) _ => some (.integer e)
     | .condition c _ => some (.condition c)
     | .dtype p _ => some (.dtype p)
-    | .mixed _ | .divisions => none
+    | .mixed _ | .allAnswers => none
   let mayHold (failing : Family Bool) : Bool :=
     failing.nodes.isEmpty || failing.nodes.any fun n => asked.any n.question.related
   !region.any id || s.failing.any fun failing =>
@@ -536,7 +536,7 @@ private def _root_.VeriTile.Triton.DSL.Failure.under (f : Failure) (facts : Fact
   { f with error := { f.error with when := (facts.and f.error.when).filter fun
       | .condition c _ | .mixed c => !c.expr.hasIndex
       | .dtype .. => true
-      | .divisions => false } }
+      | .allAnswers => false } }
 
 /-- The tables that ask about the same expressions, put together. -/
 private def groups (tables : List Failures) : List (List (Nat × Failures)) :=
@@ -759,7 +759,12 @@ def visitLoop (before : TypeState) (facts : Facts) (place : Lean.Syntax)
 
 /-- The state after a visit that stands for several indices. No family asks for
 the index any more (`Family.forgetIndex`). A number that is computed from it is
-computed from `last`, which stands for the index of a visit before. -/
+computed from `last`, which stands for the index of a visit before.
+
+An error that some indices have stays a question that has no form in Python. If the visit
+changes no name, the later ones are like it up to the last. So the error of the last one is
+an error of the kernel too, and it is about the constants. For a number that grows with the
+index and does not fit its type, this is the whole error. -/
 def forget (index : Lean.Name) (place : Lean.Syntax) (last : PyExpr) (before after : TypeState) : TypeState :=
   let slot (s : Slot) : Slot := match s with
     | .held h trace => .held { h with type := h.type.replaceIndex index last } trace
@@ -767,10 +772,14 @@ def forget (index : Lean.Name) (place : Lean.Syntax) (last : PyExpr) (before aft
   let start : TypeState := { failures := before.failures, returned := after.returned, failing := after.failing, visited := after.visited
                              control := before.control.forgetIndex index `control after.control }
   let start := start.addFailures (after.failures.map fun failure => (Family.one none).forgetIndex index `error failure)
-  (keys [after]).foldl (init := start) fun s name =>
+  let state := (keys [after]).foldl (init := start) fun s name =>
     s.set name (Slot.settle { place := placeOf place, name }
         ((before.slot name).forgetIndex index (name ++ `slot) ((after.slot name).map slot)))
       ((before.write name).forgetIndex index (name ++ `write) (after.write name))
+  let atLast := after.failures.filterMap fun failure => if failure.readsIndex index then failure.atLastIndex? index else none
+  if !atLast.isEmpty && (keys [before, state]).all fun name => (before.slot name).same (state.slot name) then
+    state.addFailures atLast
+  else state
 
 /-- The name of the last index of the loop `index`, for a statement after the loop. Between two
 visits of the body the last index is another one in each iteration. -/

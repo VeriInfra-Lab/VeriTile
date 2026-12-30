@@ -63,9 +63,11 @@ def aliasExpected (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) : Compu
   tl.store(Y, value)
 }
 /-- Pointer facts are read at the load, including the same alias rebound from
-integer storage to floating storage; no future binding types an earlier load. -/
+integer storage to floating storage; no future binding types an earlier load. The
+first statement is the condition on the dtype, and in the second kernel also on the constexpr
+`lane`, which is an argument of the call in the first one. -/
 theorem sequential_aliases (dtype : FloatDType) (P S Y : RegionName) (lane : Nat) :
-    aliasSource dtype P S Y lane=aliasExpected dtype P S Y lane := rfl
+    (aliasSource dtype P S Y lane).surfaceBody.tail=(aliasExpected dtype P S Y lane).surfaceBody.tail := rfl
 
 def initial {A : Type} [Inhabited A] : State A :=
   {mem := fun _ _=>.mk .int (-1),regs := fun _ _ _=>none,

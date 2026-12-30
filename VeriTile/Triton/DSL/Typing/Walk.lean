@@ -934,14 +934,25 @@ where
     | .compileTime _ view => of ctx view
     | _ => ctx
 
+/-- The statements without the values of the integer arguments. `A : i32 := a` is `A = $(a)`, then
+the type of `A`. The launch gives such a value, and Triton does not compile the kernel for it. -/
+private def parameters : List (TSyntax `tritonStmt) → List (TSyntax `tritonStmt)
+  | first :: second :: rest =>
+      let isValue := match viewStmt first, viewStmt second with
+        | .ok (.assign (.name x) _), .ok (.argument y _) => x == y
+        | _, _ => Bool.false
+      if isValue then second :: parameters rest else first :: parameters (second :: rest)
+  | rest => rest
+
 /-- The state after the kernel. `names` is what the names of the surrounding Lean
-context hold, and `failing` the cases in which the kernel has no value. With `divisions`, a
-division by a named zero is one of the errors. -/
+context hold, and `failing` the cases in which the kernel has no value. With `allAnswers`,
+a number that a constant can be, but usually is not, counts too: a zero that divides, or an
+integer that does not fit its type. -/
 def walkKernel (ctx : Context) (names : List (Name × Family Slot)) (statements : List (TSyntax `tritonStmt))
-    (failing : List (Family Bool) := []) (divisions : Bool := Bool.false) : TypeState :=
+    (failing : List (Family Bool) := []) (allAnswers : Bool := Bool.false) : TypeState :=
   -- Two reads of one argument are one value.
   let names := names.map fun (name, slot) => (name, slot.map (Slot.filled { place := 0, name }))
   let start : TypeState := { names := names.foldl (fun all (name, slot) => all.insert name slot) {}, failing }
-  visitAll (declarations ctx statements) (if divisions then [.divisions] else []) start statements
+  visitAll (declarations ctx statements) (if allAnswers then [.allAnswers] else []) start (parameters statements)
 
 end VeriTile.Triton.DSL.Walk
