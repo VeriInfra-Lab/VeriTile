@@ -453,7 +453,7 @@ def excludes (s : TypeState) (facts : Facts) (region : Family Bool := .one true)
     | .condition (.between e ..) _ => some (.integer e)
     | .condition c _ => some (.condition c)
     | .dtype p _ => some (.dtype p)
-    | .mixed _ | .divisions => none
+    | .mixed _ | .allAnswers => none
   let mayHold (failing : Family Bool) : Bool :=
     failing.nodes.isEmpty || failing.nodes.any fun n => asked.any n.question.related
   !region.any id || s.failing.any fun failing =>
@@ -538,7 +538,7 @@ private def _root_.VeriTile.Triton.DSL.Failure.under (f : Failure) (facts : Fact
   { f with error := { f.error with when := (facts.and f.error.when).filter fun
       | .condition c _ | .mixed c => !c.expr.hasIndex
       | .dtype .. => true
-      | .divisions => false } }
+      | .allAnswers => false } }
 
 /-- The tables that ask about the same expressions, put together. -/
 private def groups (tables : List Failures) : List (List (Nat × Failures)) :=
@@ -766,7 +766,9 @@ computed from `last`, which stands for the index of a visit before.
 
 An error may ask for the index. If the visit leaves the names as they were, every later index
 has the same errors, and an error holds for the kernel if it does for one of the indices
-(`Typing/Required.lean`). Else which index has it is not known. -/
+(`Typing/Required.lean`). Else which index has it is not known. The error of the last index is
+about the constants alone. It counts too for a number that may be outside int64: that question
+has no form with an index, and for a number that grows with the index this is the whole error. -/
 def forget (index : Lean.Name) (place : Lean.Syntax) (last : PyExpr) (before after : TypeState) : TypeState :=
   let slot (s : Slot) : Slot := match s with
     | .held h trace => .held { h with type := h.type.replaceIndex index last } trace
@@ -778,7 +780,9 @@ def forget (index : Lean.Name) (place : Lean.Syntax) (last : PyExpr) (before aft
         ((before.slot name).forgetIndex index (name ++ `slot) ((after.slot name).map slot)))
       ((before.write name).forgetIndex index (name ++ `write) (after.write name))
   let names (s : TypeState) : TypeState := { s with failures := [], visited := {} }
-  if (names before).same (names state) then state.addFailures after.failures
+  if (names before).same (names state) then
+    let atLast := after.failures.filterMap fun failure => if failure.asksLargeIndex index then failure.atLastIndex? index else none
+    (state.addFailures after.failures).addFailures atLast
   else state.addFailures (after.failures.map fun failure => (Family.one none).forgetIndex index `error failure)
 
 /-- The name of the last index of the loop `index`, for a statement after the loop. Between two

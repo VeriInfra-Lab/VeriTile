@@ -269,7 +269,7 @@ def bothUnknown (L : RegionName) : ComputeKernel := triton (L : *i64) {
 }
 
 /-- The inner loop leaves `s = 0`, so the second `if s > 0` is another condition
-than the first one. -/
+than the first one. It is the number 0 there, and the index of the inner loop has its own name. -/
 def indexAgain (L : RegionName) : ComputeKernel := triton (L : *i64) {
   for s in tl.static_range(2):
     x = (4, 2)
@@ -287,8 +287,8 @@ example (L : RegionName) : (indexAgain L).surfaceBody = [
       components [("__tuple_x_0", 4), ("__tuple_x_1", 2)],
       .ifThenElse (.gt .nat .nil (.ref .nat [] "s") (.constNat 0))
         [components [("__tuple_x_0", 4), ("__tuple_x_1", 2), ("__tuple_x_2", 3)],
-          .assign .int [] "s" (.alg (.constInt 0)), storeName L "__tuple_x_2"]
-        [.assign .int [] "s" (.alg (.constInt 0)), storeName L "__tuple_x_1"]]] := rfl
+          .forLoop "__index_s_1" 1 [], storeName L "__tuple_x_2"]
+        [.forLoop "__index_s_1" 1 [], storeName L "__tuple_x_1"]]] := rfl
 
 /-- A loop with one iteration has no second one. -/
 def once (L : RegionName) : ComputeKernel := triton (L : *i64) {

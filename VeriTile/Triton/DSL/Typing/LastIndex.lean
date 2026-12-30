@@ -477,7 +477,7 @@ private partial def staticLoop (st : TSyntax `tritonStmt) (index : Name) (start 
         let later ← match ← form start with
           | some start => some <$> `(tritonExpr| ($value != $start))
           | none => pure none
-        let last ← match lastIndex? (start, stop, .int step) with
+        let last ← match PyExpr.lastIndex? start stop (.int step) with
           | some e => form e
           | none => pure none
         let step ← integerSyntax step

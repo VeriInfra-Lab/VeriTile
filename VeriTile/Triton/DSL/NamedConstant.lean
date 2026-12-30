@@ -229,6 +229,7 @@ def interval : PyExpr → Interval
         | .add, _ => x.add y
         | .sub, _ => x.add y.neg
         | .mul, _ => x.mul y
+        | .and, .int n => if n ≥ 0 then ⟨some 0, some n⟩ else {}
         | .floordiv, .int n => if n > 0 then ⟨x.low.map (·.fdiv n), x.high.map (·.fdiv n)⟩ else {}
         | .mod, .int n => if n > 0 then ⟨some 0, some (n - 1)⟩ else if n < 0 then ⟨some (n + 1), some 0⟩ else {}
         | _, _ => {}
@@ -398,6 +399,16 @@ namespace Condition
 def expr : Condition → PyExpr
   | .between e _ _ | .truth e | .normalFloat32 e | .ordered e | .inFp8 _ e | .powerOfTwo e | .computes e => e
 
+/-- The same condition about `e`. -/
+def about (e : PyExpr) : Condition → Condition
+  | .between _ low high => .between e low high
+  | .truth _ => .truth e
+  | .normalFloat32 _ => .normalFloat32 e
+  | .ordered _ => .ordered e
+  | .inFp8 e5 _ => .inFp8 e5 e
+  | .powerOfTwo _ => .powerOfTwo e
+  | .computes _ => .computes e
+
 /-- The condition as a statement, or its opposite. -/
 def describe (c : Condition) (holds : Bool := true) : String :=
   let is := if holds then "is" else "is not"
@@ -425,11 +436,9 @@ inductive Role where
   Example: the condition of an `if`. -/
   | both
   /-- The result has another type for the other answer, or is an error. The usual
-  answer is `answer`. Example: an integer fits int32. -/
+  answer is `answer`. Example: an integer fits int32. With `Fact.allAnswers` both
+  answers count, as for `both`. -/
   | expect (answer : Bool)
-  /-- The other answer is a division by zero, which is an error of Python. The usual answer
-  is `answer`, unless the facts have `Fact.divisions`. -/
-  | divides (answer : Bool)
   deriving DecidableEq, Repr
 
 /-- A result for each case of the named constants and dtype parameters. -/
@@ -540,7 +549,7 @@ where
 
 /-- Python's `bool(e)`. A comparison of two integers is a question about a range. -/
 def truth (e : PyExpr) (role : Role) : Cases ε Bool :=
-  let flip : Role := match role with | .both => .both | .expect b => .expect (!b) | .divides b => .divides (!b)
+  let flip : Role := match role with | .both => .both | .expect b => .expect (!b)
   let range (op : CompareOp) (a : PyExpr) (n : Int) : Cases ε Bool := match op with
     | .lt => between a none (some (n - 1)) role
     | .le => between a none (some n) role
@@ -571,9 +580,9 @@ inductive Fact where
   /-- The condition holds at some indices only. -/
   | mixed (condition : Condition)
   | dtype (parameter : Lean.Name) (value : FloatDType)
-  /-- This says nothing of the constants: a division by a named zero counts as the error
-  that it is (`Role.divides`). -/
-  | divisions
+  /-- This says nothing of the constants: an answer that is not the usual one counts too, such
+  as an integer that does not fit its type (`Role.expect`). -/
+  | allAnswers
   deriving DecidableEq, Hashable, Repr
 
 /-- The facts of one case, in the order in which a rule asked for them. -/

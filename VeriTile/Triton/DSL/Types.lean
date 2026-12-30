@@ -166,7 +166,7 @@ def _root_.VeriTile.Triton.DSL.Fact.describe : Fact → String
   | .condition c holds => c.describe holds ++ if c.expr.hasIndex then " for every index" else ""
   | .mixed c => c.describe ++ " for some indices only"
   | .dtype p d => s!"`{p}` is {Elem.ofFloatDType d}"
-  | .divisions => ""
+  | .allAnswers => ""
 
 def Reject.message (r : Reject) : String :=
   let removed := "Triton compiles this only where its optimizer removes the operation"
@@ -258,7 +258,7 @@ def largestCases : Nat := 4096
 needs. An error means that no case has a result, or that a dtype has none: a rule on
 a dtype parameter must give a result for all six.
 - `Role.both`: the cases of both answers, also where one of them is an error.
-- `Role.expect` and `Role.divides`: the cases of the usual answer. Only if it has no result, the
+- `Role.expect`: the cases of the usual answer. Only if it has no result, the
 cases of the other answer follow; else Triton may compile the kernel for other
 constants too, and the facts of a case say which ones it covers.
 
@@ -292,7 +292,7 @@ where
           if left == 0 then return .error (tooMany facts)
           set (left - 1)
           let side (holds : Bool) := go (next holds) (facts ++ [.condition c holds])
-          let usual := match role with | .both => true | .expect b | .divides b => b
+          let usual := match role with | .both => true | .expect b => b
           let first ← side usual
           if role != .both && first matches .ok _ then return first
           let second ← side !usual

@@ -277,15 +277,6 @@ private def constantSyntax (value : Expr) : TermElabM (Option Node) := do
   if ← is ``Real then return some (← `(tritonExpr| $(($term : ℝ))))
   return none
 
-/-- The text may have a division by something else than a number. -/
-private partial def dividesByName (stx : Syntax) : Bool :=
-  let args := stx.getArgs
-  args.zipIdx.any fun (arg, i) =>
-    if !arg.isAtom then dividesByName arg else
-    let text := arg.getAtomVal.trimAscii.toString
-    (text.splitOn "cdiv").length > 1 || (["/", "//", "%", "/=", "//=", "%="].contains text &&
-      !args[i + 1]?.any fun by_ => (viewExpr ⟨by_⟩) matches .ok (.number (.int (.known (.ofNat (_ + 1))))))
-
 /-- A kernel that the walk accepts. -/
 structure Checked where
   /-- The reads of names that have no value for some constants. -/
@@ -341,25 +332,43 @@ where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Co
     throwErrorAt failure.place "{failure.error.message}"
   let unbound := state.unboundReads
   let hasIndices := !(statements.toList.flatMap staticIndices).isEmpty
-  unless hasIndices || state.rejectedCases.any (·.unstated.any id) do return { unbound, statements := none }
-  -- The condition of the kernel also has the cases in which a named zero divides.
-  let state := if statements.any (dividesByName ·.raw) then walkKernel ctx slots statements.toList (divisions := Bool.true) else state
-  if let some failure := state.rejection? then
-    throwErrorAt failure.place "{failure.error.message}"
-  let unbound := state.unboundReads
-  let cases := state.rejectedCases
-  let mut names : NameMap Node := {}
-  let mut dtypes : NameMap Term := {}
-  if hasIndices || cases.any (·.unstated.any id) then
-    for (name, value) in (← constants.get).toList do
-      if (← whnfR (← inferType value)).isConstOf ``FloatDType then dtypes := dtypes.insert name (← valueSyntax value)
-      else if let some constant ← constantSyntax value then names := names.insert name constant
-  let (required, excluded, excluding) ← liftMacroM (requiring ctx slots cases (names.find? ·) (dtypes.find? ·) statements)
-  let mut r := required
-  if let some new ← liftMacroM (lastIndices ctx slots (names.find? ·) excluded (required.getD statements)) then
-    -- The condition of the kernel may exclude one of the cases of a statement.
-    r := some (← liftMacroM (withoutExcluded ctx slots excluding new))
-  return { unbound, statements := r }
+  let usual := state.rejectedCases
+  let needed := usual.any (·.unstated.any id)
+  unless hasIndices || needed do return { unbound, statements := none }
+  -- The kernel with its condition. With `allAnswers`, the condition also has the numbers that are
+  -- errors, but no usual ones.
+  let condition (allAnswers : Bool) : TermElabM Checked := do
+    let state := if allAnswers then walkKernel ctx slots statements.toList (allAnswers := Bool.true) else state
+    if let some failure := state.rejection? then
+      throwErrorAt failure.place "{failure.error.message}"
+    let unbound := state.unboundReads
+    let cases := state.rejectedCases
+    -- A number that is not usual may have another type, with which Triton accepts what it else
+    -- rejects. The kernel that is lowered has the usual type, so it has no value there.
+    let union (tables : List (Family Bool)) : Family Bool := tables.foldl (·.map₂ (· || ·) ·) (.one Bool.false)
+    let outside (known : Family Bool) (part : Family Bool) : Bool := (part.map₂ (· && !·) known).any id
+    let all := union (cases.map (·.all))
+    let added := usual.map fun rejected => { rejected with parts := rejected.parts.filter (outside all) }
+    let more := union (added.flatMap (·.parts))
+    let cases := cases.map (fun rejected => { rejected with parts := rejected.parts.filter (outside more) }) ++
+      added.filter (!·.parts.isEmpty)
+    let mut names : NameMap Node := {}
+    let mut dtypes : NameMap Term := {}
+    if hasIndices || cases.any (·.unstated.any id) then
+      for (name, value) in (← constants.get).toList do
+        if (← whnfR (← inferType value)).isConstOf ``FloatDType then dtypes := dtypes.insert name (← valueSyntax value)
+        else if let some constant ← constantSyntax value then names := names.insert name constant
+    let (required, excluded, excluding) ← liftMacroM (requiring ctx slots cases (names.find? ·) (dtypes.find? ·) statements)
+    let mut r := required
+    if let some new ← liftMacroM (lastIndices ctx slots (names.find? ·) excluded (required.getD statements)) then
+      -- The condition of the kernel may exclude one of the cases of a statement.
+      r := some (← liftMacroM (withoutExcluded ctx slots excluding new))
+    return { unbound, statements := r }
+  if needed then return ← condition Bool.true
+  -- A read of an index after its loop is a number that the DSL writes, so the kernel has the
+  -- condition that this number fits.
+  let checked ← condition Bool.false
+  if checked.statements.isSome then condition Bool.true else return checked
 
 /-- Runs `lower`, the lowering of a kernel with these reads of names that have no value
 for some constants. The lowering has no such constants, and takes the name for a term

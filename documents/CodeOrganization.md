@@ -406,7 +406,7 @@ number, a tensor, or one of them for some constants and the other for the rest. 
 place of the reads and a constexpr `if` where the two cases differ, and gives the index of the
 loop another name if the register of the name is needed for something else. A
 rule asks about a zero divisor with `Role.divides`: the walk counts the error only for
-the condition of a kernel that has one for another reason (`Fact.divisions`). This is
+the condition of a kernel that has one for another reason (`Fact.allAnswers`). This is
 the one way to say that a kernel has no value for some constants: a check in the expansion
 rejects only what fails for all of them. Every other kernel stays as it is.
 Shapes are not a part of the walk: it asks only that a length or an axis is known while
