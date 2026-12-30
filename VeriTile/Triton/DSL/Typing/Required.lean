@@ -1,4 +1,5 @@
 import VeriTile.Triton.DSL.Typing.Walk
+import VeriTile.Triton.DSL.RangeForms
 
 /-
 A kernel that Triton rejects for some values of its constexprs only.
@@ -22,12 +23,12 @@ open Types View
 /-! ## The test -/
 
 /-- An integer as Python writes it. -/
-private def integerSyntax (n : Int) : MacroM Node := do
+def integerSyntax (n : Int) : MacroM Node := do
   let size := Syntax.mkNumLit (toString n.natAbs)
   if n < 0 then `(tritonExpr| (-$size:num)) else `(tritonExpr| $size:num)
 
 /-- The last number of the loop, whose first one is there. -/
-private def lastIndex? : PyExpr × PyExpr × PyExpr → Option PyExpr
+def lastIndex? : PyExpr × PyExpr × PyExpr → Option PyExpr
   | (.int start, .int stop, .int step) =>
       if step == 0 then none else some (.int (start + (-(start - stop).fdiv step - 1) * step))
   | (start, stop, .int step) =>
@@ -44,7 +45,7 @@ private def lastIndex? : PyExpr × PyExpr × PyExpr → Option PyExpr
   | _ => none
 
 /-- The expression in the syntax of the DSL, if it has one. `names` gives that of a constant. -/
-private partial def expression? (names : Name → Option Node) (e : PyExpr) : OptionT MacroM Node := do
+partial def expression? (names : Name → Option Node) (e : PyExpr) : OptionT MacroM Node := do
   let sub (e : PyExpr) : OptionT MacroM Node := expression? names e
   -- An integer beside a float needs no conversion: Python makes the same one.
   let beside (a b : PyExpr) : OptionT MacroM Node := match a with
@@ -54,7 +55,8 @@ private partial def expression? (names : Name → Option Node) (e : PyExpr) : Op
   | .name n _ => OptionT.mk (pure (names n))
   -- Only the index after its loop is one number.
   | .index (.num (.str _ "last") 1) start stop step => sub (← OptionT.mk (pure (lastIndex? (start, stop, step))))
-  | .index .. => failure
+  -- `names` has the index of a loop that goes around the condition.
+  | .index n .. => OptionT.mk (pure (names n))
   | .bool b => if b then `(tritonExpr| True) else `(tritonExpr| False)
   | .int n => integerSyntax n
   | .float bits =>
@@ -101,6 +103,41 @@ private partial def expression? (names : Name → Option Node) (e : PyExpr) : Op
       | .shl => `(tritonExpr| ($x << $y))
       | .shr => `(tritonExpr| ($x >> $y))
       | .pow => failure
+
+/-- The indices of loops in the expression, each after those in its range: the name and the range.
+Other names stand for a number that is not known (`TypeState.forget`). -/
+private def loopIndices : PyExpr → List (Name × PyExpr × PyExpr × PyExpr)
+  | .index n@(.num (.str .anonymous _) _) start stop step =>
+      loopIndices start ++ loopIndices stop ++ loopIndices step ++ [(n, start, stop, step)]
+  | .index .. | .name .. | .bool _ | .int _ | .float _ | .string _ => []
+  | .neg a | .invert a | .not a | .toFloat a => loopIndices a
+  | .binary _ a b | .compare _ a b | .extremum _ a b => loopIndices a ++ loopIndices b
+
+private def loopIndicesOf (questions : List Question) : List (Name × PyExpr × PyExpr × PyExpr) :=
+  (questions.flatMap fun q => (q.expr?.map loopIndices).getD []).eraseDups
+
+/-- The names with those of the indices of loops. -/
+private def withIndices (names : Name → Option Node) (indices : List (Name × Node)) (n : Name) : Option Node :=
+  (indices.lookup n).or (names n)
+
+/-- Each choice of these indices that has the outer index of each inner one, the smaller choices first. -/
+private def choices (indices : List (Name × PyExpr × PyExpr × PyExpr)) : List (List (Name × PyExpr × PyExpr × PyExpr)) :=
+  let all := indices.foldl (init := [[]]) fun found (n, start, stop, step) =>
+    found ++ (found.filter fun chosen =>
+      ((loopIndices start ++ loopIndices stop ++ loopIndices step).all chosen.contains)).map (· ++ [(n, start, stop, step)])
+  all.mergeSort fun a b => a.length ≤ b.length
+
+/-- The statement for each index of the loops, which are the outer ones first. -/
+private def around (names : Name → Option Node) (indices : List (Name × PyExpr × PyExpr × PyExpr)) (st : TSyntax `tritonStmt) :
+    OptionT MacroM (TSyntax `tritonStmt) :=
+  indices.foldrM (init := st) fun (n, start, stop, step) st => do
+    let some index := names n | failure
+    let `(tritonExpr| $index:ident) := index | failure
+    let (start, stop, step) := (← expression? names start, ← expression? names stop, ← expression? names step)
+    -- A range that the reader of the kernel does not take has no form here.
+    let loop : MacroM (Array Syntax) := RangeForms.unroll st index start stop (some step) #[st]
+    let #[loop] ← OptionT.mk (try some <$> loop catch _ => return none) | failure
+    return ⟨loop⟩
 
 private def both (a b : Node) : MacroM Node := `(tritonExpr| ($a and $b))
 private def either (a b : Node) : MacroM Node := `(tritonExpr| ($a or $b))
@@ -272,16 +309,18 @@ private partial def without (visited : Std.HashSet Visited) (statements : Array 
   return (← statements.mapM one).flatten
 where
   sees (place : Syntax) (part : Nat) : Bool := (Visited.of? place part).all visited.contains
+  /-- The test has an error that the condition of the kernel does not exclude. It stays then. -/
+  fails (test : Syntax) : Bool := (Visited.of? test Visited.failed).any visited.contains
   /-- The arms that Triton visits. The last of them needs no condition if it is certain that
   one of them is taken. -/
   arms : List (Node × Body) → Body → List (Node × Body) × Body
     | [], otherwise => ([], otherwise)
     | (test, body) :: rest, otherwise =>
         let (yes, no) := (sees test (Visited.arm Bool.true), sees test (Visited.arm Bool.false))
-        if yes && !no then ([], body)
+        if yes && !no && !fails test then ([], body)
         else
           let (more, last) := arms rest otherwise
-          if no && !yes then (more, last) else ((test, body) :: more, last)
+          if no && !yes && !fails test then (more, last) else ((test, body) :: more, last)
   write : List (Node × Body) → Body → MacroM (Array (TSyntax `tritonStmt))
     | [], otherwise => return otherwise
     | (test, body) :: rest, otherwise => withRef test do
@@ -308,104 +347,7 @@ where
       if isBlock then return arg.setArgs ((← without visited (arg.getArgs.map (⟨·⟩))).map (·.raw)) else return arg
     return ⟨st.raw.setArgs args⟩
 
-/-! ## An index that only its loop binds -/
-
-/-- For each statement that gives `name` a value: whether it is a `tl.static_range` loop with this index. -/
-private partial def bindings (name : Name) (st : TSyntax `tritonStmt) : List Bool :=
-  let all (body : Body) : List Bool := body.toList.flatMap (bindings name)
-  let rec of : StmtView → List Bool
-    | .assign (.name n) _ | .assignConstexpr n _ | .update n .. | .argument n _ => if n == name then [Bool.false] else []
-    | .assign (.tuple names) _ => if names.contains name then [Bool.false] else []
-    | .compileTime _ view => of view
-    | .branch arms otherwise => arms.flatMap (all ·.2) ++ all otherwise
-    | .while_ _ body => all body
-    | .for_ index _ _ _ body => (if index == name then [Bool.false] else []) ++ all body
-    | .staticFor index _ _ _ body => (if index == name then [Bool.true] else []) ++ all body
-    | .pointers names => if names.any (·.1 == name) then [Bool.false] else []
-    | _ => []
-  match viewStmt st with
-  | .ok view => of view
-  | .error _ => [Bool.false]
-
-/-- The statements with the number of the last index `name` in place of each read of it after its
-loop. For Triton it is a Python integer there. The condition of the kernel excludes that the loop
-has no iteration, but the lowering does not know this and would find no value. Nothing changes if
-a read has more than one such number. -/
-private partial def readLast (name : Name) (names : Name → Option Node) (visited : Std.HashSet Visited)
-    (statements : Array (TSyntax `tritonStmt)) : MacroM (Array (TSyntax `tritonStmt)) := do
-  if statements.toList.flatMap (bindings name) |>.contains Bool.false then return statements
-  let some (new, _) ← (block none (statements.map (·.raw))).run | return statements
-  return new.map (⟨·⟩)
-where
-  /-- The last index of the loop, or `before` if it may have no iteration. -/
-  last (before : Option Node) (loop : Syntax) : OptionT MacroM Node := do
-    let ranges := visited.toList.filterMap fun part => do
-      let range ← part.range
-      if Visited.range? loop range == some part then some range else none
-    let [range] := ranges | failure
-    let last ← expression? names (← OptionT.mk (pure (lastIndex? range)))
-    let some before := before | return last
-    if before == last then return last
-    match range with
-    | (.int start, .int stop, .int step) => return if (if step > 0 then start < stop else stop < start) then last else before
-    | (start, stop, .int step) =>
-        let runs ← expression? names (if step > 0 then .compare .lt start stop else .compare .lt stop start)
-        `(tritonExpr| ($last if $runs else $before))
-    | _ => failure
-  /-- The syntax with `value` for the name, and what the name holds after it. -/
-  block (value : Option Node) (statements : Array Syntax) : OptionT MacroM (Array Syntax × Option Node) :=
-    statements.foldlM (init := (#[], value)) fun (done, value) st => do
-      let (st, value) ← one value st
-      return (done.push st, value)
-  one (value : Option Node) (st : Syntax) : OptionT MacroM (Syntax × Option Node) := do
-    match viewStmt ⟨st⟩ with
-    | .ok (.staticFor index _ _ _ body) =>
-        if index == name then
-          if body.toList.flatMap (bindings name) |>.isEmpty then
-            -- The statements inside read the index of their own iteration.
-            let args ← st.getArgs.mapIdxM fun i arg => if i == 1 || isBlock st i then pure arg else reads value arg
-            return (st.setArgs args, some (← last value st))
-          else failure
-        else repeated value st
-    | .ok (.while_ ..) | .ok (.for_ ..) => repeated value st
-    | .ok (.compileTime ..) => return (← reads value st, value)
-    | _ => arms value st
-  isBlock (st : Syntax) (i : Nat) : Bool := i > 0 && st[i - 1].isAtom && st[i - 1].getAtomVal.trimAscii.toString == "{"
-  /-- A loop reads at its start what its body leaves. -/
-  repeated (value : Option Node) (st : Syntax) : OptionT MacroM (Syntax × Option Node) := do
-    let (new, after) ← arms value st
-    if value.isSome && value != after then failure
-    return (new, after)
-  /-- The value is the one that an arm leaves. Where another arm leaves none, no read follows. -/
-  arms (value : Option Node) (st : Syntax) : OptionT MacroM (Syntax × Option Node) := do
-    let mut args := #[]
-    let mut after := value
-    for i in [0:st.getNumArgs] do
-      if isBlock st i then
-        let (body, left) ← block value st[i].getArgs
-        if after.isSome && left.isSome && after != left then failure
-        after := after.or left
-        args := args.push (st[i].setArgs body)
-      else args := args.push (← reads value st[i])
-    return (st.setArgs args, after)
-  reads (value : Option Node) (part : Syntax) : OptionT MacroM Syntax := do
-    if let `(tritonExpr| $x:ident) := (⟨part⟩ : Node) then
-      if x.getId.eraseMacroScopes == name then
-        let some value := value | failure
-        return (← `(tritonExpr| ($value))).raw
-    match part with
-    | .ident _ _ x _ => if x.eraseMacroScopes.getRoot == name.getRoot then failure else return part
-    | .node info kind args => return .node info kind (← args.mapM (reads value))
-    | _ => return part
-
-/-- The names of the indices of `tl.static_range` loops. -/
-private partial def staticIndices (st : TSyntax `tritonStmt) : List Name :=
-  let all (body : Body) : List Name := body.toList.flatMap staticIndices
-  match viewStmt st with
-  | .ok (.staticFor index _ _ _ body) => index :: all body
-  | .ok (.branch arms otherwise) => arms.flatMap (all ·.2) ++ all otherwise
-  | .ok (.while_ _ body) | .ok (.for_ _ _ _ _ body) => all body
-  | _ => []
+/-! ## The kernel -/
 
 /-- The statements have a part that Triton does not visit for all constants. -/
 private def hasParts (statements : Array (TSyntax `tritonStmt)) : Bool :=
@@ -413,38 +355,70 @@ private def hasParts (statements : Array (TSyntax `tritonStmt)) : Bool :=
     | .ok (.staticAssert _) | .ok (.branch ..) | .ok (.staticFor ..) | .ok (.while_ ..) | .ok (.for_ ..) => Bool.true
     | _ => Bool.false
 
+/-- The statements without the parts that Triton visits only for the constants of `excluding`. -/
+def withoutExcluded (ctx : Context) (slots : List (Name × Family Slot)) (excluding : List (Family Bool))
+    (statements : Array (TSyntax `tritonStmt)) : MacroM (Array (TSyntax `tritonStmt)) := do
+  unless hasParts statements do return statements
+  without (walkKernel ctx slots statements.toList excluding (divisions := Bool.true)).visited statements
+
 /-- The kernel with the assertion that it is not one of the cases that Triton rejects, or
 nothing if the statements have these errors themselves. `names` and `dtype` give the syntax
-of the constants. -/
+of the constants. The second part says of a name that the assertion has all cases in which a read
+of it finds no value, and the third part these cases. -/
 def requiring (ctx : Context) (slots : List (Name × Family Slot)) (cases : List TypeState.Rejected) (names : Name → Option Node)
-    (dtype : Name → Option Term) (statements : Array (TSyntax `tritonStmt)) : MacroM (Option (Array (TSyntax `tritonStmt))) := do
-  unless cases.any (·.unstated.any id) do return none
+    (dtype : Name → Option Term) (statements : Array (TSyntax `tritonStmt)) : MacroM (Option (Array (TSyntax `tritonStmt)) × (Name → Bool) × List (Family Bool)) := do
+  let unread (name : Name) : Bool := !cases.any (·.unbound.any (·.1 == name))
+  -- The statements have the other errors themselves.
+  unless cases.any (·.unstated.any id) do return (none, unread, (cases.map (·.all)).filter (·.any id))
+  -- A condition about the index of a loop is asked in a loop of its own.
+  let ranges := loopIndicesOf (cases.flatMap fun rejected => rejected.all.nodes.toList.map (·.question))
+  let indices ← (ranges.map (·.1)).eraseDups.zipIdx.mapM fun (n, i) => do
+    let index := mkIdent (.mkSimple s!"__required_index_{i}")
+    return (n, ← `(tritonExpr| $index:ident))
+  let names := withIndices names indices
+  let hasForm (range : Name × PyExpr × PyExpr × PyExpr) : MacroM Bool := do
+    if (ranges.filter (·.1 == range.1)).length > 1 then return Bool.false
+    return (← (around names [range] (← `(tritonStmt| tl.__required(0)))).run).isSome
+  let known ← ranges.filterM hasForm
   -- Where a question has no form, the kernel is rejected if it is for each answer.
   let mut formless : List Question := []
   for rejected in cases do
     for n in rejected.all.nodes do
-      if (← (tests names dtype n).run).isNone then formless := n.question :: formless
+      if (← (tests names dtype n).run).isNone || !(loopIndicesOf [n.question]).all known.contains then formless := n.question :: formless
   let certain (x : Family Bool) : Family Bool := x.certain (formless.contains ·)
   -- The indices that are read without a value only in cases that the test has.
   let reads := cases.flatMap fun rejected => rejected.unbound.map fun (name, fails) =>
     (name, (Family.map₂ (fun fails known => !fails || known) fails (certain rejected.all)).all id)
-  let excluded := (statements.toList.flatMap staticIndices).eraseDups.filter fun name => reads.all fun read => read.1 != name || read.2
+  let excluded (name : Name) : Bool := reads.all fun read => read.1 != name || read.2
   let cases := cases.map fun rejected =>
     if rejected.all.nodes.toList.any (formless.contains ·.question) then
       let all := certain rejected.all
       { rejected with all, unstated := certain rejected.unstated, parts := [all] }
     else rejected
-  unless cases.any (·.unstated.any id) do return none
+  unless cases.any (·.unstated.any id) do return (none, unread, [])
   let mut assertions := #[]
+  let mut loops := #[]
   -- A part that `without` leaves out takes its own assertions with it, so the test has all cases.
   for rejected in cases.flatMap (·.parts.filter (·.any id)) do
-    assertions := assertions.push (← required names dtype rejected)
-  let some first := assertions[0]? | return none
-  let test ← (assertions.toList.drop 1).foldlM both first
-  let visited := if !hasParts statements then {} else
-    (walkKernel ctx slots statements.toList ((cases.map (·.all)).filter (·.any id)) (divisions := Bool.true)).visited
-  let kept ← if !hasParts statements then pure statements else without visited statements
-  let kept ← excluded.foldlM (fun kept name => readLast name names visited kept) kept
-  return some (#[← `(tritonStmt| tl.__required($test:tritonExpr))] ++ kept)
+    -- The loops of a condition may have no iteration. So a case that does not ask for the index of one
+    -- of them is in a condition without this loop too.
+    let mut written : List (Family Bool) := []
+    for indices in choices (loopIndicesOf (rejected.nodes.toList.map (·.question))) do
+      let part := rejected.certain fun q => !(loopIndicesOf [q]).all indices.contains
+      if !part.any id || written.any (·.sameTable part) then continue
+      written := part :: written
+      let test ← required names dtype part
+      if indices.isEmpty then assertions := assertions.push test else
+        let some loop ← (around names indices (← `(tritonStmt| tl.__required($test:tritonExpr)))).run
+          | Macro.throwError "Triton rejects this kernel for some constexprs, and the DSL cannot write which ones"
+        loops := loops.push loop
+  let conditions ← match assertions.toList with
+    | [] => pure loops
+    | first :: rest =>
+        let test ← rest.foldlM both first
+        pure (#[← `(tritonStmt| tl.__required($test:tritonExpr))] ++ loops)
+  let excluding := (cases.map (·.all)).filter (·.any id)
+  let kept ← withoutExcluded ctx slots excluding statements
+  return (some (conditions ++ kept), excluded, excluding)
 
 end VeriTile.Triton.DSL.Walk

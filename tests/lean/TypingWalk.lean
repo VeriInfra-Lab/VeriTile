@@ -651,8 +651,7 @@ example (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
 }
 
 -- The call form has the same text as the block.
-/-- error: `y` gets its value inside a compile-time `if` or loop, and the DSL does not support reading it after that; assign it before the `if` or loop too -/
-#guard_msgs in
+/-- The loop runs for every `n`, and `y` is the number `n + 1` after it. -/
 example (X I : RegionName) (A : Int) (n : Nat) : ComputeKernel := with_triton_call indexed call_args [A := A] in triton {
   for y in tl.static_range(n, n + 2):
       tl.store(I + 2, y)
@@ -851,8 +850,7 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
       tl.store(p[s], 1)
 }
 
-/-- error: `m` is an argument of the kernel, and a compile-time `if` or loop gives the name another value; the DSL does not support reading it after that. Use another name there -/
-#guard_msgs in
+/-- `m` keeps the value of the argument if the loop has no iteration. -/
 example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
   for m in tl.static_range(n):
       pass
@@ -860,8 +858,6 @@ example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
 }
 
 -- The loops run at least once, so the text says nothing of a path without a value.
-/-- error: `s` gets its value inside a compile-time `if` or loop, and the DSL does not support reading it after that; assign it before the `if` or loop too -/
-#guard_msgs in
 example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   if n > 0:
       for s in tl.static_range(1, n + 1):
@@ -869,8 +865,6 @@ example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
       tl.store(L, s)
 }
 
-/-- error: `s` gets its value inside a compile-time `if` or loop, and the DSL does not support reading it after that; assign it before the `if` or loop too -/
-#guard_msgs in
 example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   if n > 0:
       for s in tl.static_range(n, 0, -1):
@@ -878,8 +872,6 @@ example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
       tl.store(L, s)
 }
 
-/-- error: `s` gets its value inside a compile-time `if` or loop, and the DSL does not support reading it after that; assign it before the `if` or loop too -/
-#guard_msgs in
 example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   if n > 0:
       for s in tl.static_range(n, 0, -2):

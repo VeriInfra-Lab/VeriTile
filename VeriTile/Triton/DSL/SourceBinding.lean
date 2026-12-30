@@ -92,6 +92,20 @@ partial def alwaysAssigns (name : Name) (statements : List Syntax) : Bool :=
     | [] => (assignedNames st).contains name
     | inner => atomText (st.getArg 0) == "if" && hasElse st && inner.all (alwaysAssigns name)
 
+/-- Whether only `tl.static_range` loops give `name` a value in the statement. It stays a number
+then (`Typing/LastIndex.lean`). -/
+private partial def onlyIndex (name : Name) (raw : Syntax) : Bool :=
+  let isIndex := loopIndex? raw == some name && isStaticRange raw
+  match suites raw with
+  | [] => !(assignedNames raw).contains name
+  | inner => (isIndex || loopIndex? raw != some name) && inner.all (·.all (onlyIndex name))
+
+/-- A `tl.static_range` loop inside the statement whose range reads `name`. -/
+private partial def rangeOf? (name : Name) (raw : Syntax) : Option Syntax :=
+  if loopIndex? raw == some name then none else
+    (suites raw).flatten.findSome? fun st =>
+      if isStaticRange st && ((header st).drop 2).any (mentions name) then some st else rangeOf? name st
+
 /-- Whether a path through the statements reads `name` before it assigns it. -/
 private partial def readsFirst (name : Name) (statements : List Syntax) : Bool := Id.run do
   for st in statements do
@@ -372,7 +386,11 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
   let mut scopeInside := scope.assign (scope.pointers.filter assigned.contains)
   if !isIf then
     for name in first do
-      if readsFirst name (st :: rest) then
+      if static && onlyIndex name st then
+        if let some loop := rangeOf? name st then
+          throwErrorAt loop m!"the range of this `tl.static_range` loop reads `{name}`, and a loop around it gives \
+            the name another number for the next iteration; the DSL does not support this. Use another name for the index"
+      else if readsFirst name (st :: rest) then
         let id := mkIdent name
         let value := (scope.arguments.lookup name).get!
         out := out.push (← withRef st `(tritonStmt| $id:ident = $value:tritonExpr)).raw

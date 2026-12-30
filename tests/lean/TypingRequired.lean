@@ -1,6 +1,7 @@
 import VeriTile.Triton
 import VeriTile.Triton.Float.Structural
 import VeriTile.Triton.DSL.CallSignature
+import VeriTile.Triton.DSL.StatementJitFunctions
 
 /-! A kernel that Triton 3.7.1 rejects for some values of its constexprs only
 (`DSL/Typing/Required.lean`). It is accepted, begins with the condition of the other values, and
@@ -391,6 +392,176 @@ example (L : RegionName) (n m : Nat) :
     (triton (L : *i64) {
       tl.store(L, (m - 1 if 0 < m else n - 1))
     } : ComputeKernel).surfaceBody.getLast? := rfl
+
+/-- A name that also has another value keeps it where the loop has no iteration: here a constexpr
+argument of the kernel. -/
+example (L : RegionName) (n m : Nat) :
+    (triton (L : *i64) {
+      for m in tl.static_range(n):
+          pass
+      tl.store(L, m * 2147483647)
+    } : ComputeKernel).surfaceBody.getLast? =
+    (triton (L : *i64) {
+      tl.store(L, (n - 1 if 0 < n else m) * 2147483647)
+    } : ComputeKernel).surfaceBody.getLast? := rfl
+
+/-- A tensor and a number are two cases of the statement that reads the name. -/
+example (L : RegionName) (n : Nat) :
+    (triton (L : *i64) {
+      q = 4
+      for q in tl.static_range(n):
+          pass
+      tl.store(L, q * 2147483647)
+    } : ComputeKernel).surfaceBody.getLast? =
+    (triton (L : *i64) {
+      q = 4
+      if 0 < n:
+          tl.store(L, (n - 1) * 2147483647)
+      else:
+          tl.store(L, q * 2147483647)
+    } : ComputeKernel).surfaceBody.getLast? := rfl
+
+example (L : RegionName) (n : Nat) (b : Bool) :
+    (triton (L : *i64) {
+      for q in tl.static_range(n):
+          pass
+      if b:
+          q = 7
+      tl.store(L, q * 2147483647)
+    } : ComputeKernel).surfaceBody.getLast? =
+    (triton (L : *i64) {
+      q = 7
+      if b:
+          tl.store(L, q * 2147483647)
+      else:
+          tl.store(L, (n - 1) * 2147483647)
+    } : ComputeKernel).surfaceBody.getLast? := rfl
+
+/-- The same for an argument of the call, with an assignment that reads the name. -/
+example (L : RegionName) (n : Nat) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  for A in tl.static_range(n):
+      pass
+  A += 1
+  tl.store(L, A)
+}
+
+/-- A constexpr keeps the number of the loop before, inside a loop as well. -/
+example (L : RegionName) (n m k : Nat) :
+    (triton (L : *i64) {
+      for j in tl.static_range(n):
+          for m in tl.static_range(k):
+              pass
+      tl.store(L, m * 2147483647)
+    } : ComputeKernel).surfaceBody.getLast? =
+    (triton (L : *i64) {
+      tl.store(L, ((k - 1 if 0 < k else m) if 0 < n else m) * 2147483647)
+    } : ComputeKernel).surfaceBody.getLast? := rfl
+
+/-! ## A question about the index of a loop -/
+
+/-- Triton visits an iteration that has the error if `m` is one of the indices. The first four are
+numbers in the condition, and the others have a loop of their own. -/
+example (L : RegionName) (n m : Nat) (b : Bool) :
+    (triton (L : *i64) {
+      for q in tl.static_range(n):
+          if q == m and b:
+              tl.store(L, missing)
+      tl.store(L, 1)
+    } : ComputeKernel).surfaceBody[1]? = some (.forRange "__required_index_0" 4 n 1 [requires
+      (.boolOr .nil (.boolNot (.constBool b)) (.boolOr .nil (.le .nat .nil (.constNat n) (.constNat 4))
+        (.ne .int .nil (.sub .int .nil (.castNatToInt (.constNat m)) (.castNatToInt (.ref .nat [] "__required_index_0")))
+          (.constInt 0))))]) := rfl
+
+/-- The first iteration has the start of the range as its index: with `n = m + 1` it is the only one. -/
+example (L I : RegionName) (n m : Nat) (a : Int) :
+    (triton (L : *i64, I : *i32, A : i32 := a) {
+      for q in tl.static_range(n, m, -1):
+          tl.atomic_add(I, 1, mask=(q == 1) or A > 0)
+      tl.store(L, 1)
+    } : ComputeKernel).surfaceBody.head? = some (requires (.boolOr .nil (.ne .nat .nil (.constNat n) (.constNat 1))
+      (.ge .int .nil (.sub .int .nil (.castNatToInt (.constNat m)) (.castNatToInt (.constNat n))) (.constInt 0)))) := rfl
+
+/-- An error that does not depend on the index is not in the loop, which may have no iteration. The
+error of the first iteration stands beside it. -/
+example (L : RegionName) (n : Nat) (k : Int) :
+    (triton (L : *i64) {
+      for q in tl.static_range(n, 0, -1):
+          if q == 5:
+              tl.static_assert(k > 1)
+      if q > 2:
+          tl.store(L, 5)
+    } : ComputeKernel).surfaceBody.head? = some (requires (.boolAnd .nil
+      (.boolOr .nil (.ge .int .nil (.constInt k) (.constInt 2)) (.ne .nat .nil (.constNat n) (.constNat 5)))
+      (.ne .nat .nil (.constNat n) (.constNat 0)))) := rfl
+
+/-- Triton lets no run-time `if` make a number a tensor. After an empty loop, `A` is a tensor. -/
+example (L : RegionName) (n : Nat) (a w : Int) :
+    (triton (L : *i64, A : i32 := a, W : i32 := w) {
+      for A in tl.static_range(n):
+          pass
+      if W > 0:
+          A = 7
+      tl.store(L, A)
+    } : ComputeKernel).surfaceBody.head? = some (requires (.eq .nat .nil (.constNat n) (.constNat 0))) := rfl
+
+/-- error: `q` is the index of a `tl.static_range` loop and has another value too. Here it may be the last index of the loop, which is a Python integer, or the other value, and the DSL does not tell them apart at this place; use another name for the index -/
+#guard_msgs in
+example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
+  q = 4
+  for q in tl.static_range(n):
+      pass
+  for q in tl.static_range(q):
+      tl.store(L + q, 1)
+}
+
+/-- error: the range of this `tl.static_range` loop reads `m`, and a loop around it gives the name another number for the next iteration; the DSL does not support this. Use another name for the index -/
+#guard_msgs in
+example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
+  for j in tl.static_range(n):
+      for m in tl.static_range(m):
+          pass
+  tl.store(L, 1)
+}
+
+/-- A loop that assigns its own index: the read after it does not find the index in its register. -/
+example (L : RegionName) (n : Nat) (b : Bool) :
+    (triton (L : *i64) {
+      for q in tl.static_range(n):
+          q = q + 1
+      if b:
+          q = 7
+      tl.store(L, q)
+    } : ComputeKernel).surfaceBody.any (fun | .forLoop index .. => index == "q" | _ => Bool.false) = Bool.false := rfl
+
+/-- Triton leaves the index of a `range` loop undefined after the loop: no value there. -/
+example (L : RegionName) (n : Nat) (b : Bool) :
+    (triton (L : *i64) {
+      for q in tl.static_range(n + 1):
+          pass
+      if b:
+          for q in range(2):
+              pass
+      tl.store(L, q)
+    } : ComputeKernel).surfaceBody.any (fun | .ifThen _ [.ifThen _ []] => Bool.true | _ => Bool.false) = Bool.true := rfl
+
+/-! ## The index as an argument of a helper function -/
+
+def product : StatementJitFunction := triton_function (x, c) constexpr_args [c] {
+  return x * c + 1
+}
+
+/-- The function gets the number. -/
+example (L : RegionName) (n : Nat) :
+    (with_triton_call signature call_args [] jit_functions [f := product] in triton {
+      for q in tl.static_range(n):
+          pass
+      x = f(q, n)
+      tl.store(L, x)
+    } : ComputeKernel).surfaceBody.drop 2 =
+    (with_triton_call signature call_args [] jit_functions [f := product] in triton {
+      x = f(n - 1, n)
+      tl.store(L, x)
+    } : ComputeKernel).surfaceBody.drop 0 := rfl
 
 /-- A question about the index after its loop is one about the count. -/
 example (L : RegionName) (n : Nat) : ComputeKernel := with_triton_signature signature in triton {

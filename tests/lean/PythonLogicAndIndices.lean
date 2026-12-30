@@ -215,7 +215,9 @@ example (L : RegionName) (n : Nat) :
           pass
       tl.store(L, i)
     } : ComputeKernel).body.getLast? =
-      some (.store .int [] (.region (Region.cast L) (.constNat 0)) (.castNatToInt (.ref .nat [] "i")) .none) := rfl
+    (triton (L : *i64) {
+      tl.store(L, (n - 1 if 0 < n else 1))
+    } : ComputeKernel).body.getLast? := rfl
 
 /-- The same where the second loop has a signed register. -/
 example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
@@ -273,8 +275,8 @@ example (L : RegionName) (n : Nat) :
       some (.ifThenElse (.ne .nat .nil (.constNat n) (.constNat 0)) [noExecution]
         [.store .int [] (.region (Region.cast L) (.constNat 0)) (.ref .int [] "i") .none]) := rfl
 
-/-- The index of a `tl.static_range` loop is read from its own register where the loop ran, and
-the name keeps the float from before where it did not. -/
+/-- The index of a `tl.static_range` loop is a number where the loop ran, and the name keeps the
+float from before where it did not. -/
 example (X : RegionName) (n : Nat) :
     (triton (X : *fp32) {
       x = 1.5
@@ -282,9 +284,13 @@ example (X : RegionName) (n : Nat) :
           pass
       tl.store(X, x)
     } : ComputeKernel).body.getLast? =
-      some (.ifThenElse (.ne .nat .nil (.constNat n) (.constNat 0))
-        [.store .real [] (.region X (.constNat 0)) (.natToReal (.ref .nat [] "x")) .none]
-        [.store .real [] (.region X (.constNat 0)) (.ref .real [] "x") .none]) := rfl
+    (triton (X : *fp32) {
+      x = 1.5
+      if 0 < n:
+          tl.store(X, n - 1)
+      else:
+          tl.store(X, x)
+    } : ComputeKernel).body.getLast? := rfl
 
 /-- The loop over `x` is inside another loop and nothing reads `x`, so its float does no harm. -/
 example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
@@ -304,8 +310,7 @@ example (X L : RegionName) (n m : Nat) : ComputeKernel := triton (X : *fp32, L :
           tl.store(L, t)
 }
 
-/-- error: `x`, the index of a `tl.static_range` loop, also gets a value from another loop or an assignment, and the DSL has no register for the one that Triton takes here. Use another name there -/
-#guard_msgs in
+/-- A read after both loops. -/
 example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
   x = 1.5
   for t in tl.static_range(m):
@@ -336,8 +341,7 @@ example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
           y = y * 2
 }
 
-/-- The second loop has another register for the index than the first, and the last number of
-the first loop is in it where the second one runs no iteration. -/
+/-- Both loops have an iteration for the same `n`. The last number of the second one is 1. -/
 example (L : RegionName) (n : Nat) :
     (triton (L : *i64) {
       i = 7
@@ -347,7 +351,13 @@ example (L : RegionName) (n : Nat) :
           tl.store(L + i, 1)
       tl.store(L, i)
     } : ComputeKernel).body.getLast? =
-      some (.store .int [] (.region (Region.cast L) (.constNat 0)) (.ref .int [] "i") .none) := rfl
+    (triton (L : *i64) {
+      i = 7
+      if 0 < n:
+          tl.store(L, 1)
+      else:
+          tl.store(L, i)
+    } : ComputeKernel).body.getLast? := rfl
 
 /-- error: `i`, the index of a `tl.static_range` loop, also gets a value from another loop or an assignment, and the DSL has no register for the one that Triton takes here. Use another name there -/
 #guard_msgs in
@@ -415,17 +425,24 @@ example (L : RegionName) (a : Int) (n : Nat) :
       tl.store(L, 2)
     } := rfl
 
-/-- error: `i`, the index of a `tl.static_range` loop, also gets a value from another loop or an assignment, and the DSL has no register for the one that Triton takes here. Use another name there -/
-#guard_msgs in
-example (L : RegionName) (a : Int) (n : Nat) : ComputeKernel := triton (L : *i64, A : i32 := a) {
-  i = 7
-  for i in tl.static_range(n):
-      pass
-  if A > 0:
+/-- For `n = 0` it is the tensor from before the loops. -/
+example (L : RegionName) (a : Int) (n : Nat) :
+    (triton (L : *i64, A : i32 := a) {
+      i = 7
       for i in tl.static_range(n):
           pass
-  tl.store(L, i)
-}
+      if A > 0:
+          for i in tl.static_range(n):
+              pass
+      tl.store(L, i)
+    } : ComputeKernel).body.getLast? =
+    (triton (L : *i64) {
+      i = 7
+      if 0 < n:
+          tl.store(L, n - 1)
+      else:
+          tl.store(L, i)
+    } : ComputeKernel).body.getLast? := rfl
 
 /-! ## `tl.fma` and `tl.clamp` join two integers first -/
 

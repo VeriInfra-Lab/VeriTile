@@ -401,6 +401,8 @@ def Visited.range? (place : Lean.Syntax) (range : PyExpr × PyExpr × PyExpr) : 
 def Visited.implied : Nat := 5
 /-- One that stays in the kernel. -/
 def Visited.asserted : Nat := 6
+/-- The condition of an `if` with an error. -/
+def Visited.failed : Nat := 7
 
 structure TypeState where
   /-- A name that is not here is not bound. -/
@@ -686,6 +688,7 @@ def visitIf (before : TypeState) (facts : Facts) (place : Lean.Syntax) (test : R
   let failed := route.map (facts := facts) fun | .failed e => some e | .both _ => stops | .arm _ => none
   let returned := yes.returned || no.returned
   let state := ((before.addFailures (failed :: ofArm true yes ++ ofArm false no)).alsoVisited yes).alsoVisited no
+  let state := state.visit facts place Visited.failed (route.map (· matches .failed _) facts)
   let state := { state with
     returned := before.returned || returned
     -- The statements after a `return` in an arm run only if the other arm was taken.
@@ -759,18 +762,24 @@ def visitLoop (before : TypeState) (facts : Facts) (place : Lean.Syntax)
 
 /-- The state after a visit that stands for several indices. No family asks for
 the index any more (`Family.forgetIndex`). A number that is computed from it is
-computed from `last`, which stands for the index of a visit before. -/
+computed from `last`, which stands for the index of a visit before.
+
+An error may ask for the index. If the visit leaves the names as they were, every later index
+has the same errors, and an error holds for the kernel if it does for one of the indices
+(`Typing/Required.lean`). Else which index has it is not known. -/
 def forget (index : Lean.Name) (place : Lean.Syntax) (last : PyExpr) (before after : TypeState) : TypeState :=
   let slot (s : Slot) : Slot := match s with
     | .held h trace => .held { h with type := h.type.replaceIndex index last } trace
     | s => s
   let start : TypeState := { failures := before.failures, returned := after.returned, failing := after.failing, visited := after.visited
                              control := before.control.forgetIndex index `control after.control }
-  let start := start.addFailures (after.failures.map fun failure => (Family.one none).forgetIndex index `error failure)
-  (keys [after]).foldl (init := start) fun s name =>
+  let state := (keys [after]).foldl (init := start) fun s name =>
     s.set name (Slot.settle { place := placeOf place, name }
         ((before.slot name).forgetIndex index (name ++ `slot) ((after.slot name).map slot)))
       ((before.write name).forgetIndex index (name ++ `write) (after.write name))
+  let names (s : TypeState) : TypeState := { s with failures := [], visited := {} }
+  if (names before).same (names state) then state.addFailures after.failures
+  else state.addFailures (after.failures.map fun failure => (Family.one none).forgetIndex index `error failure)
 
 /-- The name of the last index of the loop `index`, for a statement after the loop. Between two
 visits of the body the last index is another one in each iteration. -/

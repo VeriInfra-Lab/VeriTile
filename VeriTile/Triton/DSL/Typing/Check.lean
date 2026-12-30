@@ -1,4 +1,4 @@
-import VeriTile.Triton.DSL.Typing.Required
+import VeriTile.Triton.DSL.Typing.LastIndex
 import VeriTile.Triton.DSL.SourceBinding
 
 /-
@@ -293,6 +293,27 @@ structure Checked where
   /-- The kernel that is lowered, if it is not the one that was given. -/
   statements : Option (Array (TSyntax `tritonStmt))
 
+/-- All that `checkKernel` knows of a kernel. -/
+private structure Given where
+  statements : Array (TSyntax `tritonStmt)
+  places : Array (Option String.Pos.Raw)
+  slots : List (Name × Family Slot)
+  terms : List (String × Option (Family Slot))
+  constants : List (Name × Expr)
+
+private def Given.same (a b : Given) : Bool :=
+  let sameSlot (x y : Family Slot) : Bool := x.sameTable y
+  a.places == b.places && a.statements == b.statements && a.constants == b.constants
+    && a.slots.length == b.slots.length && (a.slots.zip b.slots).all (fun (x, y) => x.1 == y.1 && sameSlot x.2 y.2)
+    && a.terms.length == b.terms.length && (a.terms.zip b.terms).all fun
+      | ((s, some x), (t, some y)) => s == t && sameSlot x y
+      | ((s, none), (t, none)) => s == t
+      | _ => Bool.false
+
+/-- The last kernel that passed. Several elaborators may try a kernel with a call signature one after
+another, and each asks for the same check. -/
+private initialize lastChecked : IO.Ref (Option (Given × Checked)) ← IO.mkRef none
+
 /-- Throws the error of the kernel, if Triton rejects it for every value of its constants. -/
 def checkKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM Checked := do
   profileitM Exception "triton typing" (← getOptions) do
@@ -305,11 +326,22 @@ def checkKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM Checked :
         | .slot slot => .ok slot
         | .unreadable reason => .error reason
   let ctx : Context := { terms := types, unreadable }
+  let given : Given := {
+    statements, places := statements.map (·.raw.getPos?), slots, terms := types.toList.map fun (text, slot) => (text, slot.toOption),
+    constants := (← constants.get).toList }
+  if let some (last, checked) ← lastChecked.get then
+    if last.same given then return checked
+  let checked ← check ctx slots constants statements
+  lastChecked.set (some (given, checked))
+  return checked
+where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Constants) (statements : Array (TSyntax `tritonStmt)) :
+    TermElabM Checked := do
   let state := walkKernel ctx slots statements.toList
   if let some failure := state.rejection? then
     throwErrorAt failure.place "{failure.error.message}"
   let unbound := state.unboundReads
-  unless state.rejectedCases.any (·.unstated.any id) do return { unbound, statements := none }
+  let hasIndices := !(statements.toList.flatMap staticIndices).isEmpty
+  unless hasIndices || state.rejectedCases.any (·.unstated.any id) do return { unbound, statements := none }
   -- The condition of the kernel also has the cases in which a named zero divides.
   let state := if statements.any (dividesByName ·.raw) then walkKernel ctx slots statements.toList (divisions := Bool.true) else state
   if let some failure := state.rejection? then
@@ -318,13 +350,16 @@ def checkKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM Checked :
   let cases := state.rejectedCases
   let mut names : NameMap Node := {}
   let mut dtypes : NameMap Term := {}
-  if cases.any (·.unstated.any id) then
+  if hasIndices || cases.any (·.unstated.any id) then
     for (name, value) in (← constants.get).toList do
       if (← whnfR (← inferType value)).isConstOf ``FloatDType then dtypes := dtypes.insert name (← valueSyntax value)
       else if let some constant ← constantSyntax value then names := names.insert name constant
-  return {
-    unbound
-    statements := ← liftMacroM (requiring ctx slots cases (names.find? ·) (dtypes.find? ·) statements) }
+  let (required, excluded, excluding) ← liftMacroM (requiring ctx slots cases (names.find? ·) (dtypes.find? ·) statements)
+  let mut r := required
+  if let some new ← liftMacroM (lastIndices ctx slots (names.find? ·) excluded (required.getD statements)) then
+    -- The condition of the kernel may exclude one of the cases of a statement.
+    r := some (← liftMacroM (withoutExcluded ctx slots excluding new))
+  return { unbound, statements := r }
 
 /-- Runs `lower`, the lowering of a kernel with these reads of names that have no value
 for some constants. The lowering has no such constants, and takes the name for a term

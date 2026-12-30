@@ -2832,10 +2832,16 @@ such condition. Examples with a constexpr Bool `b` and a natural number `n`:
 
 - `if b: x = 1`, then a read of `x`. The kernel needs `b`.
 - `for s in tl.static_range(n): …`, then a read of `s`. The kernel needs `n != 0`, and `s` is
-  the Python integer `n - 1` there. This holds if only `tl.static_range` loops give `s` a value
-  and it has one last number for each value of the constexprs. If two arms of an `if` end with
-  different ones, or the start or the count of the loop depends on another index, the kernel
-  is rejected.
+  the Python integer `n - 1` there, also as an argument of a helper function. If `s` has another
+  value before the loop, or is itself a constexpr, a read after the loop gives that value for
+  `n = 0`. The DSL reads a statement twice, under an `if` on the constexprs, where `s` is a number
+  in one case and a tensor in the other (`s = A` before the loop, or `if b: s = 7` after it).
+  Where it cannot separate the two, the kernel is rejected and the message asks for another name.
+- A question about the index of a `tl.static_range(n)` loop, as in
+  `for q in tl.static_range(n): tl.static_assert(q < m)`. The first iterations are numbers in
+  the condition, and a loop of its own asks about the others. If a question about the index has
+  no such form, the condition has only the cases that fail for every answer, and an `if` or an
+  assertion in the loop keeps its own check.
 - `if n > 5 and 5 // 0:`. Python does not read the division for `n ≤ 5`, and the kernel
   needs this. A name that the kernel never defines is such an error too, so a wrong name
   under `if n > 5:` gives no message.
@@ -2874,9 +2880,8 @@ so it need not have a term. `tests/lean/TypingRequired.lean` has these kernels.
     fails for some constexprs only. A kernel that has a condition for another reason has
     these cases in it too. A named integer that does not
     fit the tensor beside it is the first point of this list.
-  - An error that depends on the index of a `tl.static_range` loop with a named count, on
-    `**`, or on the length of the shape of a tensor. The condition then has only
-    the cases in which the kernel fails for every index.
+  - An error that depends on `**` or on the length of the shape of a tensor. The condition
+    then has only the cases in which the kernel fails for every value of these.
 
 - **An operation that the backend of Triton does not have**, such as a cast of fp64 to
   an 8-bit float. Triton compiles a kernel that never uses the result, because it
