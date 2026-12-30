@@ -91,12 +91,74 @@ private partial def substitute (name : Name) (value : TSyntax `tritonExpr) (raw 
       | `(tritonExpr| $_:num) | `(tritonExpr| $_:ident) => return value.raw
       | _ => return (← `(tritonExpr| ($value:tritonExpr))).raw
     return raw
+  if let `(tritonExpr| $x:tritonExpr[$i:ident]) := (⟨raw⟩ : TSyntax `tritonExpr) then
+    -- The index of a component is a bare name, no expression.
+    let x : TSyntax `tritonExpr := ⟨← substitute name value x.raw⟩
+    unless i.getId.eraseMacroScopes == name do return (← `(tritonExpr| $x:tritonExpr[$i:ident])).raw
+    let rec index (value : TSyntax `tritonExpr) : MacroM Syntax := do
+      match value with
+      | `(tritonExpr| ($e:tritonExpr)) => index e
+      | `(tritonExpr| $n:num) => return (← `(tritonExpr| $x:tritonExpr[$n:num])).raw
+      | `(tritonExpr| -$n:num) => return (← `(tritonExpr| $x:tritonExpr[-$n:num])).raw
+      | `(tritonExpr| $k:ident) => return (← `(tritonExpr| $x:tritonExpr[$k:ident])).raw
+      | _ => return (← `(tritonExpr| $x:tritonExpr[($value:tritonExpr)])).raw
+    return ← index value
   return raw.setArgs (← raw.getArgs.mapM (substitute name value))
 
 private partial def readNames (raw : Syntax) : List Name :=
   if raw.isIdent then [raw.getId.eraseMacroScopes] else raw.getArgs.toList.flatMap readNames
 
-private partial def readsRuntime (raw : Syntax) : Bool :=
+/-- The names that hold the `count` values of the statement `st`, which has
+place `index` in its block. -/
+private def heldNames (st : Syntax) (index count : Nat) : Array Ident :=
+  (Array.range count).map fun k =>
+    mkIdentFrom st (Name.mkSimple s!"__held_{(st.getPos?.getD 0).byteIdx}_{index}_{k}")
+
+private def assignHeld (targets held : Array Ident) : MacroM (Array (TSyntax `tritonStmt)) :=
+  (targets.zip held).mapM fun (target, name) => do
+    let value ← `(tritonExpr| $name:ident)
+    `(tritonStmt| $target:ident = $value:tritonExpr)
+
+/-- `targets = values` with several of each. Python computes every value on the
+right before it assigns a name, and the core language assigns one after the
+other. Where a value reads an earlier target, these are the statements that
+first hold all values in names of their own; otherwise the result is `none`, and
+the assignment can stay as it is. `index` is the place of the statement `st` in
+its block. The targets are names of the kernel, or the components of a variable
+that holds a tuple (`expandTupleVariables`). -/
+def holdValues? (st : Syntax) (index : Nat) (targets : Array Ident) (values : Array (TSyntax `tritonExpr)) :
+    MacroM (Option (Array (TSyntax `tritonStmt))) := withRef st do
+  let reads := values.map fun value => (readNames value.raw).map (·.getRoot)
+  let conflict := (List.range values.size).any fun i =>
+    (targets.toList.take i).any fun target => reads[i]!.contains target.getId.eraseMacroScopes
+  unless conflict do return none
+  let held := heldNames st index values.size
+  let first ← (held.zip values).mapM fun (name, value) => `(tritonStmt| $name:ident = $value:tritonExpr)
+  return some (first ++ (← assignHeld targets held))
+
+/-- The same for the two results of one call: `v, i = tl.max(v, …)`,
+`v, i = tl.min(v, …)` and `a, b = tl.broadcast(c, a)`. The core language writes
+the first result before it computes the second, so where the second reads the
+first target, both results are held first. -/
+def holdResults? (st : TSyntax `tritonStmt) (index : Nat) : MacroM (Option (Array (TSyntax `tritonStmt))) := withRef st do
+  let parts? := match st with
+    | `(tritonStmt| $a:ident, $b:ident = tl.broadcast($_:tritonExpr, $second:tritonExpr))
+    | `(tritonStmt| $a:ident, $b:ident := tl.broadcast($_:tritonExpr, $second:tritonExpr))
+    | `(tritonStmt| $a:ident, $b:ident = tl.max($second:tritonExpr $[, $_:tritonReduceKwarg]*))
+    | `(tritonStmt| $a:ident, $b:ident := tl.max($second:tritonExpr $[, $_:tritonReduceKwarg]*))
+    | `(tritonStmt| $a:ident, $b:ident = tl.min($second:tritonExpr $[, $_:tritonReduceKwarg]*))
+    | `(tritonStmt| $a:ident, $b:ident := tl.min($second:tritonExpr $[, $_:tritonReduceKwarg]*)) => some (a, b, second)
+    | _ => none
+  let some (a, b, second) := parts? | return none
+  unless ((readNames second.raw).map (·.getRoot)).contains a.getId.eraseMacroScopes do return none
+  let held := heldNames st index 2
+  -- The targets are the first and the third argument of each of these nodes.
+  let call : TSyntax `tritonStmt := ⟨(st.raw.setArg 0 held[0]!).setArg 2 held[1]!⟩
+  return some (#[call] ++ (← assignHeld #[a, b] held))
+
+/-- Whether an expression calls a function whose value is known only when the
+kernel runs. -/
+partial def readsRuntime (raw : Syntax) : Bool :=
   (raw.isAtom && ["tl.program_id", "tl.num_programs", "tl.load", "tl.arange", "tl.atomic", "tl.full",
     "tl.zeros", "tl.rand"].any fun head => raw.getAtomVal.trimAscii.toString.startsWith head) ||
   raw.getArgs.any readsRuntime
@@ -225,6 +287,28 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
       out := out.push (← withRef st
         `(tritonStmt| $target:ident = $ex:tritonExpr, $ey:tritonExpr $[, $rest:tritonExpr]*))
       continue
+    if kind == ``tritonTupleBindNested then
+      -- `x = ((a, b))` is `x = (a, b)`.
+      let mut tuple := st.raw[4]
+      while tuple.getKind == ``tritonNestedTupleMore do tuple := tuple[1]
+      let target : Ident := ⟨st.raw[0]⟩
+      let more : Array Ident := st.raw[1].getArgs.map fun part => ⟨part[1]⟩
+      let same : TSyntax `tritonStmt ← withRef st do
+        if more.isEmpty then
+          match (⟨tuple⟩ : TSyntax `tritonNestedTuple) with
+          | `(tritonNestedTuple| ($x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)) =>
+              `(tritonStmt| $target:ident = ($x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*))
+          | `(tritonNestedTuple| ($x:tritonExpr,)) => `(tritonStmt| $target:ident = ($x:tritonExpr,))
+          | _ => throwUnsupportedSyntax
+        else
+          let `(tritonNestedTuple| ($x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)) :=
+              (⟨tuple⟩ : TSyntax `tritonNestedTuple) |
+            throwErrorAt st "{more.size + 1} names for a tuple of 1 value: Python rejects this"
+          let second := more[0]!
+          let others := more.extract 1 more.size
+          `(tritonStmt| $target:ident, $second:ident $[, $others:ident]* = $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)
+      todo := same :: rest
+      continue
     if [``tritonTargetTuple, ``tritonTargetTupleOfTuple, ``tritonTupleOfTuple].contains kind then
       let text := PythonSyntaxText.render st.raw
       let text := if kind != ``tritonTupleOfTuple then
@@ -241,8 +325,9 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
       | .ok parsed => todo := ⟨PythonSyntaxText.relocate st parsed⟩ :: rest
       | .error _ => throwErrorAt st "the DSL does not support the statement `{ErrorText.shown st}`"
       continue
-    -- Python computes every value on the right before it assigns a name: where
-    -- a value reads an earlier target, the values are held first.
+    if let some held ← liftMacroM <| holdResults? st out.size then
+      out := out ++ held
+      continue
     let parts? := match st with
       | `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)
       | `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* := $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*) =>
@@ -251,17 +336,8 @@ private partial def lowerBlock (written : List Name) (stmts : Array (TSyntax `tr
     if let some (targets, values) := parts? then
       unless targets.size == values.size do
         throwErrorAt st "multiple assignment: left side has {targets.size} targets but right side has {values.size} values"
-      let reads := values.map fun value => (readNames value.raw).map (·.getRoot)
-      let conflict := (List.range values.size).any fun i =>
-        (targets.toList.take i).any fun target => reads[i]!.contains target.getId.eraseMacroScopes
-      if conflict then
-        let held := (Array.range values.size).map fun k =>
-          mkIdentFrom st (Name.mkSimple s!"__held_{(st.raw.getPos?.getD 0).byteIdx}_{out.size}_{k}")
-        for (name, value) in held.zip values do
-          out := out.push (← withRef st `(tritonStmt| $name:ident = $value:tritonExpr))
-        for (target, name) in targets.zip held do
-          let value ← `(tritonExpr| $name:ident)
-          out := out.push (← withRef st `(tritonStmt| $target:ident = $value:tritonExpr))
+      if let some held ← liftMacroM <| holdValues? st out.size targets values then
+        out := out ++ held
         continue
       -- A Python number is a tensor of its own once it is assigned, as in an
       -- assignment to one name.

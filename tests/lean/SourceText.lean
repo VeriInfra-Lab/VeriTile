@@ -250,7 +250,8 @@ def pastedNames (Y : RegionName) (k : Int) (r : ℝ) : ComputeKernel :=
   }
 
 /-- Beside fp16 an integer is an int32 tensor that is converted, so 2049 is
-compared as the fp16 number 2048. -/
+compared as the fp16 number 2048. `tl.clamp` promotes its bounds with each other
+first, so a `k` below 0 beside an `n` of 2^31 or more has no value. -/
 def besideFP16 (X Y : RegionName) (n : Nat) (k : Int) : ComputeKernel := triton (X : *fp16, Y : *fp16) {
   x = tl.load(X)
   y = tl.maximum(x, n) + tl.minimum(x, k) + tl.clamp(x, k, n)
@@ -261,7 +262,7 @@ def besideFP16Explicit (X Y : RegionName) (n : Nat) (k : Int) : ComputeKernel :=
   lowered_triton (X : *fp16, Y : *fp16) {
     x = tl.load(X)
     y = tl.maximum(x, tl.cast($((n : Int)), tl.float16)) + tl.minimum(x, tl.cast($((k : Int)), tl.float16)) +
-      tl.clamp(x, tl.cast($((k : Int)), tl.float16), tl.cast($((n : Int)), tl.float16))
+      tl.clamp(x, tl.cast(tl.__python_integer(k, tl.int32), tl.float16), tl.cast(tl.__python_integer(n, tl.int32), tl.float16))
     tl.store(Y, y, mask=(x < tl.cast($((n : Int)), tl.float16)) & (x == tl.cast($((2049 : ℝ)), tl.float16)))
   }
 

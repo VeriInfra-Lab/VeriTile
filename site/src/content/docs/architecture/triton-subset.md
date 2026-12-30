@@ -176,7 +176,10 @@ under these premises, which a claim about a compiled kernel must state:
   instruction is not the correctly rounded quotient; `tl.div_rn` is.
   `tl.fdiv(x, y)` is the same instruction as `/`, also with
   `ieee_rounding=True`, which Triton 3.7.1 ignores; it takes two fp32 or two
-  fp64 operands (fp16 and bf16 do not compile, integers are rejected). Likewise
+  fp64 operands (fp16 and bf16 do not compile, integers are rejected). A Python
+  float there is an fp32 tensor. A branch of a choice on constexprs whose type is
+  not that of the other operand has no value, since Triton rejects the kernel
+  there. Likewise
   `tl.exp`, `tl.sqrt`, `tl.rsqrt` and `tl.exp2` lower to approximate
   instructions and `tl.sqrt_rn` is the rounded root. `tl.log`, `tl.log2`, `tl.sin`,
   `tl.cos` and `tl.erf` compile to inline polynomial code (`fma.rn.ftz.f32`
@@ -704,10 +707,19 @@ never a rejection of the kernel. The rules:
 - A Python integer beside an integer tensor in `+`, `-`, `*`, `/`, `//`,
   `%`, `&`, `|`, `^`, `<<`, `>>`, `tl.where` and `tl.cdiv` takes the
   tensor's type, which must hold it (`binary_op_type_checking_impl`).
-- In a comparison, `tl.maximum`, `tl.minimum` and `tl.umulhi`, and beside a
-  Bool tensor, a Python integer first becomes a tensor of its own type, and
-  the two operands are promoted: `l < 2**63` compares an int64 tensor in
-  uint64.
+- In a comparison, `tl.maximum`, `tl.minimum`, `tl.umulhi` and `tl.abs`, and
+  beside a Bool tensor, a Python integer first becomes a tensor of its own
+  type, and the two operands are promoted: `l < 2**63` compares an int64
+  tensor in uint64, `tl.abs(3)` is an int32 tensor and `tl.umulhi(3, 5)` is
+  computed in int32. `tl.where(c, -1, 3000000000)` is rejected, as in Triton:
+  the common type of the branches is uint32. Beside an fp64 tensor the integer
+  becomes fp64 in one step, so `g == 16777217` compares with that number and
+  not with its fp32 value.
+- `tl.abs`, `tl.maximum`, `tl.minimum`, `tl.sqrt` and the other float functions
+  make tensors of Python numbers: the result of `tl.abs(3.5)` and of
+  `tl.maximum(True, 2.5)` is an fp32 tensor, and a loop or an `if` that gives
+  the variable another type is rejected. `tl.maximum(True, False)` is a Bool
+  tensor (`tests/lean/WrittenIntegerTensors.lean`).
 - A Python integer outside 64 bits is rejected wherever it becomes a tensor:
   beside a tensor, assigned, stored, as `other=`, as a pointer offset.
   Python arithmetic on Python integers has no such limit.
@@ -904,6 +916,8 @@ the form written out):
   to the algorithm layer (`.nat`, `.int`, or `.real`, including zeros,
   subnormals, both infinities and NaN; a NaN keeps no sign or payload); runtime
   bitcasts remain compute-only and make `ComputeKernel.toAlgorithm?` fail.
+  Inside another expression a bitcast, like `libdevice.llrint`, is assigned to
+  a variable first (`tests/lean/InPlaceComputeOperations.lean`).
   Triton 3.7.1 has no function `tl.bitcast`, so that spelling is rejected.
 
 Supported channels:
@@ -986,8 +1000,8 @@ Supported channels:
     is: its value is `e`. The number of values must be the rank.
   - `tl.umulhi(a, b)` is the high half of the product of the operands' bits
     read as unsigned, at the wider operand type. It takes int32, int64,
-    uint32 and uint64; a signed operand beside an unsigned one is rejected
-    here.
+    uint32 and uint64, promotes the two as arithmetic does, and takes a
+    Python Bool beside an integer. A Bool tensor is rejected, as in Triton.
   - `tl.xor_sum(e, axis, keep_dims)` and `tl.reduce_or(e, axis, keep_dims)`
     fold an integer tensor with `^` or `|` (`Op.reduceBitNat`). An unsigned
     tensor keeps its type; a signed one is folded on its bits in the element
@@ -1089,9 +1103,15 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   stores `poison`), so the divisor is `Op.natRequire` / `Op.intRequire`: the
   division has no value for a zero divisor, and a theorem has to establish
   that it is nonzero (for example `0 < BLOCK` for `pid // BLOCK`). This covers
-  `//`, `%` and `tl.cdiv`. A nonzero literal divisor carries no
-  condition, and neither does a division of two values Python computes before
-  compilation, where a zero divisor is a Python error and no kernel exists.
+  `//`, `%` and `tl.cdiv`. A runtime argument is a tensor, so a division by it
+  has the condition too, also where `with_triton_call` gives the argument its
+  value (`tests/lean/RuntimeArgumentDivision.lean`). For the same reason a
+  runtime argument is no length, axis, round count or bound of `tl.static_range`:
+  Triton rejects that, and so does the DSL. It may stand in the shape, strides
+  and offsets of a block pointer and in a bound of `range`. A nonzero literal divisor
+  carries no condition, and neither does a division of two values Python
+  computes before compilation, where a zero divisor is a Python error and no
+  kernel exists.
 - `tl.cdiv(x, y)` on `.nat`, lowered as `(x + y - 1) / y` with the current
   mathematical `Nat` semantics. Triton 3.7.1 computes `(x + (y - 1)) // y`
   and checks `x + (y - 1)`, so the int32 record is on `x + y - 1`, which is
@@ -1389,7 +1409,9 @@ Tensor descriptors:
 
 - `d = tl.make_tensor_descriptor(base, shape=[...], strides=[...],
   block_shape=[...])`, also with positional lists and with
-  `padding_option="zero"` or `"nan"`. `base` is a pointer expression. The descriptor is
+  `padding_option="zero"` or `"nan"`. `base` is a pointer expression. Triton
+  needs `block_shape` when it compiles the kernel, so a variable, a runtime
+  argument or a call of a Triton function in it is rejected. The descriptor is
   not a value: it must be bound to a name of its own, and its methods are
   resolved by that name. A descriptor passed as a kernel argument is not
   supported.
@@ -1453,14 +1475,34 @@ Supported stores:
   Bool stored through an integer pointer is stored as 0 or 1, and through a
   floating pointer as 1.0 or 0.0.
 - `.to(tl.uint*)` on a Bool gives the integer 0 or 1.
+- `p - q` is `p + (-q)`, as in Triton: `q` is negated in its own integer type
+  and then widened to 64 bits; `p -= q` is `p = p - (q)`, and `p += q` is
+  `p = p + (q)`. For an int32, int64
+  or uint64 value, a program index or a constexpr count this is the plain
+  difference. An int32 value of -2^31 that is known only at the launch has no
+  negation in int32, and the address has no value. For a uint8, uint16 or uint32
+  value other than zero the address is `p + (2^w - q)`, because Triton widens
+  the unsigned result with zeros; an int8 or int16 value is negated in its
+  width too, where -128 (or -32768) is its own negation. A Python integer that
+  the kernel writes has the type of its value: one from 2^31 to 2^32 - 1 is a
+  uint32 value, and -2^31 is its own negation. This holds for each value of a
+  choice, `p - (4294967290 if b else 3)`, of a computation with such a number,
+  `p - max(4294967290, n)`, and of the index of a `tl.static_range` loop
+  (`tests/lean/UnsignedPointerSubtraction.lean`). Write `p - q.to(tl.int64)` for
+  the difference. A named constexpr integer is int32 here (see
+  [What a theorem does not cover](#what-a-theorem-does-not-cover)).
 - A pointer plus a Bool is the pointer plus 0 or 1, as Triton extends the Bool
   with zeros. A Bool offset in a block pointer and in `tl.advance` is rejected, as
   in Triton.
 - `tl.clamp(x, lo, hi)` is `tl.minimum(tl.maximum(x, lo), hi)` with that
-  composition's result type, as in Triton. An integer `x` beside a floating
-  bound is converted to fp32 first, as Triton 3.7.1 makes tensors of the
-  bounds before typing `x`; with only integer bounds it is rejected, as in
-  Triton.
+  composition's result type, as in Triton. The two bounds are promoted with
+  each other before they meet `x`: beside an fp32 bound the integer bound 2049
+  stays 2049 for an fp16 `x`, and beside an fp16 bound it is 2048 for an fp32
+  `x`. Of two integer bounds a negative one becomes unsigned where their common
+  type is: with the bounds -1 and 3000000000 the lower one is 4294967295 and the
+  result is 3000000000 for every `x`. A constexpr name in such a pair is int32,
+  and has no value outside it. An integer `x`, also a written one, takes the type
+  of the bounds; with only integer bounds it is rejected, as in Triton.
 - `tl.abs` accepts integers (on the mathematical integer carrier).
 - `tl.sqrt_rn` on fp32 is the correctly rounded root, a different operation
   from `tl.sqrt` (an unspecified function, since Triton's instruction is
@@ -1522,12 +1564,47 @@ Supported stores:
   is fp32. `tl.where` on two Python literals of which one is a float builds an
   fp32 tensor, and on two integer literals an integer tensor.
 - **A Python float beside an fp64 tensor is an fp64 constant** in `+`, `-`,
-  `*`, `/` and `tl.where`, also as a branch of `x if c else y` on constexprs:
-  `g + (0.1 if n > 3 else 0.2)` adds the double. A tensor in the other branch
-  is converted to fp64.
+  `*`, `/` and `tl.where`.
+- **A Python number in a choice on constexprs has the type of the number alone
+  in that place.** `g + (g if b else 0.1)` with an fp64 `g` adds the double,
+  and with an fp16 `g` the fp16 value. A comparison, `tl.maximum`,
+  `tl.minimum`, `tl.clamp`, `tl.fma`, a stored value, `other=`, the operand of an
+  atomic and `tl.cast` make a tensor of the number first, so
+  `tl.store(G, g if b else 0.1)` stores the fp32 value of `0.1` at fp64, and
+  `tl.full([], g if b else 0.1, tl.float64)` the double. Arithmetic and
+  comparisons on a choice of numbers are Python's, on the chosen number:
+  `(0.1 if b else 0.2) * 3` is `0.1 * 3` or `0.2 * 3` in double precision, and
+  all choices under one condition are decided together. Under more than eight
+  conditions the choices stay in place, and the number is computed exactly and
+  rounded once. Where Triton gives the values types that differ
+  (`v = g if b else 0.1` with an fp64 `g`, `i * (0.1 if b else 2)`,
+  `tl.maximum(h, 0.1 if b else 2)` with an fp16 `h`, a choice of an fp64 and an
+  fp32 tensor), the DSL expands the statement once for each value, as under
+  `if b:`. It also does where Python computes on one value,
+  `(-7 if b else i) // 2`. A later statement is expanded for each type of a
+  variable only if it reads the variable, and a statement that meets more than
+  two such conditions is split, with its inner operations in variables of their
+  own. Many different conditions on constexprs in one statement, or in nested
+  `if`s, can still make its expansion slow, since it may be written once for each
+  combination of their values; an assignment for each choice before the statement
+  avoids most of this. An integer that is a Python number on some paths and a
+  tensor on others, beside an integer tensor that is not int32, is rejected when
+  the statement has more than six such conditions; assign it to a variable
+  first. A path that Triton rejects, or that the DSL cannot expand, has no value,
+  and a kernel is rejected when no path can be expanded. Inside an `if` or a loop
+  that runs on tensor values, such a path has no value only in the runs that
+  reach it
+  (`tests/lean/NumbersInChoices.lean`).
+- **A comparison of two Python numbers is Python's**: floats are compared in
+  double precision, so `if r > 0.3:` for a constexpr float `r` compares with the
+  double, and `0.7 if 0.1 * 3 > 0.3 else 0.5` is `0.7`. Arithmetic in it is
+  rounded to a double at each operation (`if n * 0.1 > 0.3:`). An integer beside
+  a written float of 2^53 or more is compared exactly, as in Python, also where
+  the integer or the float is outside 64 bits (`if n < 1e20:`); beside a
+  constexpr float `r` it is rounded to a double first.
 - **Arithmetic of a constexpr name and a Python float has no rounding of its
-  own.** Python rounds `n * 0.1` to a double before Triton sees it. The model
-  takes the exact real number and rounds it once, to the type that the tensor
+  own outside a comparison.** Python rounds `n * 0.1` to a double before Triton
+  sees it. The model takes the exact real number and rounds it once, to the type that the tensor
   beside it or `tl.full` gives it. At fp64 the last bit can therefore differ for
   some values of `n`.
 - **A Python float literal reaches a tensor through a double and fp32.**
@@ -1572,15 +1649,22 @@ Supported stores:
   round toward minus infinity (`-7 // 2` is `-4`). `<<`, `>>`, `&`, `|` and
   `^` on non-negative integer literals fold as well (`h * (1 << 3)` is
   `h * 8`).
-- **A float assigned to a variable must lie in the normal fp32 range.**
-  Triton 3.7.1 makes `r = 1e-45`, `r = 3e-39` or `r = 1e40` an fp64 tensor,
-  and `x * r` is then fp64 arithmetic. The DSL rejects such an assignment;
-  zero is accepted. Written inline (`x * 1e40`) the literal is an fp32
-  constant and is accepted as before.
+- **A Python float outside the normal fp32 range is an fp64 tensor** where Triton
+  makes a tensor of it alone (`to_tensor_type`): in an assignment (`r = 1e40`,
+  after which `x * r` is fp64 arithmetic), a comparison, `tl.maximum`, `tl.clamp`,
+  `tl.fdiv` and the like, `tl.cast`, a stored value, `other=` and the operand of an
+  atomic. In arithmetic and as a branch of `tl.where` the literal has the type of
+  a floating tensor beside it (`x * 1e40`); beside an integer tensor, and in
+  `tl.where` beside another number, the result is fp64. Zero is an fp32 tensor.
+  This is decided from the written number. A number computed from a constexpr
+  counts as an fp32 value, but where one with such a written number in it
+  (`n * 1e-50`) meets a type that must be the same, in `tl.fdiv` and in
+  `a if t else b` on a tensor `t`, the DSL rejects it: its value decides its type.
 - **A bf16 or fp16 tensor is compared in fp32** with a Python number or an
   fp32 tensor: Triton makes the number an fp32 constant and widens the
   tensor.
-- **A Python float in a comparison is an fp32 constant.** `x <= 0.3`
+- **A Python float in a comparison is an fp32 constant** (an integer is not).
+  `x <= 0.3`
   compares with the fp32 value of `0.3`, for an fp32 tensor, a widened bf16
   or fp16 tensor, and an fp64 tensor, where that fp32 value is widened. The
   constant carries the fp32 rounding in the term, so a comparison assigned
@@ -1667,7 +1751,9 @@ Supported stores:
     `BLOCK_SIZE ≤ 2147483647`. It does not wrap, because Triton does not
     compile such a program.
   - Beside a Bool tensor the integer is a tensor of its own type:
-    `t + 3000000000` is a uint32 sum, and `t + K` for a named `K` an int32 one.
+    `t + 3000000000` and `t & 3000000000` are uint32, and `t + K` for a named `K` is
+    int32. `t // 3000000000` compiles, as both operands are unsigned, and
+    `t // 5` does not.
     A negative integer shifted right by a Bool tensor is shifted as its bits
     are, without the sign: `-2 >> t` is 2147483647 where `t` holds
     (`tests/lean/SignedShiftAndComplement.lean`).
@@ -1826,7 +1912,7 @@ Supported stores:
   it in fp32: `r * 2.5`, `r += 0.2`, `i * r` with an integer `i`, and
   `r + 1.0` after a loop that updates `r`. All of these used to be exact. A
   literal that fp32 represents exactly, such as `0.0` or `0.5`, is written as
-  it stands. A literal outside the normal fp32 range is left unrounded.
+  it stands. A literal outside the normal fp32 range is an fp64 value.
   `a if c else b` on two float literals is an fp32 value in the same way.
   This differs from a literal written in place: beside a bf16 tensor
   `h * 0.1` is a bf16 product, and `r = 0.1; h * r` is an fp32 product.
@@ -1909,7 +1995,7 @@ Supported stores:
   constexpr name, one Lean definition covers every value of the name: the
   check is in the term, which has no value for the names that Triton rejects.
   A written division by zero in a path that Triton may not visit, as under
-  `if n > 5:`, has no value either.
+  `if n > 5:` or in `0.1 / (0 if n > 5 else 2)`, has no value either.
 - **`tl.sort`, `tl.argmin`, `tl.argmax` and `tl.max(…, return_indices=True)` of an
   8-bit floating tensor are rejected**, as Triton cannot compile them.
 - **`tl.advance` alone on a line is rejected**, as Triton rejects it: it gives a
@@ -2453,7 +2539,7 @@ current semantic contract.
 | Loops | Supported | `for` over `range`, `tl.range` and `tl.static_range`; `while` |
 | Conditionals | Limited | Scalar `if`, `elif`, `else`; no `break` or `continue`, which Triton rejects |
 | Arithmetic | Supported | `+`, `-`, `*`, `/` (and `tl.add`, `tl.sub`, `tl.mul`) on same-channel numeric operands; `//`, `%` on integer channels; `tl.cdiv` on integer channels; `ptr + nat` for pointer offsets |
-| Multi-assign | Supported | `x, y = e1, e2` parallel binding; `value, index = tl.max(..., return_indices=True)` / `tl.min(...)` tuple-op binding |
+| Multi-assign | Supported | `x, y = e1, e2` parallel binding: every value is computed before a name is assigned, also for the two results of a call, `a, b = tl.broadcast(b, a)`; `value, index = tl.max(..., return_indices=True)` / `tl.min(...)` tuple-op binding |
 | Comparisons | Supported | `<`, `<=`, `==`, `>`, `>=`, `!=` on `.real` or `.nat` |
 | Boolean ops | Supported | `a.logical_and(b)`, `a.logical_or(b)`, `not a`, plus `&`, `|`, `~` mask spellings; `tl.logical_*` functions do not exist in Triton 3.7.1 |
 | Tensor methods | Supported | `x.f(args)` as `tl.f(x, args)` for every `tl.f` the DSL supports |
@@ -2533,7 +2619,6 @@ is a reason to support it.
 | [Rejected corner cases](#rejected-corner-cases) | Triton compiles them; no kernel found that uses them |
 | [Accepted, without a value for some inputs](#accepted-without-a-value-for-some-inputs) | Triton has a result, the model has none |
 | [Accepted, although Triton rejects them](#accepted-although-triton-rejects-them) | to be removed or decided |
-| [Accepted, with a last bit that can differ](#accepted-with-a-last-bit-that-can-differ) | the number is rounded once more than in Triton |
 | [What a theorem does not cover](#what-a-theorem-does-not-cover) | accepted, and outside what is proved |
 
 ### Rejected, used by real kernels
@@ -2559,7 +2644,6 @@ is a reason to support it.
 | `tl.maximum(x, float("inf"))` | The operation with a written infinity has no form in the model; `tl.minimum(x, float("inf"))` has one. | `i = float("inf")`, then `tl.maximum(x, i)` |
 | `tl.fma` with an integer literal beside a bf16 and an fp16 operand | Triton's result type then depends on the order of the operands. | a float literal |
 | A `tl.fma` result, or `%` of fp16, bf16 or fp32 values, used inside a larger expression (`tl.fma(a, b, c) * 2.0`, `x % 3.0 + 1.0`) or stored to fp16 or bf16 | The fused operation is one node, so it is not rewritten into separately rounded arithmetic. | assign it to a variable first |
-| A float outside the normal fp32 range assigned to a variable (`r = 1e40`) | Triton makes it an fp64 tensor, and arithmetic beside it is then fp64 arithmetic. | the literal in place |
 | A length, a shape or a `tl.static_range` bound that is a subtraction of names or a Lean `Int`: `tl.arange(0, n - 1)`, `tl.zeros([k * 2], …)`, `tl.static_range(n - 1)` | A shape is a list of natural numbers, and such a number may be negative, which Triton rejects as a length. `range(n - 1)` is accepted. | `let m := n - 1` before the block, for natural `n`, and `m` in the kernel |
 | `tl.make_block_ptr` on a pointer to Bool memory (`*i1`) | Triton makes the elements of the block int8: a load gives int8 values and a store takes them. A cell of Bool memory holds a Bool here. | `tl.load` and `tl.store` with an offset, or `*i8` |
 | `tl.make_block_ptr` on a pointer variable or on an assigned parameter: `p = X + 4; tl.make_block_ptr(p, …)` | A block pointer names its buffer, and the buffer behind a variable may depend on the run. | the offset from the parameter in place: `tl.make_block_ptr(X + 4, …)` |
@@ -2571,7 +2655,7 @@ is a reason to support it.
 | A read of a block pointer that one path of an `if` moved, when the other path returns and the path that goes on has, after its last `if` with a `return`, no store and no assignment of the pointer | Triton compiles it when that path has some other statement that its intermediate code keeps, and fails otherwise. | assign the moved pointer to another name |
 | A load through a block pointer that cannot be read after an `if` or a `while` loop, when nothing uses its result | Triton removes the load before the pass that fails on it. The DSL keeps every load that the kernel writes. | leave the load out |
 | A pointer variable that one path of an `if` assigns, when a loop inside that path or around the `if` assigns it too | The element type of a pointer that a loop assigns is not carried to the end of the `if`. | another name for the pointer in the loop |
-| `if n > 5:` on a constexpr name `n`, when the two paths give a variable different types, or only one of them assigns a variable that is read after the `if` | Triton compiles the path that the value of `n` selects. One Lean definition covers every value of `n`, and a variable has one type. | convert the value on one path, or use two names |
+| `if n > 5:` on a constexpr name `n`, when only one of the two paths assigns a variable that is read after the `if` | Triton compiles the path that the value of `n` selects. One Lean definition covers every value of `n`. | assign the variable before the `if` too |
 | `if n > 5 and 5 // 0:` on a constexpr name `n`: a written division by zero in an operand of `and` or `or` after one that the name decides, or in an `and` or `or` of known value on a path of such an `if` | Triton reads the operand for some values of the name only. One Lean definition holds every operand of the first and none of the second. | an `if` inside the `if` |
 | `if n > 5 and 1.5:` on a constexpr name `n`: a condition that is a Python float for some values of the names in it | Triton rejects the kernel for these values only. One Lean definition covers every value. | a comparison in place of the float |
 | `&`, `\|` and `^` of a Python integer that may be negative and is computed from the index of a `tl.static_range` loop with a named count or more than 64 iterations | The core language has these operations on natural numbers. The DSL computes them on written numbers and constexpr names, and in a loop that it writes out. | a number as the count |
@@ -2595,9 +2679,26 @@ One more needs a longer explanation:
   helper that returns several values, and `t = u` for another tuple `u`.
   `t[0]`, `t[-1]` and `t[K]` read a component, `a, b = t` unpacks them, and
   a tuple may be given to a helper function as one argument; the tuple is
-  one variable for each component (`__tuple_t_0`, …). `t[K]` needs `K` to
-  be a constant with a value; for a `K` that is a parameter of the Lean
-  definition it is rejected, and so is an expression, `t[n - 7]`.
+  one variable for each component (`__tuple_t_0`, …). All values on the right
+  are computed before a component is assigned, so `t = t[1], t[0]` swaps the
+  two. `t[K]` needs `K` to
+  be a constant with a value, which may be annotated in the kernel
+  (`K: tl.constexpr = 1`); for a `K` that is a parameter of the Lean
+  definition it is rejected, and so is an expression, `t[n - 7]`. Any other
+  assignment to `t`, also as one of several targets or as the index of a loop,
+  makes it an ordinary variable. After a run-time `if`, a `range` loop or a
+  `while` loop a name has a value when it had one before or every path assigns
+  it. Where one path leaves a tuple and another path, or the statements before,
+  something else, the kernel is rejected, as in Triton. A condition on constexprs
+  chooses the path that Triton compiles: after `if n > 9: t = (a, b, c)` the
+  components that `t` has for every `n` can be read, and a statement that Triton
+  rejects for some `n` has no value for those `n`. The same holds after a
+  `tl.static_range` loop, which may have no iteration.
+  Where constexprs decide only some of the paths (`if n > 9 and A > 0`, or
+  `if n > 9` inside `if A > 0`), the DSL does not know whether Triton rejects the
+  kernel. It accepts the kernel, with a value also for the constants for which
+  Triton rejects it, and rejects a read of `t` that is not the same component on
+  all paths.
   *Why:* the components of a tuple may differ in type and shape. Triton
   compiles one kernel for each value of a constant; one Lean definition
   covers every value, and the type of `t[K]` would depend on `K`.
@@ -2612,14 +2713,11 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `tl.cast(x, dtype, bitcast=True)` between two 16-bit or two 64-bit types, and between two 8-bit types | The bit patterns are written down for the 32-bit types, and for int8 to `float8e5`. | |
 | `%` on fp64 | The remainder is defined at fp32. | |
 | Arithmetic whose operands are all Python constants, written with a function or `**`: `tl.add(1, 1)`, `2 ** 3`, `max(True, 1)`, which is `True`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, `//` and `%` of numbers (a float quotient below 2^51), `tl.cdiv` of integers, and `&`, `\|`, `^`, `~`, `<<` and `>>` of integers; `True` is 1 in them. | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
-| `-c`, `~c`, `c + 1` and other arithmetic of integers on a constexpr Bool `c` that is a comparison of floats | In Python it is the integer 0 or 1. The DSL computes it for Bool constexprs, `True`, `False`, comparisons of integers and strings, and `not`, `and`, `or`, `&`, `\|`, `^` of these. | `(1 if c else 0)` for `c` |
 | `-` and `~` of `c or t` and of `c and t`, for a constexpr Bool `c` and a Bool tensor `t` | Where `c` decides, the value is a Python Bool, whose negation is an integer; elsewhere it is a Bool tensor, whose negation is a Bool. One Lean definition covers both. | `v = c or t`, then `-v`; `-(True and t)` is accepted |
 | `<<`, `>>` of a Bool by a Bool | The shifts are defined on the integer types, and a Bool count of `True` is the full width, for which the result is undefined. | the value `.to(tl.int32)` |
 | `//` and `%` of two Bools | Arithmetic with a Bool as a number. | `.to(tl.int32)` first |
 | A Bool as a bound of `range` | A range counts with an integer. | `.to(tl.int32)` first |
-| A function of three operands with only Python numbers (`tl.fma(1, 1.5, 1.5)`) | No operand states a type. | `tl.full([], v, dtype)` for one operand |
-| `x if c else 3` for a constexpr `c` and a tensor `x` of an integer type other than int32 | Triton visits the chosen branch only, so the type of the result is the tensor's or that of a Python integer, depending on `c`; one Lean definition covers both values. | `tl.full([], 3, tl.int64)`, in the type of `x`, for the integer |
-| `1.5 if c else h` for a constexpr `c` and an fp16 or bf16 tensor `h`; the same with an fp64 tensor, and `1.5 if c else x` or `2 if c else x` with an fp32 tensor `x`, where no floating tensor beside it is at least as wide | The same: alone a Python float becomes an fp32 tensor and a Python integer an int32 tensor, and beside a tensor it takes the type of that. `v = 1.5 if c else x`, `x * (2 if c else y)` and `tl.store(X, 2 if c else x)` with fp32 tensors are accepted. | `tl.full([], 1.5, tl.float16)`, in the type of the tensor |
+| A choice on constexprs whose values Triton gives types that differ, `tl.maximum(i, 2 if c else 0.5)`, inside the bounds of a loop | A statement is expanded once for each value, and a loop is not. | an assignment before the loop |
 | A mask of an atomic operation, a `while` condition or a value before `.to` that is a constant for some values of the constexprs: `mask=n > 3 and c`, `while x > 0 or n > 3` | Triton rejects the kernels where `and` or `or` gives the constant `False` or `True`, and compiles the others; one Lean definition covers every value. | `(n > 3) & c`, `(x > 0) \| (n > 3)`, or an `if` on the constexprs |
 | A call of a helper function inside an expression, `tl.store(J, f(x) + 1)`, or as a statement without a result, and a `tl.store` in a helper function | A call is replaced by the statements of the function, which stand before a statement `v = f(x)`. | `v = f(x)` as a statement of its own; the store in the kernel |
 | A name of the DSL's own beside the variable that it is made for: `__tuple_t_0` beside a tuple `t` | The reader gives such names to values it holds, such as the components of a tuple. | another name |
@@ -2639,7 +2737,10 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | A call of a helper function inside a `while` or a `tl.static_range` loop; in a helper function a `return` before its end or without a value, a `while` or `tl.static_range` loop, an `assert`, `//=`, the bitwise assignments (`&=`, `<<=`) and a call of another helper | A call is replaced by the statements of the function, written once in the kernel. | the statements in the kernel |
 | `j += 1` after the loop `for j in range(n)` | The index of a finished loop has no defined value in Triton. | an assignment of `j` before it |
 | `j` after a run-time `if` that uses it as the index of a `tl.static_range` loop on both paths, where `j` was a variable before | Triton gives `j` its earlier value after the `if`, not the one that its last loop leaves. | another name for the index |
+| A read of `t` that depends on the iterations of a `tl.static_range(n)` loop with a constexpr `n`: `t[0]` in the loop when an iteration makes `t` something other than a tuple, `t[-1]` after the loop when it gives `t` another length | The body is read once for every count. | a written count; another name; `t[1]` for `t[-1]` when the tuples share it |
+| `t[-1]` after more than about four `if`s on constexprs that each give `t` another length | The statements after such an `if` are repeated in both of its suites, and the DSL limits the copies. | another name on each path |
 | `t = ()`, `t = (a, (b, c))` | A tuple is one variable for each component, and a component is one value. | variables for the inner values |
+| A tuple inside a larger right side: `t = (a, b) if c else (b, a)`, `t = t + (a,)`, `t += (a, b)`, `x, t = 1, (a, b)` | A tuple is read as the whole right side of an assignment to one name. | an `if` with an assignment on each path; `t = (t[0], t[1], a)`; one assignment for each name |
 | `tl.where(c, X, X + 1)` between pointers | A pointer has one region, known when the kernel is read. | `X + tl.where(c, 0, 1)` |
 | `tl.where(X, a, b)` with a pointer as the condition | It tests whether the address is null. A pointer of a kernel is an address in a buffer. | `a` |
 | `return_indices=True` on an integer tensor | The reduction that returns both results is defined on floating tensors. | `tl.max(i, axis)` and `tl.argmax(i, axis)` |
@@ -2655,8 +2756,6 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `tl.sum(m, True)`, a Bool as an axis | Python reads it as the axis 1. | the number |
 | `range(0, stop=4)`, `range(0, 4, 1, 3)` | Triton ignores the arguments of `range` that it does not know. | one, two or three arguments by position |
 | `isinstance`, `getattr`, `hasattr` | They ask Triton's compiler about its own objects. | |
-| `t & 3000000000`, `tl.where(t, 3000000000, t)` with a Bool tensor `t` and an integer outside int32 | The integer is a tensor of its own type there; beside a Bool tensor only int32 is modeled. | `tl.to_tensor(3000000000)` and a conversion of `t` |
-| A variable that a compile-time condition gives one of two integer types, that an `if` on a tensor or a loop around the condition carries on; `tl.full((), -5 if b else 300, tl.uint8)` | Each program has one type. The statements after the condition are expanded once for each path; inside another `if` or a loop they are not. | convert both values to one type; write the choice as an `if` |
 | `math.pi`, `math.ceil(n / 2)` and the other names of `math` in a body | Python computes them before the kernel exists. | the number, or a `let` before the block |
 | `tl.inline_asm_elementwise` | Only `add.u32` has a meaning in the model, in the body of `with_triton_signature` and `with_triton_call`. | the operation in Triton |
 | `c: tl.constexpr = 4` inside a block and `c` read after it; an annotated name that is assigned again | The DSL replaces a constexpr by its value, in the block that defines it. | drop the annotation |
@@ -2685,6 +2784,15 @@ rejected, not ignored.
   *Why:* it has the int32 type of a computed Python integer; only a choice
   between written integers is expanded for each branch.
 
+- **`tl.extra.cuda.libdevice.llrint` and the bits of an fp32 tensor**
+  (`x.to(tl.int32, bitcast=True)`, also to `tl.uint32`). The program keeps the
+  operation, and a kernel that reaches it has no value in `io ⊨[M] f` and
+  `original ≡[M, R] candidate`.
+  *Why:* `FP.Structural.Algebra` has no operation from a floating value to an
+  integer that rounds to nearest or returns the bits.
+  `Float/IntegerStage.lean` executes `llrint` in straight-line kernels, with
+  the rounding as a parameter.
+
 ### Accepted, although Triton rejects them
 
 - **A named integer that does not fit the tensor beside it.** For
@@ -2712,19 +2820,6 @@ rejected, not ignored.
   that a later nested loop uses again with another integer type.
   *Why:* the DSL records the type of a register, and not of every expression.
 
-### Accepted, with a last bit that can differ
-
-- **A Python float in a conditional expression on constexprs, written in
-  place.** Triton gives the number the type of the tensor beside it. The DSL
-  does so beside an fp64 tensor in `+`, `-`, `*`, `/`, `tl.where`, the augmented
-  assignments and `tl.full`. In the other places it rounds the number at fp32
-  first: a stored value (`tl.store(G, g if b else 0.1)`), `other=`, the operand
-  of an atomic, `tl.maximum`, `tl.cast`, and an fp16 tensor beside the choice
-  (`h * (0.1 if b else 1)`). The same holds for arithmetic on such an
-  expression, `(0.1 if b else 0.2) * 3`, also beside an fp64 tensor.
-  *Why:* the expression has one precision in the model, and it is chosen without
-  the type of the other operand. Write each number as `tl.full([], 0.1, dtype)`.
-
 ### What a theorem does not cover
 
 **Numbers**
@@ -2736,13 +2831,18 @@ rejected, not ignored.
   *Why:* the operations are opaque by design; which rules hold for them is
   decided by numerical tests on the GPU, not derived from a bit-level
   definition.
+- **A float result too large for its type.** Triton gives an infinity where a
+  value is beyond the largest number of its type (`x * 1e30` for a large fp32
+  `x`, `tl.cast(1e39, tl.float32)`); the model keeps the real number.
+  *Why:* an operation is its exact result followed by an opaque rounding, and
+  that rounding has no largest number.
 - **A named integer constant has type int32 unless the kernel states another
   one**, where Triton types a constant by its value: in a comparison,
   `tl.maximum`, `tl.minimum`, both branches of `tl.where`, a branch of
   `x if t else y` under a tensor `t`, an operand beside a Bool tensor, the
-  argument of `tl.to_tensor` and `tl.abs`, the operand of an atomic on
-  integers, a bound of `tl.arange`, the first bound of `range`, and assigned to
-  a variable. A number computed from constexpr names is a named one.
+  argument of `tl.to_tensor`, `tl.abs` and `tl.umulhi`, the operand of an atomic on
+  integers, a bound of `tl.arange`, the first bound of `range`, the offset `n` of
+  `p - n` for a pointer `p`, and assigned to a variable. A number computed from constexpr names is a named one.
   - In [-2^31, 2^31) Triton chooses int32 too.
   - Outside int32 but in 64 bits, state the type: `tl.full([], K, tl.int64)`
     (or `tl.uint32`, `tl.uint64`), and theorems cover those values as well.
@@ -2756,9 +2856,9 @@ rejected, not ignored.
     checked.
 
   A division or remainder of constexpr names whose divisor is 0 stops Python
-  before Triton compiles; here it has the value Lean gives it.
-
-  `tl.umulhi` takes a named constant only with a stated type.
+  before Triton compiles; here it has the value Lean gives it. The same holds
+  for such a division under a cast to int64 (`tl.cast(7, tl.int64) // n`),
+  which Triton itself rejects for `n = 0`.
   *Why:* Triton compiles one kernel for each value of the constant and picks
   the type from that value. Here one kernel and one theorem cover every
   value, so the type is fixed before the value is known.

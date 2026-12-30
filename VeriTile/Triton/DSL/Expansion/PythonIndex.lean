@@ -19,7 +19,7 @@ namespace VeriTile.Triton.DSL
 open Lean
 
 /-- The kinds of the constexpr names an expression may read. -/
-private def constantKinds (env : Env) : List (String × Constants.Kind) :=
+def constantKinds (env : Env) : List (String × Constants.Kind) :=
   env.filterMap fun entry =>
     let name (key : String → String) : Option String :=
       let mark := key ""
@@ -126,6 +126,96 @@ private def IndexNumber.signed (x : IndexNumber) : MacroM (TSyntax `term) := do
   match term with
   | `(Op.constNat $n:num) => `(Op.constInt $n)
   | _ => `(Op.castNatToInt $term)
+
+/-- Python's arithmetic on constexprs, as `Constants.number?` writes it, with one double
+for each operand and each result. -/
+partial def pythonDoubleTerm (t : TSyntax `term) : MacroM (TSyntax `term) := do
+  let isInteger (t : TSyntax `term) : Bool := match t with
+    | `((($_:term : Nat) : ℝ)) | `((($_:term : Int) : ℝ)) => Bool.true
+    | `(($n:num : ℝ)) => Bool.true
+    | _ => Bool.false
+  let both (op a b : TSyntax `term) : MacroM (TSyntax `term) := do
+    let a ← pythonDoubleTerm a
+    let b ← pythonDoubleTerm b
+    `($op NumericDType.real Broadcast.nil $a $b)
+  match t with
+  | `(($a:term + $b:term : ℝ)) => both (← `(Op.add)) a b
+  | `(($a:term - $b:term : ℝ)) => both (← `(Op.sub)) a b
+  | `(($a:term * $b:term : ℝ)) => both (← `(Op.mul)) a b
+  | `(($a:term / $b:term : ℝ)) =>
+      -- The quotient of two integers is rounded once.
+      if isInteger a && isInteger b then `(Op.const $t)
+      else both (← `(Op.div)) a b
+  | `((-$a:term : ℝ)) => let a ← pythonDoubleTerm a; `(Op.negFloat FloatDType.real $a)
+  | `(((if $c:term then $a:term else $b:term) : ℝ)) =>
+      let a ← pythonDoubleTerm a
+      let b ← pythonDoubleTerm b
+      `(Op.ite (Op.constBool $c) $a $b)
+  | _ => `(Op.const $t)
+
+/-- The number that a constexpr float or integer, or a written number, is for Python in
+arithmetic on doubles. -/
+def pythonDouble? (env : Env) (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `term)) := do
+  let number ← if let some value := pythonIntegerLiteralValue? e then
+      let magnitude := Syntax.mkNumLit (toString value.natAbs)
+      pure (some (← if value < 0 then `((-$magnitude : ℝ)) else `(($magnitude : ℝ))))
+    else if let some x := namedPythonFloat? e then pure (some x)
+    else if let some x ← namedRealNumber? env e then pure (namedPythonFloat? x)
+    else match withoutParentheses e with
+      | `(tritonExpr| $x:scientific) => pure (some ⟨x.raw⟩)
+      | `(tritonExpr| -$x:scientific) => pure (some (← `(-$x)))
+      | _ => pure none
+  number.mapM fun x => do
+    let value ← pythonDoubleTerm x
+    `(Op.withPrecision FloatDType.real IndexComputePrecision.fp64 $value)
+
+/-- An integer beside a written float in a comparison. Python compares the two exactly.
+As doubles they compare in the same way up to 2^53, and a float from there on is an
+integer. -/
+def comparedIntegers? (env : Env) (op : TSyntax `term) (a b : TSyntax `tritonExpr) : MacroM (Option EOut) := do
+  let integer? (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `term)) := do
+    match pythonConstant? e with
+    | some (_, n, d) =>
+        unless n.natAbs % d == 0 do return none
+        let magnitude := Syntax.mkNumLit (toString (n.natAbs / d))
+        return some (← if n < 0 then `((-$magnitude : Int)) else `(($magnitude : Int)))
+    | none =>
+        let some x ← Constants.number? (constantKinds env) e | return none
+        if x.kind == .real then return none else return some (← x.integer)
+  let large (e : TSyntax `tritonExpr) : Bool := (pythonConstant? e).any fun (isFloat, n, d) => isFloat && d * 2 ^ 53 ≤ n.natAbs
+  unless large a || large b do return none
+  let some x ← integer? a | return none
+  let some y ← integer? b | return none
+  -- Python integers have no limit, so this is no comparison of integer constants of the kernel.
+  let holds ← match op.raw.getId.eraseMacroScopes.getString! with
+    | "lt" => `($x < $y) | "le" => `($x ≤ $y) | "gt" => `($x > $y) | "ge" => `($x ≥ $y)
+    | "eq" => `($x = $y) | _ => `($x ≠ $y)
+  return some ⟨← `(Op.constBool (decide ($holds))), .bool, SInfo.scalar, none, none⟩
+
+/-- The Python integer that `namedPythonNumber?` gave a floating type. -/
+def withoutRealCast (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+  let `(tritonExpr| $($cast:term)) := withoutParentheses e | return e
+  if cast.raw.isIdent then return ⟨cast.raw⟩
+  let `($f:ident ($t:term : $_:term)) := cast | return e
+  match f.getId.eraseMacroScopes with
+  | ``Nat.cast => `(tritonExpr| $(($t : Nat)))
+  | ``Int.cast => `(tritonExpr| $(($t : Int)))
+  | _ => return e
+
+/-- A comparison of two Python numbers, one of them a float: Python compares floats as
+doubles, and no tensor is made of either. -/
+def pythonComparison? (env : Env) (op : TSyntax `term) (a b : TSyntax `tritonExpr) : MacroM (Option EOut) := do
+  let isFloat (e : TSyntax `tritonExpr) : Bool := floatConstantSyntax e || (namedPythonFloat? e).isSome
+  unless isFloat a || isFloat b do return none
+  let (a, b) := (← withoutRealCast a, ← withoutRealCast b)
+  let isNumber (e : TSyntax `tritonExpr) : MacroM Bool := do
+    if isPythonNumber env e then return Bool.true
+    return (← Constants.number? (constantKinds env) e).isSome
+  unless (← isNumber a) && (← isNumber b) do return none
+  if let some out ← comparedIntegers? env op a b then return out
+  let some x ← pythonDouble? env a | return none
+  let some y ← pythonDouble? env b | return none
+  return some ⟨← `($op ComparableDType.real Broadcast.nil $x $y), .bool, SInfo.scalar, none, none⟩
 
 mutual
 /-- A division by zero and a shift by a negative count have no value here.
@@ -286,6 +376,18 @@ private partial def indexCondition? (env : Env) (c : TSyntax `tritonExpr) :
     let some test ← indexCondition? env e | return none
     return some ⟨← `(Op.ite $test (Op.constNat 1) (Op.constNat 0)), Bool.true, none⟩
   let compared (a b : TSyntax `tritonExpr) (op : TSyntax `term) : MacroM (Option (TSyntax `term)) := do
+    if let some out ← pythonComparison? env op a b then return some out.term
+    let isFloat (e : TSyntax `tritonExpr) : Bool := floatConstantSyntax e || (namedPythonFloat? e).isSome
+    if isFloat a != isFloat b then
+      -- A Bool or the index of a loop beside a float: Python compares the exact integer.
+      let real (e : TSyntax `tritonExpr) : MacroM (Option (TSyntax `term)) := do
+        if isFloat e then return ← pythonDouble? env e
+        let some x ← operand e | return none
+        let x ← x.signed
+        return some (← `(Op.intToReal $x))
+      let some x ← real a | return none
+      let some y ← real b | return none
+      return some (← `($op ComparableDType.real Broadcast.nil $x $y))
     let some x ← operand a | return none
     let some y ← operand b | return none
     if x.natural && y.natural then
@@ -473,8 +575,8 @@ def namedIntegerBesideTensor? (env : Env) (stx : TSyntax `tritonExpr) :
 /-- The Python integers without a written value that become tensors of their own
 type in `stx` (Triton 3.7.1 `to_tensor`): an operand of a comparison,
 `tl.maximum`, `tl.minimum` or `tl.umulhi` beside a tensor, an operand of
-arithmetic beside a Bool tensor, a branch of `tl.where` whose other branch is a
-Python integer too, a branch of `x if c else y` under a tensor `c`, and the
+arithmetic beside a Bool tensor, the offset that a pointer is moved back by, a
+branch of `tl.where` whose other branch is a Python integer too, a branch of `x if c else y` under a tensor `c`, and the
 argument of `tl.to_tensor` and `tl.abs`. Triton takes the first of int32,
 uint32, int64 and uint64 that holds the value; a named integer has no value when
 the kernel is written and is int32, the type of every value below 2^31. -/
@@ -483,27 +585,87 @@ def namedIntegersOfOwnType (env : Env) (stx : TSyntax `tritonExpr) : List (TSynt
     if (namedPythonInteger env e || pythonExpression env e) && !pythonBoolean env e then [e] else []
   let python (e : TSyntax `tritonExpr) : Bool := pythonIntegerSyntax env e || pythonExpression env e
   let boolTensor (e : TSyntax `tritonExpr) : Bool := operandInteger? env e == some .bool && !pythonBoolean env e
+  let movedBack : List (TSyntax `tritonExpr) := match stx with
+    | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) =>
+        let offset := named b
+        if !offset.isEmpty && (pointerElementIn? env a).isSome then offset else []
+    | _ => []
+  if !movedBack.isEmpty then movedBack else
   match stx with
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) | `(tritonExpr| $a:tritonExpr // $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) | `(tritonExpr| $a:tritonExpr & $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr | $b:tritonExpr) | `(tritonExpr| $a:tritonExpr ^ $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr << $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >> $b:tritonExpr) =>
-      if boolTensor b then named a else if boolTensor a then named b else []
+      -- Most operands name no such integer, and then no type is needed.
+      let first := named a
+      let second := named b
+      if first.isEmpty && second.isEmpty then []
+      else if boolTensor b then first else if boolTensor a then second else []
   | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
       if staticConditionSyntax env c then [] else named a ++ named b
   | `(tritonExpr| tl.to_tensor($a:tritonExpr)) | `(tritonExpr| tl.abs($a:tritonExpr)) => named a
   | `(tritonExpr| $a:tritonExpr < $b:tritonExpr) | `(tritonExpr| $a:tritonExpr > $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr <= $b:tritonExpr) | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr)
   | `(tritonExpr| $a:tritonExpr == $b:tritonExpr) | `(tritonExpr| $a:tritonExpr != $b:tritonExpr) =>
-      -- Two Python integers are compared by Python.
-      if python a && python b then [] else named a ++ named b
+      -- Two Python numbers are compared by Python.
+      let number (e : TSyntax `tritonExpr) : Bool := python e || (pythonConstant? e).isSome ||
+        match withoutParentheses e with
+        | `(tritonExpr| $i:ident) =>
+            !env.any (·.1 == i.getId.toString) && env.any (·.1 == realConstantKey i.getId.toString)
+        | _ => Bool.false
+      if number a && number b then [] else named a ++ named b
   | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| tl.minimum($a:tritonExpr, $b:tritonExpr))
   | `(tritonExpr| tl.umulhi($a:tritonExpr, $b:tritonExpr)) => named a ++ named b
   | `(tritonExpr| tl.where($_:tritonExpr, $a:tritonExpr, $b:tritonExpr)) =>
       if python a && python b then named a ++ named b else []
   | _ => []
+
+/-- The values of a conditional expression, and of those in its branches, when
+Triton knows each condition; `none` for another expression. -/
+partial def staticValues? (env : Env) (e : TSyntax `tritonExpr) : Option (List (TSyntax `tritonExpr)) := do
+  let (a, c, b) ← Constants.choiceParts? e
+  unless staticConditionSyntax env c do none
+  return (staticValues? env a).getD [a] ++ (staticValues? env b).getD [b]
+
+/-- A written float outside the normal fp32 range as the fp64 tensor that Triton
+3.7.1 makes of it (`float64Tensor?`), at every operand that an operation makes a
+tensor of: of a function that takes tensors, of a conversion, of a comparison with a
+tensor, beside an integer tensor in arithmetic, and beside an integer or another number
+in `tl.where`. Beside a floating tensor in the last two it has the type of that tensor.
+`none` when `stx` has no such operand. -/
+def doubleNumbers? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
+  let args := stx.raw.getArgs
+  let number (e : TSyntax `tritonExpr) : Bool := ((staticValues? env e).getD [e]).all (isPythonNumber env)
+  let integerTensor (e : TSyntax `tritonExpr) : Bool :=
+    (operandInteger? env e).any (· != .python) && !pythonBoolean env e
+  let operator := if args.size == 3 && args[1]!.isAtom then args[1]!.getAtomVal.trimAscii.toString else ""
+  let other (i : Nat) : TSyntax `tritonExpr := ⟨args[2 - i]!⟩
+  let called := calledFunction stx
+  let takes (i : Nat) : Bool :=
+    if ["<", ">", "<=", ">=", "==", "!="].contains operator then (pythonConstant? (other i)).isNone
+    else if ["+", "-", "*", "/", "%"].contains operator then integerTensor (other i)
+    else if called == "tl.where(" then
+      i != 1 && (let other : TSyntax `tritonExpr := ⟨args[8 - i]!⟩
+        number other || pythonBoolean env other || integerTensor other)
+    else takesTensors stx ||
+      ["tl.clamp(", "tl.fma(", "tl.fdiv(", "tl.div_rn(", "tl.to_tensor(", "tl.cast(",
+       "tl.implicit_store_cast("].contains called
+  let places := (List.range args.size).filter fun i =>
+    !args[i]!.isAtom && isFloat64Number ⟨args[i]!⟩ && takes i
+  if places.isEmpty then return none
+  let mut args := args
+  for i in places do
+    let some tensor ← float64Tensor? ⟨args[i]!⟩ | continue
+    args := args.set! i tensor.raw
+  return some ⟨stx.raw.setArgs args⟩
+
+/-- A conditional expression without the parentheses and signs in front of it. -/
+partial def withoutSign : TSyntax `tritonExpr → TSyntax `tritonExpr
+  | `(tritonExpr| ($e:tritonExpr)) => if Constants.isChoice e then e else withoutSign e
+  | `(tritonExpr| -$e:tritonExpr) => withoutSign e
+  | e => e
 
 /-- Whether `e` is a choice of written integers, on constexprs, with one outside
 int32. The chosen integer has its own type in Triton. -/

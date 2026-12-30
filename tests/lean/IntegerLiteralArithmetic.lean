@@ -49,21 +49,31 @@ variable holds the fp32 value of the double. -/
 example (X : RegionName) : (unrolled X).surfaceBody[6]? =
     some (.assign .real [] "r" (.alg (.const 0.100000001490116119384765625))) := rfl
 
-/-- error: a float outside the normal fp32 range assigned to a variable is an fp64 tensor in Triton, and arithmetic beside it is fp64 arithmetic; this is not modelled -/
-#guard_msgs (error) in
+/-- A float outside the normal fp32 range is an fp64 tensor in Triton, and arithmetic beside
+it is fp64 arithmetic. -/
 def tiny (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = 1e-45
   q = x * r
 }
 
-/-- error: a float outside the normal fp32 range assigned to a variable is an fp64 tensor in Triton, and arithmetic beside it is fp64 arithmetic; this is not modelled -/
-#guard_msgs (error) in
 def huge (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)
   r = 1e40
   q = x * r
 }
+
+example (X : RegionName) : (tiny X).surfaceBody.drop 1 = (triton (X : *fp32) {
+    x = tl.load(X)
+    r = tl.full([], 1e-45, tl.float64)
+    q = x * r
+  }).surfaceBody.drop 1 := rfl
+
+example (X : RegionName) : (huge X).surfaceBody.drop 1 = (triton (X : *fp32) {
+    x = tl.load(X)
+    r = tl.full([], 1e40, tl.float64)
+    q = x * r
+  }).surfaceBody.drop 1 := rfl
 
 def largest (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X)

@@ -108,7 +108,7 @@ def expandIfBranches (site : StatementSite) (cond : TSyntax `tritonExpr) (thenLi
 /-- The variables after the two paths of an `if`. -/
 def joinBranches (site : StatementSite) (ctx : String) (cond : TSyntax `tritonExpr) (thenList elseList : List (TSyntax `tritonStmt))
     (thenEnv elseEnv : Env) : MacroM Env := do
-  if staticBoolCond? site.env cond then return mergeStaticBranchEnv site.env thenEnv elseEnv
+  if staticBoolCond? site.env cond then return mergeStaticBranchEnv cond site.env thenEnv elseEnv
   let constant := compileTimeConstant site.env cond
   let returns := (thenList ++ elseList).any (Returns.ends ·.raw)
   let (firstLeaves, secondLeaves) := (← Returns.leaves thenList, ← Returns.leaves elseList)
@@ -116,7 +116,7 @@ def joinBranches (site : StatementSite) (ctx : String) (cond : TSyntax `tritonEx
     -- Triton compiles one of the paths, and only one that goes on is of use.
     if firstLeaves then return elseEnv
     if secondLeaves then return thenEnv
-  let joined ← joinRuntimeBranchEnv ctx site.env thenEnv elseEnv constant
+  let joined ← joinRuntimeBranchEnv ctx site.env thenEnv elseEnv (if constant then some cond else none)
   if constant then return joined
   let value := BlockPointers.pointerValue site.env
   let here ← if returns then BlockPointers.lostAfterReturn value (compileTimeConstant site.env) thenList elseList firstLeaves secondLeaves

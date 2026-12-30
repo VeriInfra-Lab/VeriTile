@@ -151,4 +151,79 @@ def bitwise (I L : RegionName) (n : Nat) (k : Int) (b : Bool) : ComputeKernel :=
     tl.store(L, (n & 7).to(tl.int64))
   }
 
+def product : StatementJitFunction := triton_function (a, y) constexpr_args [] {
+  return a * y
+}
+
+def floats : CallSignature where
+  pointers := [("G", .fp64)]
+  constexpr := ["b"]
+  readPorts := ["G"]
+  writePorts := ["G"]
+
+def choice (G : RegionName) (b : Bool) : ComputeKernel :=
+  with_triton_call floats call_args [] jit_functions [f := product] in triton {
+    x = tl.load(G)
+    z = f(x, x if b else 0.7)
+    tl.store(G, z)
+  }
+
+/-- A number for one value of a constexpr and a tensor for the other: `0.7` is a double
+beside the fp64 tensor, as in the call `f(x, 0.7)`. -/
+example (G : RegionName) (b : Bool) : (choice G b).surfaceBody[2]? = some
+    (.assign .real [] "__veritile_statement_jit_2" (.compute (.alg .fp64
+      (.mul .real .nil (.ref .real [] "__veritile_statement_jit_0")
+        (.ite (.constBool b) (.castFloat .real .real (.ref .real [] "x")) (.full [] (.const 0.7))))))) := rfl
+
+/-- A sign or arithmetic around the choice leaves the number a Python number. -/
+def around (G : RegionName) (b : Bool) : ComputeKernel :=
+  with_triton_call floats call_args [] jit_functions [f := product] in triton {
+    x = tl.load(G)
+    z = f(x, -(x if b else 0.7))
+    w = f(x, 0.1 * (x if b else 3))
+    tl.store(G, z + w)
+  }
+
+/-- For `b` false the factors are the doubles -0.7 and 0.1 * 3. -/
+example (G : RegionName) (b : Bool) : [(around G b).surfaceBody[2]?, (around G b).surfaceBody[5]?] = [
+    some (.assign .real [] "__veritile_statement_jit_2" (.compute (.alg .fp64
+      (.mul .real .nil (.ref .real [] "__veritile_statement_jit_0")
+        (.ite (.constBool b) (.castFloat .real .real (.negFloat .real (.ref .real [] "x"))) (.full [] (.const (-0.7)))))))),
+    some (.assign .real [] "__veritile_statement_jit_5" (.compute (.alg .fp64
+      (.mul .real .nil (.ref .real [] "__veritile_statement_jit_3")
+        (.ite (.constBool b) (.castFloat .real .real (.mul .real .nil (.const 0.1) (.ref .real [] "x")))
+          (.full [] (.const 0.3000000000000000444089209850062616169452667236328125)))))))] := rfl
+
+/-- A tensor that reads memory is read before the call: the function may write there. -/
+def loaded (G : RegionName) (b : Bool) : ComputeKernel :=
+  with_triton_call floats call_args [] jit_functions [f := product] in triton {
+    x = tl.load(G)
+    z = f(x, tl.load(G + 1) if b else 0.7)
+    tl.store(G, z)
+  }
+
+example (G : RegionName) (b : Bool) : (loaded G b).surfaceBody[3]? = some (.ifThenElse (.constBool b)
+    [.assign .real [] "__veritile_statement_jit_2" (.compute (.alg .fp64 (.mul .real .nil
+      (.ref .real [] "__veritile_statement_jit_0") (.ref .real [] "__veritile_statement_jit_1_held"))))]
+    [.assign .real [] "__veritile_statement_jit_2" (.compute (.alg .fp64 (.mul .real .nil
+      (.ref .real [] "__veritile_statement_jit_0") (.const 0.7))))]) := rfl
+
+/-- Beside an int8 tensor the number leaves the product an int8 one. -/
+def bytes : CallSignature where
+  pointers := [("C", .i8), ("I", .i32)]
+  constexpr := ["b"]
+  readPorts := ["C", "I"]
+  writePorts := ["I"]
+
+example (C I : RegionName) (b : Bool) :
+    (with_triton_call bytes call_args [] jit_functions [f := product] in triton {
+      c = tl.load(C)
+      z = f(c, -(tl.load(I) if b else 2))
+      tl.store(I, z)
+    }).surfaceBody[3]? = some (.ifThenElse (.constBool b)
+      [.assign .int [] "__veritile_statement_jit_2" (.alg (.intFit { ty := .i32 } (.mul .int .nil
+        (.ref .int [] "__veritile_statement_jit_0") (.ref .int [] "__veritile_statement_jit_1_held"))))]
+      [.assign .int [] "__veritile_statement_jit_2" (.alg (.intFit { ty := .i8 } (.mul .int .nil
+        (.ref .int [] "__veritile_statement_jit_0") (.constInt (-2)))))]) := rfl
+
 end VeriTile.Tests.HelperNumberArguments

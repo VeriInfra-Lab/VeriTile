@@ -52,6 +52,9 @@ private def explanation? (assigned : List Name) (written text : String) : Option
     -- The register of a load inside a larger expression.
     if spelled.startsWith "__veritile_load_" then
       return "a loaded value stands here, and a length, a shape or a count needs a constexpr"
+    -- Any other value that a pass gave a name.
+    if (name.getRoot.toString.startsWith "__") && name.isAtomic then
+      return "a value that is known only when the kernel runs stands here, and a length, a shape or a count needs a constexpr"
     if name.getRoot == `tl then return ErrorText.languageName spelled
     let .str receiver member := name | return s!"`{name}` is not defined"
     if receiver.isAnonymous then return s!"`{name}` is not defined"

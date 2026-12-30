@@ -103,6 +103,18 @@ example (O X : RegionName) : ComputeKernel := triton (O : *fp32, X : *fp32) {
   tl.store(O, a)
 }
 
+/- An integer literal and a constexpr integer agree in type, and not with the value before. -/
+/-- error: if: `a` has one type or shape before this `if` and its then path gives it another; Triton rejects that even when both paths agree. Give it one type, for example with an explicit conversion -/
+#guard_msgs (error) in
+example (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
+  a = tl.load(X)
+  if tl.program_id(0) > 0:
+    a = 1
+  else:
+    a = n
+  tl.store(X, a)
+}
+
 /- A variable new on both paths has one precision on both. -/
 /-- error: if: `z` has a different type or shape on the two paths through this `if`; Triton rejects that. Give it one type, for example with an explicit conversion -/
 #guard_msgs (error) in

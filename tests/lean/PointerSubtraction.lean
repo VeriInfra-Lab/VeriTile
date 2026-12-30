@@ -80,6 +80,25 @@ theorem complete_execution :
   · funext i
     omega
 
+/-- `p += e` is `p = p + (e)`, also for a negative number. -/
+def added (index : RegionName) (n : Nat) : ComputeKernel := triton (index : *i32) {
+  p = index + 8
+  p += -1
+  p += 3 - 5
+  p += n
+  p += tl.arange(0, 4)
+  tl.store(p, 1)
+}
+
+example (index : RegionName) (n : Nat) : (added index n).surfaceBody = (triton (index : *i32) {
+  p = index + 8
+  p = p + (-1)
+  p = p + (3 - 5)
+  p = p + (n)
+  p = p + (tl.arange(0, 4))
+  tl.store(p, 1)
+}).surfaceBody := rfl
+
 #guard_msgs (drop info) in
 #auditModuleAxioms
 end

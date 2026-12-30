@@ -207,4 +207,20 @@ def loadWithoutDescriptor (X : RegionName) : ComputeKernel := triton (X : *fp32)
   v = tl.load_tensor_descriptor(X + 1, [0])
 }
 
+/- Triton needs the block when it compiles the kernel. -/
+/-- error: tl.make_tensor_descriptor: a block dimension must be known when the kernel is compiled; Triton rejects this -/
+#guard_msgs in
+def blockOfVariable (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  B = 4
+  d = tl.make_tensor_descriptor(X, shape=[8], strides=[1], block_shape=[B])
+}
+
+/-- The index of a `tl.static_range` loop is known then, also where the loop is
+written out. -/
+def blockOfIndex (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  for s in tl.static_range(1, 2):
+    d = tl.make_tensor_descriptor(X, shape=[8, 4], strides=[4, 1], block_shape=[2 * s, 4])
+    d.store([0, 0], d.load([4, 0]))
+}
+
 end VeriTile.Tests.TensorDescriptor

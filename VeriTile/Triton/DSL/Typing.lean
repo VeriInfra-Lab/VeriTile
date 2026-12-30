@@ -951,9 +951,21 @@ def coerceAtomicOperand (e : TSyntax `term) (src target : SInfo) (ctx : String) 
       "; Triton broadcasts only a tensor of the same rank here and rejects this")
   coerceShape e src target ctx
 
-/-- A length or a count: numbers and constexpr names of the kernel. -/
+/-- Whether a Lean term is a runtime argument of the call, which is a tensor. -/
+partial def mentionsCallValue (raw : Syntax) : Bool :=
+  (raw.isIdent && (raw.getId.eraseMacroScopes.toString.splitOn "CallValue.").length > 1) ||
+    raw.getArgs.any mentionsCallValue
+
+/-- Why a runtime argument is no length, count or axis. -/
+def runtimeCountMessage : String :=
+  ": Triton needs this number when it compiles the kernel, and a runtime argument is known only at the launch"
+
+/-- A length, a count or an axis: numbers and constexpr names of the kernel. A
+runtime argument is a tensor in Triton, and no part of one. -/
 partial def natDimTerm (ctx : String) (d : TSyntax `tritonExpr) :
     MacroM (TSyntax `term) := do
+  if mentionsCallValue d then
+    Macro.throwErrorAt d (ctx ++ runtimeCountMessage)
   let unsupported : MacroM (TSyntax `term) :=
     Macro.throwErrorAt d (ctx ++ ": a length is made of numbers and constexpr names of type `Nat` with `+`, `*`, `//`, `%`, `min`, `max` and tl.cdiv")
   let notNatural : MacroM (TSyntax `term) :=

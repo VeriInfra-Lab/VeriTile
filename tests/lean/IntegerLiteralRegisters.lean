@@ -209,21 +209,36 @@ def typePerPath (I U L : RegionName) (n : Nat) (b : Bool) : ComputeKernel := tri
   tl.store(L, x + 1)
 }
 
-example (I U L : RegionName) (n : Nat) (b : Bool) : (typePerPath I U L n b).surfaceBody =
-    (triton (I : *i32, U : *u32, L : *i64) {
-      if n > 3:
-        x = 5000000000
-        tl.store(L, x + 1)
-      elif b:
-        x = tl.load(U)
-        tl.store(L, x + 1)
-      else:
-        x = 2147483647
-        tl.store(L, x + 1)
-    }).surfaceBody := rfl
+example (I U L : RegionName) (n : Nat) (b : Bool) :
+    let first := (triton (I : *i32, U : *u32, L : *i64) {
+      x = 5000000000
+      tl.store(L, x + 1)
+    }).surfaceBody
+    let second := (triton (I : *i32, U : *u32, L : *i64) {
+      x = tl.load(U)
+      tl.store(L, x + 1)
+    }).surfaceBody
+    let third := (triton (I : *i32, U : *u32, L : *i64) {
+      x = 2147483647
+      tl.store(L, x + 1)
+    }).surfaceBody
+    let paths (part : List ComputeStmt → List ComputeStmt) : ComputeStmt :=
+      .ifThenElse (.gt .nat .nil (.constNat n) (.constNat 3)) (part first)
+        [.ifThenElse (.constBool b) (part second) (part third)]
+    (typePerPath I U L n b).surfaceBody = [paths (·.take 1), paths (·.drop 1)] := rfl
 
-/-- error: loop: `x` has a value before the loop, and a compile-time condition in the body gives it integers of different types; the DSL needs one type there. Convert them explicitly -/
-#guard_msgs in
+/-- What stands in place of a statement on a path that Triton rejects. -/
+def rejected : ComputeStmt :=
+  .alg (.ifThen (.lt .nat .nil (.natRequire (.constBool Bool.false) (.constNat 1)) (.constNat 0)) [])
+
+/-- The first statement that is written for each value of a condition, on the path where
+the condition holds. -/
+def whereItHolds (kernel : ComputeKernel) : Option (Op .bool [] × List ComputeStmt) :=
+  kernel.surfaceBody.findSome? fun
+    | .ifThenElse c first _ => some (c, first)
+    | _ => none
+
+/-- Triton rejects the loop where `n > 3` holds, and compiles it elsewhere. -/
 def carriedType (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
   x = tl.load(I)
   for i in range(3):
@@ -232,8 +247,9 @@ def carriedType (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32
   tl.store(L, x)
 }
 
-/-- error: if: a compile-time condition inside this `if` gives `y` integers of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
-#guard_msgs in
+example (I L : RegionName) (n : Nat) : whereItHolds (carriedType I L n) =
+    some (.gt .nat .nil (.constNat n) (.constNat 3), [rejected]) := rfl
+
 def undecidedInBranch (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
   y = tl.load(I)
   if tl.load(I) > 1:
@@ -241,6 +257,9 @@ def undecidedInBranch (I L : RegionName) (n : Nat) : ComputeKernel := triton (I 
       y = tl.load(L)
   tl.store(L, y)
 }
+
+example (I L : RegionName) (n : Nat) : whereItHolds (undecidedInBranch I L n) =
+    some (.gt .nat .nil (.constNat n) (.constNat 3), [rejected]) := rfl
 
 /-- `x.to` and `x.dtype` read the variable too. -/
 def convertedPerPath (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64) {
@@ -251,20 +270,21 @@ def convertedPerPath (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I
   tl.store(L + 1, tl.full((), 7, x.dtype))
 }
 
-example (I U L : RegionName) (n : Nat) : (convertedPerPath I U L n).surfaceBody.drop 1 =
-    (triton (I : *i32, U : *u32, L : *i64) {
+example (I U L : RegionName) (n : Nat) :
+    let unsigned := (triton (I : *i32, U : *u32, L : *i64) {
+      x = tl.load(U)
+      tl.store(L, x.to(tl.int64))
+      tl.store(L + 1, tl.full((), 7, x.dtype))
+    }).surfaceBody
+    let signed := (triton (I : *i32, U : *u32, L : *i64) {
       x = tl.load(I)
-      if n > 3:
-        x = tl.load(U)
-        tl.store(L, x.to(tl.int64))
-        tl.store(L + 1, tl.full((), 7, x.dtype))
-      else:
-        tl.store(L, x.to(tl.int64))
-        tl.store(L + 1, tl.full((), 7, x.dtype))
-    }).surfaceBody.drop 1 := rfl
+      tl.store(L, x.to(tl.int64))
+      tl.store(L + 1, tl.full((), 7, x.dtype))
+    }).surfaceBody
+    let paths (part : List ComputeStmt → List ComputeStmt) : ComputeStmt :=
+      .ifThenElse (.gt .nat .nil (.constNat n) (.constNat 3)) (part unsigned) (part signed)
+    (convertedPerPath I U L n).surfaceBody.drop 2 = [paths fun body => (body.drop 1).take 1, paths (·.drop 2)] := rfl
 
-/-- error: if: a compile-time condition inside this `if` gives `x` integers of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
-#guard_msgs in
 def convertedInBranch (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64) {
   x = tl.load(I)
   if tl.load(I) > 1:
@@ -273,10 +293,11 @@ def convertedInBranch (I U L : RegionName) (n : Nat) : ComputeKernel := triton (
   tl.store(L, x.to(tl.int64))
 }
 
+example (I U L : RegionName) (n : Nat) : whereItHolds (convertedInBranch I U L n) =
+    some (.gt .nat .nil (.constNat n) (.constNat 3), [rejected]) := rfl
+
 -- Triton compares the types at the tensor condition also when nothing reads the
 -- variable afterwards.
-/-- error: if: a compile-time condition inside this `if` gives `v` integers of different types, and the DSL needs one type where the paths of this `if` join. Convert them explicitly -/
-#guard_msgs in
 def unreadInBranch (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64) {
   v = tl.load(I)
   if tl.load(I) > 1:
@@ -284,6 +305,9 @@ def unreadInBranch (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I :
       v = tl.load(U)
   tl.store(L, 1)
 }
+
+example (I U L : RegionName) (n : Nat) : whereItHolds (unreadInBranch I U L n) =
+    some (.gt .nat .nil (.constNat n) (.constNat 3), [rejected]) := rfl
 
 /-- A variable of one path only is undefined after the `if` and free for a new
 use. -/

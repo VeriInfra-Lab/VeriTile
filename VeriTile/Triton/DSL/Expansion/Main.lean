@@ -175,6 +175,28 @@ private def runtimeArguments (stmts : Array (TSyntax `tritonStmt)) : List Name :
     | `(tritonStmt| tl.param $id:ident : $_:tritonDType) => some id.getId
     | _ => none
 
+/-- The number that a term is, if it is known when the kernel is read. A
+constant defined from an earlier one (`KK: tl.constexpr = K + 1`) may be bound
+by `let`; its value takes the place of the name. -/
+private def knownNat? (term : TSyntax `term) : TermElabM (Option Nat) := do
+  let value ← elabTermEnsuringType term (mkConst ``Nat)
+  synthesizeSyntheticMVarsNoPostponing
+  let value ← whnf (← zetaReduce (← instantiateMVars value))
+  return value.nat? <|> value.rawNatLit?
+
+/-- The variables of the kernel: its run-time arguments and what it assigns. The
+index of a `tl.static_range` loop is a number, also where the loop is written out. -/
+private def kernelVariables (stmts : Array (TSyntax `tritonStmt)) : HeldNames :=
+  let rec assigned (fuel : Nat) (raw : Syntax) : List Name := match fuel with
+    | 0 => []
+    | fuel + 1 =>
+        let inner := raw.getArgs.toList.flatMap (assigned fuel)
+        if (RangeForms.staticLoop? raw).isSome || raw.getNumArgs == 3 && isPythonIndexLiteral raw[2] then inner
+        else if raw.getArgs.any fun arg => arg.isAtom && arg.getAtomVal.trimAscii.toString == "{" then
+          (Constants.assignedNames raw).filter (!(Constants.suiteNames raw).contains ·) ++ inner
+        else Constants.assignedNames raw ++ inner
+  (runtimeArguments stmts ++ stmts.toList.flatMap (assigned 1000 ·.raw)).map fun name => (name.toString, [.value])
+
 /-- The constexpr names of the kernel with their types. An assigned name is a
 variable of the kernel, and so is a run-time argument. -/
 private def localNumberKinds (assigned : List Name) : TermElabM (List (String × Constants.Kind)) := do
@@ -289,14 +311,29 @@ elab_rules : term
       let finiteSourceExternalNames ← collectFiniteSourceExternalNames
       -- `t[K]`: a named constant that chooses a component of a tuple is a
       -- number when the kernel is read, as it is when Triton compiles.
+      let numbers ← localNumberKinds
+        (runtimeArguments stmts ++ stmts.toList.flatMap fun st => Constants.assignedNames st.raw)
       let mut constantIndices : List (Syntax × Syntax) := []
       for st in stmts do
         for node in st.raw.topDown do
+          if let `(tritonExpr| $x:tritonExpr[($k:tritonExpr)]) := (⟨node⟩ : TSyntax `tritonExpr) then
+            let value ← match literalInteger? k with
+              | some n => pure (some n)
+              | none => try
+                  let some number ← liftMacroM <| Constants.number? numbers k | pure none
+                  let value ← liftMacroM number.integer
+                  let positive ← knownNat? (← `(Int.toNat $value))
+                  let negative ← knownNat? (← `(Int.toNat (-$value)))
+                  pure do return (← positive : Int) - (← negative : Int)
+                catch _ => pure none
+            let some n := value |
+              throwErrorAt node "the index `{ErrorText.shown k}` has no value known when the kernel is read: \
+                the type of `{ErrorText.shown node}` would depend on it"
+            let size : TSyntax `num := ⟨Syntax.mkNumLit (toString n.natAbs)⟩
+            let read ← if 0 ≤ n then `(tritonExpr| $x:tritonExpr[$size:num]) else `(tritonExpr| $x:tritonExpr[-$size:num])
+            constantIndices := (node, read.raw) :: constantIndices
           if let `(tritonExpr| $x:tritonExpr[$k:ident]) := (⟨node⟩ : TSyntax `tritonExpr) then
-            let value ← try
-                let value ← whnf (← elabTermEnsuringType k (mkConst ``Nat))
-                pure (value.nat? <|> value.rawNatLit?)
-              catch _ => pure none
+            let value ← try knownNat? k catch _ => pure none
             match value with
             | some n =>
                 let literal : TSyntax `num := ⟨Syntax.mkNumLit (toString n)⟩
@@ -304,15 +341,14 @@ elab_rules : term
             | none =>
                 throwErrorAt node "the index `{k.getId}` has no value known when the kernel is read: \
                   the type of `{x.raw.reprint.getD ""}[{k.getId}]` would depend on it"
-      let numbers ← localNumberKinds
-        (runtimeArguments stmts ++ stmts.toList.flatMap fun st => Constants.assignedNames st.raw)
       let stmts : Array (TSyntax `tritonStmt) ← liftMacroM <| stmts.mapM fun st =>
         return ⟨← Constants.evaluate numbers st.raw⟩
       let signedByteReads := (← getOptions).getBool signedByteReadsOption
       let expanded ← liftMacroM do
-        let resolved ← (expandDescriptorForms (mkNullNode (stmts.map (·.raw)))).run' #[]
-        let resolved ← (expandTupleVariables (← resolved.replaceM fun node =>
-          pure ((constantIndices.find? (·.1 == node)).map (·.2)))).run' []
+        let resolved ← (expandDescriptorForms (kernelVariables stmts) (mkNullNode (stmts.map (·.raw)))).run' #[]
+        let resolved ← resolved.replaceM fun node => pure ((constantIndices.find? (·.1 == node)).map (·.2))
+        let resolved ← bindTupleVariables ((runtimeArguments stmts).map (·.toString))
+          (← Inference.normalizeControlFlow resolved)
         let swizzled := (← expandSwizzleBindings resolved).getArgs
         let sourceStmts ← swizzled.toList.mapM fun st => do
           return (⟨← Inference.normalizeControlFlow (← rewriteFunctionalArith st)⟩ : TSyntax `tritonStmt)

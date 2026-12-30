@@ -82,13 +82,9 @@ example (I : RegionName) : ComputeKernel := triton (I : *i32) {
 def besideWider (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
   tl.store(X, tl.load(X) * (1.5 if n > 3 else tl.load(X)))
 }
-/--
-@ +2:19...49
-error: conditional expression: for some values of the constexprs this is a Python number and for others a tl.float32 tensor, so the type of the result would depend on them; write `tl.full([], …, tl.float32)` for the number
--/
-#guard_msgs (positions := true) in
-example (X H : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32, H : *fp16) {
+def besideNarrower (X H : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32, H : *fp16) {
   v = tl.load(H) + (1.5 if n > 3 else tl.load(X))
+  tl.store(X, v)
 }
 
 /-! Names that the DSL gives to its own values. -/

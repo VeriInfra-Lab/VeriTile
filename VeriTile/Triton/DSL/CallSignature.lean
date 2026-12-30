@@ -208,6 +208,8 @@ private partial def staticNatBound (constants assigned : List Name)
       let value ← elabTerm term none
       if ← isDefEq (← inferType value) (mkConst ``Nat) then return some term else return none
   | `(tritonExpr| tl.cdiv($a:tritonExpr, $b:tritonExpr)) => do
+      -- With a runtime argument it is arithmetic on tensors and no number of Python.
+      if mentionsCallValue e then return none
       let some a ← staticNatBound constants assigned a | return none
       let some b ← staticNatBound constants assigned b | return none
       return some (← `(term| ((($a:term + $b:term - 1) / $b:term) : Nat)))
@@ -448,6 +450,8 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       let stmts : Array (TSyntax `tritonStmt) :=
         ((← liftMacroM <| SourceBinding.unrollAnnotated (stmts.toList.map (·.raw))).map (⟨·⟩)).toArray
       liftMacroM <| ConstexprAnnotations.check runtime (stmts.map (·.raw))
+      for st in stmts do
+        liftMacroM <| RangeForms.rejectRuntimeCounts runtime st.raw
       discard <| liftMacroM <| SourceBinding.checkConstexprs
         {names := names.map Name.mkSimple, runtime} (stmts.toList.map (·.raw))
       let undefined ← SourceBinding.undefined ((names ++ moduleNames).map Name.mkSimple) runtime (stmts.toList.map (·.raw))

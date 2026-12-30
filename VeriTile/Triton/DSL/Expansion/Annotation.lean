@@ -7,6 +7,7 @@ tensor descriptors.
 -/
 
 import VeriTile.Triton.DSL.Expansion.Expression
+import VeriTile.Triton.DSL.RangeForms
 
 open Lean
 open Lean.Elab
@@ -553,25 +554,221 @@ partial def expandSwizzleBindings (stx : Syntax) : MacroM Syntax := withRef stx 
 def tupleSlot (t : String) (k : Nat) : Ident :=
   mkIdent (Name.mkSimple ("__tuple_" ++ t ++ "_" ++ toString k))
 
+/-- The kind of a node whose arguments are statements that stand for one
+statement of a block. `expandTupleVariables` puts them into the block. -/
+private def statementGroup : SyntaxNodeKind := `VeriTile.Triton.DSL.statementGroup
+
+/-- What a name holds at a place of the kernel. -/
+inductive Held where
+  /-- A tuple with this number of components. -/
+  | tuple (length : Nat)
+  /-- A value that is known only when the kernel runs. -/
+  | value
+  /-- The index of a `tl.static_range` loop, with its number where there is one. -/
+  | index (value : Option Int)
+  /-- Nothing: the name is not defined. -/
+  | unbound
+  deriving BEq, Inhabited
+
+private def Held.isTuple : Held → Bool
+  | .tuple _ => Bool.true
+  | _ => Bool.false
+
+/-- The names with a value at a place of the kernel. A name holds more than one
+thing where that depends on a condition that Triton decides when it compiles the
+kernel, as after `if n > 9: t = (a, b)`. A name that is not in the list holds
+nothing. -/
+abbrev HeldNames := List (String × List Held)
+
+private def HeldNames.of (names : HeldNames) (name : String) : List Held :=
+  (names.lookup name).getD [.unbound]
+
+/-- Why a statement has no expansion where it stands. -/
+inductive TupleIssue where
+  /-- Triton rejects the kernel when it visits this statement. -/
+  | rejected (ref : Syntax) (message : String)
+  /-- The statement has an expansion for each value of a condition that Triton
+  decides, and no common one. -/
+  | undecided (ref : Syntax) (message : String)
+
+/-- What is known of the path to a place of the kernel. -/
+structure TuplePath where
+  /-- The running kernel chooses whether it gets here. -/
+  runtime : Bool := Bool.false
+  /-- Triton may leave this place out where the running kernel does not: a tuple
+  conflict here is not certain, and is not reported. -/
+  uncertain : Bool := Bool.false
+
+/-- The number counts the copies that `maxTupleCopies` limits. -/
+abbrev TupleM := ReaderT TuplePath (StateT HeldNames (ExceptT TupleIssue (StateT Nat MacroM)))
+
+/-- How often the expansion of tuples in one kernel may repeat statements: those
+after an `if`, or the body of a loop. -/
+def maxTupleCopies : Nat := 64
+
+/-- The statement of a path on which Triton rejects the kernel. -/
+private def noValueStatement : MacroM Syntax := do
+  let never := mkIdent `False
+  return (← `(tritonStmt| tl.assume($never:ident))).raw
+
+/-- The result of `expand`, or why there is none. -/
+private def attempt {α : Type} (expand : TupleM α) : TupleM (Except TupleIssue α) := do
+  try return .ok (← expand) catch issue => return .error issue
+
+/-- Count one repetition of statements, or report `issue` when there are too many. -/
+private def copyStatements (issue : TupleIssue) : TupleM Unit := do
+  if (← getThe Nat) ≥ maxTupleCopies then throw issue
+  modifyThe Nat (· + 1)
+
+/-- The name that is held after a path on which Triton rejects the kernel. -/
+private def rejectedPath : String := ""
+
+/-- The names after paths of which Triton visits one, by a condition that it
+decides. -/
+private def eitherHeld (paths : List HeldNames) : HeldNames :=
+  ((paths.flatMap (·.map (·.1))).eraseDups).map fun name =>
+    (name, (paths.flatMap (·.of name)).eraseDups)
+
+/-- The names after a statement `st` whose path the running kernel chooses.
+A name that is not defined before `st` is defined after it only when every path
+assigns it. Triton gives a name one type: where one path leaves a tuple and
+another path, or the names `entry` before `st`, something else, it rejects `st`.
+That is reported when it holds for every value of the constexprs. Otherwise the
+name holds all of it, and a read that needs to know which is rejected. `certain`
+says that no value of the constexprs lets Triton choose the path. -/
+private def meetHeld (st : Syntax) (entry : HeldNames) (paths : List HeldNames) (certain : Bool := Bool.true) :
+    TupleM HeldNames := do
+  if paths.any (·.any (·.1 == rejectedPath)) then
+    -- What Triton rejects on one path of `st` it rejects on every path.
+    throw (.undecided st "Triton rejects a statement inside this one for some values of the constexprs, and \
+      the DSL does not support this here")
+  if !certain then return eitherHeld paths
+  let assigned := PythonForms.writtenNames st
+  let mut after : HeldNames := []
+  for name in ((entry :: paths).flatMap (·.map (·.1))).eraseDups do
+    unless assigned.any (·.toString == name) do
+      after := (name, entry.of name) :: after
+      continue
+    let choices := paths.foldr (init := [[]]) fun path rest =>
+      (path.of name).flatMap fun held => rest.map (held :: ·)
+    let results := (entry.of name).flatMap fun before => choices.map fun ends =>
+      if before == .unbound && ends.contains .unbound then [.unbound]
+      else
+        let several := (if before == .unbound then ends else before :: ends).eraseDups
+        if several.length > 1 && !several.any (·.isTuple) then [.value] else several
+    if results.all (·.length > 1) && !(← read).uncertain then
+      throw (.rejected st s!"`{name}` holds a tuple on one path of this statement and another kind of \
+        value, or a tuple of another length, on another path; Triton rejects this. Use another name")
+    after := (name, results.flatten.eraseDups) :: after
+  return after
+
+/-- Whether the value of a condition is known only when the kernel runs: it reads
+a variable, or it calls a function of Triton, which returns a tensor also for
+numbers. Triton decides `and` and `or` by one operand that it knows; `always`
+asks whether no value of the constexprs lets it decide the condition. -/
+private partial def readsKernel (names : HeldNames) (raw : Syntax) (always : Bool := Bool.false) : Bool :=
+  if raw.isIdent then
+    mentionsCallValue raw || (names.of raw.getId.toString).any fun held => held == .value || held.isTuple
+  else if raw.isAtom then
+    let text := raw.getAtomVal.trimAscii.toString
+    text.startsWith "tl." && text.contains '(' && !text.startsWith "tl.cdiv("
+  else
+    let operands := match (⟨raw⟩ : TSyntax `tritonExpr) with
+      | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) | `(tritonExpr| $a:tritonExpr or $b:tritonExpr)
+      | `(tritonExpr| ($a:tritonExpr if $_:tritonExpr else $b:tritonExpr)) => [a.raw, b.raw]
+      | _ => []
+    if always && !operands.isEmpty then operands.all (readsKernel names · always)
+    else raw.getArgs.any (readsKernel names · always)
+
+/-- The truth of a condition that numbers and loop indices with a number decide. -/
+private def decidedTruth? (names : HeldNames) (condition : TSyntax `tritonExpr) : MacroM (Option Bool) := do
+  let mut raw := condition.raw
+  for (name, held) in names do
+    if let [.index (some value)] := held then raw ← RangeForms.replaceIndex (Name.mkSimple name) value raw
+  return literalTruth? ⟨raw⟩
+
+private def atomAt (args : Array Syntax) (i : Nat) : String := match args[i]? with
+  | some arg => if arg.isAtom then arg.getAtomVal.trimAscii.toString else ""
+  | none => ""
+
+/-- The places of the suites among the arguments of a statement. -/
+private def suitePlaces (args : Array Syntax) : List Nat :=
+  if atomAt args 0 == "lowered_triton" then [] else
+    (List.range args.size).filter fun i => 0 < i && atomAt args (i - 1) == "{" && atomAt args (i + 1) == "}"
+
+/-- The condition and the suites of an `if`. An `elif` is an `if` in the `else`
+suite by now (`Inference.normalizeControlFlow`). -/
+private def ifParts? (st : Syntax) : Option (TSyntax `tritonExpr × Array Syntax × Array Syntax) :=
+  let args := st.getArgs
+  if !["if", "tl.if"].contains (atomAt args 0) then none else
+    match suitePlaces args with
+    | [yes] => some (⟨args[1]!⟩, args[yes]!.getArgs, #[])
+    | [yes, no] => some (⟨args[1]!⟩, args[yes]!.getArgs, args[no]!.getArgs)
+    | _ => none
+
+/-- Statements where `condition` has the value `holds`: the suite that Triton
+visits of every `if` on it. After a name of the condition is bound again, the
+same text is another condition. -/
+private partial def visitedUnder (condition : TSyntax `tritonExpr) (holds : Bool) : List Syntax → List Syntax
+  | [] => []
+  | st :: rest =>
+      let bound := PythonForms.writtenNames st ++ Constants.assignedNames st
+      if (condition.raw.find? fun node => node.isIdent && bound.contains node.getId.eraseMacroScopes).isSome then
+        st :: rest
+      else
+        let suite (raw : Syntax) := visitedUnder condition holds raw.getArgs.toList
+        let here := match (ifParts? st).filter fun (c, _) => (Constants.testOf c).1.raw == condition.raw with
+          | some (c, yes, no) =>
+              visitedUnder condition holds (if (Constants.testOf c).2 != holds then yes else no).toList
+          | none => [(suitePlaces st.getArgs).foldl (init := st) fun st i =>
+              st.setArg i (st[i].setArgs (suite st[i]).toArray)]
+        here ++ visitedUnder condition holds rest
+
 /-- A variable that holds a tuple is one variable for each component.
 `t = tl.swizzle2d(…)`, `t = tl.max(x, axis, return_indices=True)`, `t = a, b`
 and `t = u` (another tuple) bind the components; `t[k]` reads one and
 `a, b = t` unpacks them. The statements are read in source order, as Python
-binds names; the state is each tuple variable with its length. -/
-partial def expandTupleVariables (stx : Syntax) : StateT (List (String × Nat)) MacroM Syntax := withRef stx do
-  let sub (e : TSyntax `tritonExpr) : StateT (List (String × Nat)) MacroM (TSyntax `tritonExpr) := do
+binds names; the state is what each name holds (`HeldNames`). Every
+other statement that assigns a name, and a loop over it, makes it an ordinary
+variable. Each branch of an `if` starts from the names before it, and the body
+of a `tl.static_range` loop also from those that an iteration leaves.
+`x = x[1], x[0]` reads both components before it binds them, so the values are
+held first, as for `a, b = b, a` (`PythonForms.holdValues?`,
+`PythonForms.holdResults?`). `index` is the place of `stx` among the arguments
+of its parent.
+
+Where a condition that Triton decides chooses what a name holds, and a later
+statement needs to know it, the statements after that `if` go into both of its
+suites, and a loop with a written count is written out. A path on which Triton
+rejects the kernel has no value. -/
+partial def expandTupleVariables (stx : Syntax) (index : Nat := 0) : TupleM Syntax := withRef stx do
+  let sub (e : TSyntax `tritonExpr) : TupleM (TSyntax `tritonExpr) := do
     return ⟨← expandTupleVariables e.raw⟩
-  let bind (t : Ident) (n : Nat) : StateT (List (String × Nat)) MacroM (Array Ident) := do
+  let bind (t : Ident) (n : Nat) : TupleM (Array Ident) := do
     let name := t.getId.toString
-    modify fun vars => (name, n) :: vars.filter (·.1 != name)
+    modify fun vars => (name, [.tuple n]) :: vars.filter (·.1 != name)
     return (Array.range n).map (tupleSlot name)
-  let unbind (t : Ident) : StateT (List (String × Nat)) MacroM Unit :=
-    modify fun vars => vars.filter (·.1 != t.getId.toString)
-  let lengthOf (t : Ident) : StateT (List (String × Nat)) MacroM (Option Nat) := do
-    return (← get).lookup t.getId.toString
+  let unbindName (name : String) (held : Held := .value) : TupleM Unit :=
+    modify fun vars => (name, [held]) :: vars.filter (·.1 != name)
+  let unbind (t : Ident) : TupleM Unit := unbindName t.getId.toString
+  let dependent (t : Ident) : String :=
+    s!"a condition that Triton decides when it compiles the kernel chooses what `{t.getId}` holds here, and the \
+      DSL does not support this statement for more than one of the choices"
+  let lengthOf (t : Ident) : TupleM (Option Nat) := do
+    match ((← get).of t.getId.toString).filter (· != .unbound) with
+    | [.tuple n] => return some n
+    | held =>
+        if held.any (·.isTuple) then throw (.undecided stx (dependent t))
+        return none
+  let group (stmts : Array (TSyntax `tritonStmt)) : Syntax := .node .none statementGroup (stmts.map (·.raw))
+  -- The two results of one call, both computed before a component is bound.
+  let results (st : TSyntax `tritonStmt) : TupleM Syntax := do
+    if let some held ← PythonForms.holdResults? st index then return group held
+    return st.raw
   -- `targets = values`, component by component, all values read first.
   let parallel (targets : Array Ident) (values : Array (TSyntax `tritonExpr)) :
-      StateT (List (String × Nat)) MacroM Syntax := do
+      TupleM Syntax := do
+    if let some held ← PythonForms.holdValues? stx index targets values then return group held
     let a := targets[0]!
     if targets.size == 1 then
       let x := values[0]!
@@ -582,12 +779,12 @@ partial def expandTupleVariables (stx : Syntax) : StateT (List (String × Nat)) 
     let y := values[1]!
     let rest := values.extract 2 values.size
     return (← `(tritonStmt| $a:ident, $b:ident $[, $more:ident]* = $x:tritonExpr, $y:tritonExpr $[, $rest:tritonExpr]*)).raw
-  let readSlots (t : Ident) (n : Nat) : StateT (List (String × Nat)) MacroM (Array (TSyntax `tritonExpr)) :=
+  let readSlots (t : Ident) (n : Nat) : TupleM (Array (TSyntax `tritonExpr)) :=
     (Array.range n).mapM fun k => do
       let slot := tupleSlot t.getId.toString k
       `(tritonExpr| $slot:ident)
   let literal (t : Ident) (values : Array (TSyntax `tritonExpr)) :
-      StateT (List (String × Nat)) MacroM Syntax := do
+      TupleM Syntax := do
     let values ← values.mapM sub
     parallel (← bind t values.size) values
   -- `return_indices=True`, in any of its spellings.
@@ -614,7 +811,7 @@ partial def expandTupleVariables (stx : Syntax) : StateT (List (String × Nat)) 
       match ← lengthOf t with
       | some n =>
           unless n == targets.size do
-            Macro.throwErrorAt stx s!"{targets.size} names for a tuple of {n} values: Python rejects this"
+            throw (.rejected stx s!"{targets.size} names for a tuple of {n} values: Python rejects this")
           let values ← readSlots t n
           for target in targets do unbind target
           parallel targets values
@@ -623,7 +820,7 @@ partial def expandTupleVariables (stx : Syntax) : StateT (List (String × Nat)) 
           if t.getId.eraseMacroScopes matches .str (.str _ _) "shape" then
             for target in targets do unbind target
             return stx
-          Macro.throwErrorAt stx s!"`{t.getId}` is not a tuple: Triton rejects unpacking a tensor"
+          throw (.rejected stx s!"`{t.getId}` is not a tuple: Triton rejects unpacking a tensor")
   | `(tritonStmt| $t:ident = $value:tritonExpr) => do
       let pair? : Option (TSyntax `tritonStmt → MacroM Syntax) := none
       discard <| pure pair?
@@ -637,24 +834,36 @@ partial def expandTupleVariables (stx : Syntax) : StateT (List (String × Nat)) 
             let x ← sub x
             let slots ← bind t 2
             let (a, b) := (slots[0]!, slots[1]!)
-            return (← `(tritonStmt| $a:ident, $b:ident = tl.max($x $[, $kwargs:tritonReduceKwarg]*))).raw
+            return ← results (← `(tritonStmt| $a:ident, $b:ident = tl.max($x $[, $kwargs:tritonReduceKwarg]*)))
       | `(tritonExpr| tl.min($x:tritonExpr $[, $kwargs:tritonReduceKwarg]*)) =>
           if kwargs.any returnsIndices then
             let x ← sub x
             let slots ← bind t 2
             let (a, b) := (slots[0]!, slots[1]!)
-            return (← `(tritonStmt| $a:ident, $b:ident = tl.min($x $[, $kwargs:tritonReduceKwarg]*))).raw
+            return ← results (← `(tritonStmt| $a:ident, $b:ident = tl.min($x $[, $kwargs:tritonReduceKwarg]*)))
       | _ => pure ()
       let value ← sub value
-      unbind t
+      -- A shape is a tuple, which is read by its own rules.
+      let shape := match value with
+        | `(tritonExpr| $source:ident) => (source.getId.eraseMacroScopes matches .str (.str _ _) "shape")
+        | _ => Bool.false
+      -- An iteration that is written out starts with the number of its index.
+      let index? := if isPythonIndexLiteral value.raw then literalInteger? value else none
+      unbindName t.getId.toString (if shape then .unbound else if index?.isSome then .index index? else .value)
       return (← `(tritonStmt| $t:ident = $value:tritonExpr)).raw
   | _ =>
   let component (x : TSyntax `tritonExpr) (index : Nat → Option Nat) :
-      StateT (List (String × Nat)) MacroM (Option Syntax) := do
+      TupleM (Option Syntax) := do
     let `(tritonExpr| $t:ident) := x | return none
-    let some n := ← lengthOf t | return none
-    let some k := index n |
-      Macro.throwErrorAt stx s!"index out of range for the tuple `{t.getId}` of {n} values"
+    let held := ((← get).of t.getId.toString).filter (· != .unbound)
+    unless held.any (·.isTuple) do
+      if held.isEmpty then return none
+      throw (.rejected stx s!"`{t.getId}` is not a tuple: Triton rejects `{ErrorText.shown stx}`")
+    -- Tuples of several lengths have the components that all of them have.
+    let k ← match (held.map fun | .tuple n => index n | _ => none).eraseDups, held with
+      | [some k], _ => pure k
+      | _, [.tuple n] => throw (.rejected stx s!"index out of range for the tuple `{t.getId}` of {n} values")
+      | _, _ => throw (.undecided stx (dependent t))
     let slot := tupleSlot t.getId.toString k
     return some (← `(tritonExpr| $slot:ident)).raw
   match (⟨stx⟩ : TSyntax `tritonExpr) with
@@ -666,16 +875,166 @@ partial def expandTupleVariables (stx : Syntax) : StateT (List (String × Nat)) 
           (fun n => if 0 < k.getNat && k.getNat ≤ n then some (n - k.getNat) else none) then
         return slot
   | `(tritonExpr| $t:ident) =>
-      if (← lengthOf t).isSome then
-        Macro.throwErrorAt stx s!"the tuple `{t.getId}` used as a value: read a component with `{t.getId}[0]` or unpack it"
+      let held := ((← get).of t.getId.toString).filter (· != .unbound)
+      if held.any (·.isTuple) then
+        unless held.all (·.isTuple) do throw (.undecided stx (dependent t))
+        throw (.rejected stx s!"the tuple `{t.getId}` used as a value: read a component with \
+          `{t.getId}[0]` or unpack it")
   | _ => pure ()
   match stx with
   | .node info kind args =>
-      let mut out : Array Syntax := #[]
-      for arg in args do
-        out := out.push (← expandTupleVariables arg)
+      if let some (condition, _) := ifParts? stx then
+        return ← conditional info kind (args.set! 1 (← sub condition).raw) condition
+      if !(suitePlaces args).isEmpty then
+        let isStatic := (List.range args.size).any fun i => (atomAt args i).startsWith "tl.static_range"
+        return ← if isStatic then staticLoop info kind args else runtimeLoop info kind args
+      -- A list of statements, or the parts of a statement or an expression.
+      let out ← parts #[] args.toList
+      -- Any other statement leaves an ordinary value in its targets.
+      if (kind.toString.splitOn "Kwarg").length == 1 then
+        for name in PythonForms.writtenNames stx do unbindName name.toString
       return .node info kind out
   | other => return other
+where
+  /-- An `if`, whose arguments are `args` with the condition already expanded. -/
+  conditional (info : SourceInfo) (kind : SyntaxNodeKind) (args : Array Syntax) (condition : TSyntax `tritonExpr) :
+      TupleM Syntax := do
+    let (rejected, before) := (← get).partition (·.1 == rejectedPath)
+    let visited ← decidedTruth? before condition
+    let known := visited.isSome || !readsKernel before condition.raw
+    let certain := !known && readsKernel before condition.raw (always := Bool.true)
+    let inside (path : TuplePath) : TuplePath :=
+      { runtime := path.runtime || !known, uncertain := path.uncertain || !certain && (path.runtime || !known) }
+    let blocks := suitePlaces args
+    let mut out := args
+    let mut paths := []
+    let mut failure := none
+    for (place, holds) in blocks.zip [Bool.true, Bool.false] do
+      set before
+      let suite ← attempt (withReader inside (expandTupleVariables args[place]!))
+      let after ← get
+      match suite with
+      | .ok suite =>
+          out := out.set! place suite
+          if visited != some !holds then paths := paths ++ [after]
+      | .error issue =>
+          if visited != some !holds then
+            unless known && issue matches .rejected .. do throw issue
+            failure := some issue
+          out := out.set! place (args[place]!.setArgs #[← noValueStatement])
+    if blocks.length == 1 && visited != some Bool.true then paths := paths ++ [before]
+    if let some rejection := failure then
+      if paths.isEmpty then throw rejection
+      set ((rejectedPath, [Held.unbound]) :: eitherHeld paths)
+    else set (rejected ++ (← if known then pure (eitherHeld paths) else meetHeld stx before paths certain))
+    return .node info kind out
+  /-- A loop: its parts, and the names after an iteration that starts with `entry`. -/
+  iteration (args : Array Syntax) (index : Held) (before entry : HeldNames) (inside : TuplePath → TuplePath) :
+      TupleM (Array Syntax × HeldNames) := do
+    let blocks := suitePlaces args
+    let index? := indexOf? args
+    let mut out := args
+    let mut after := entry
+    for i in [0:args.size] do
+      let body := blocks.contains i
+      unless index?.isSome && i == 1 do
+        -- The bounds of a `for` are read once, before the loop.
+        set <| if !body then if index?.isSome then before else entry
+          else match index? with
+            | some name => (name, [index]) :: entry.filter (·.1 != name)
+            | none => entry
+        out := out.set! i (← withReader (if body then inside else id) (expandTupleVariables args[i]!))
+        if body then after ← get
+    return (out, after)
+  indexOf? (args : Array Syntax) : Option String :=
+    if ["for", "tl.for", "tl.static_range"].contains (atomAt args 0) then
+      (args[1]?.filter (·.isIdent)).map (·.getId.toString)
+    else none
+  /-- The index of a loop replaces what its name held before. -/
+  outside (args : Array Syntax) (names : HeldNames) : HeldNames := names.filter (some ·.1 != indexOf? args)
+  runtimeLoop (info : SourceInfo) (kind : SyntaxNodeKind) (args : Array Syntax) : TupleM Syntax := do
+    let (rejected, before) := (← get).partition (·.1 == rejectedPath)
+    let (out, after) ← iteration args .value before before ({ · with runtime := Bool.true })
+    let index := after.filter (some ·.1 == indexOf? args)
+    -- The loop may end before its first iteration.
+    set (rejected ++ index ++ (← meetHeld stx (outside args before) [outside args after, outside args before]))
+    return .node info kind out
+  staticLoop (info : SourceInfo) (kind : SyntaxNodeKind) (args : Array Syntax) : TupleM Syntax := do
+    let start ← get
+    let before := start.filter (·.1 != rejectedPath)
+    let values ← match RangeForms.staticLoop? stx with
+      | some (_, bounds, _) => RangeForms.staticValues? bounds
+      | none => pure none
+    let runs := values.any (!·.isEmpty)
+    let index : Held := .index <| match values with
+      | some [value] => some value
+      | _ => none
+    match ← attempt (iterations args values index before (outside args before)
+        fun path => { path with uncertain := path.uncertain || path.runtime && !runs }) with
+    | .ok (out, after) =>
+        set (start.filter (·.1 == rejectedPath) ++ after)
+        return .node info kind out
+    | .error issue =>
+        let .rejected .. := issue | throw issue
+        -- Triton compiles the kernel when the loop has no iteration.
+        if runs || (← readThe TuplePath).runtime && values != some [] then throw issue
+        set start
+        let suite := #[← noValueStatement]
+        return .node info kind ((suitePlaces args).foldl (fun out i => out.set! i (args[i]!.setArgs suite)) args)
+  /-- The parts of a `tl.static_range` loop and the names after it. An iteration
+  starts from the names before the loop, or from those that the iteration before
+  it leaves. -/
+  iterations (args : Array Syntax) (values : Option (List Int)) (index : Held) (before entry : HeldNames)
+      (inside : TuplePath → TuplePath) : TupleM (Array Syntax × HeldNames) := do
+    let (out, after) ← iteration args index before entry inside
+    let next := eitherHeld [entry, outside args after]
+    if values.any (·.length == 1) then return (out, after)
+    if next.all fun (name, held) => name == rejectedPath || held.all (entry.of name).contains then
+      if values == some [] then return (out, before)
+      return (out, if values.isSome then after else next ++ after.filter (some ·.1 == indexOf? args))
+    iterations args values index before (next.filter (·.1 != rejectedPath)) inside
+  /-- The parts of a node, in order. -/
+  parts (out : Array Syntax) : List Syntax → TupleM (Array Syntax)
+    | [] => return out
+    | arg :: rest => do
+        let before ← get
+        let result ← match ← attempt (expandTupleVariables arg out.size) with
+          | .error issue => if (ifParts? arg).isSome then throw issue else pure (.error issue)
+          | .ok expanded => do
+              let next := if expanded.isOfKind statementGroup then out ++ expanded.getArgs else out.push expanded
+              let chosen := (← get).any fun (name, held) =>
+                name != rejectedPath && held.any (·.isTuple) && held.length > 1 && held != before.of name
+              if !chosen || rest.isEmpty then return ← parts next rest
+              attempt (parts next rest)
+        match result with
+        | .ok out => return out
+        | .error issue =>
+            let .undecided .. := issue | throw issue
+            let some statements ← writtenOut? before arg rest | throw issue
+            copyStatements issue
+            set before
+            parts out statements
+  /-- The statements `st :: rest` in the form that tells more of what the names
+  hold: an `if` that Triton decides with `rest` in both suites, and a
+  `tl.static_range` loop with a written count as its iterations. -/
+  writtenOut? (before : HeldNames) (st : Syntax) (rest : List Syntax) : MacroM (Option (List Syntax)) := do
+    if let some (condition, yes, no) := ifParts? st then
+      if rest.isEmpty || readsKernel before condition.raw then return none
+      let (test, negated) := Constants.testOf condition
+      let path (suite : Array Syntax) (holds : Bool) : Array (TSyntax `tritonStmt) :=
+        ((visitedUnder test (holds != negated) (suite.toList ++ rest)).map (⟨·⟩)).toArray
+      let (yes, no) := (path yes Bool.true, path no Bool.false)
+      return some [← `(tritonStmt| if $condition:tritonExpr { $yes* } else { $no* })]
+    let some (index, bounds, body) := RangeForms.staticLoop? st | return none
+    let some values ← RangeForms.staticValues? bounds | return none
+    if values.length > RangeForms.maxIterations then return none
+    return some ((← RangeForms.iterations index values body).toList.map (·.raw) ++ rest)
+
+/-- `expandTupleVariables` on a kernel body, with the names before it. -/
+def bindTupleVariables (names : List String) (body : Syntax) : MacroM Syntax := do
+  match ← (((expandTupleVariables body).run {}).run' (names.map (·, [Held.value]))).run.run' 0 with
+  | .ok expanded => return expanded
+  | .error (.rejected ref message) | .error (.undecided ref message) => Macro.throwErrorAt ref message
 
 /-- A tensor descriptor bound by `d = tl.make_tensor_descriptor(…)`. Its
 shape and leading strides are the int64 values read when it was made. -/
@@ -773,7 +1132,7 @@ private def descriptorArg (a : Syntax) : TSyntax `tritonMethodArg :=
   else ⟨a⟩
 
 /-- `d = tl.make_tensor_descriptor(…)`: record `d` and bind what it reads. -/
-def descriptorCreation? (st : Syntax) :
+def descriptorCreation? (names : HeldNames) (st : Syntax) :
     StateT (Array DescriptorInfo) MacroM (Option (Array Syntax)) := do
   let make (d : Ident) (base : TSyntax `tritonExpr)
       (shape strides block : Array (TSyntax `tritonExpr)) (padding? : Option (TSyntax `str)) :
@@ -792,6 +1151,8 @@ def descriptorCreation? (st : Syntax) :
     unless pythonIntegerLiteralValue? strides[rank - 1]! == some 1 do
       Macro.throwError s!"{ctx}: the last stride must be the literal 1; Triton rejects another"
     for b in block do
+      if readsKernel names b.raw then
+        Macro.throwErrorAt b s!"{ctx}: a block dimension must be known when the kernel is compiled; Triton rejects this"
       if let some n := pythonIntegerLiteralValue? b then
         unless n > 0 && n.toNat &&& (n.toNat - 1) == 0 do
           Macro.throwErrorAt b s!"{ctx}: a block dimension must be a power of 2; Triton rejects another"
@@ -945,15 +1306,15 @@ def descriptorUse (st : Syntax) : StateT (Array DescriptorInfo) MacroM Syntax :=
   else return st
 
 /-- Resolve every tensor-descriptor creation and method call, at any depth
-and in source order. -/
-partial def expandDescriptorForms (stx : Syntax) : StateT (Array DescriptorInfo) MacroM Syntax := withRef stx do
+and in source order. `names` are the variables of the kernel. -/
+partial def expandDescriptorForms (names : HeldNames) (stx : Syntax) : StateT (Array DescriptorInfo) MacroM Syntax := withRef stx do
   match stx with
   | .node info kind args =>
       let mut out : Array Syntax := #[]
       for arg in args do
-        match ← descriptorCreation? arg with
+        match ← descriptorCreation? names arg with
         | some stmts => out := out ++ stmts
-        | none => out := out.push (← descriptorUse (← expandDescriptorForms arg))
+        | none => out := out.push (← descriptorUse (← expandDescriptorForms names arg))
       return .node info kind out
   | other => return other
 
@@ -988,7 +1349,8 @@ partial def declaredRegionTypes (raw : Syntax) : List (String × TSyntax `triton
 /-- `X - e` for a pointer argument `X` that the program has not assigned. A
 bare name on the left of `-` is otherwise read as a number: the name is written
 as the pointer `X + 0`, and the subtraction is then the pointer subtraction,
-which keeps the signed offset. -/
+which keeps the signed offset. `p -= e` of a pointer is `p = p - (e)`, and
+`p += e` is `p = p + (e)`. -/
 partial def markPointerSubtraction (env : Env) (raw : Syntax) : MacroM Syntax := withRef raw do
   if let `(tritonExpr| $($_:term)) := (⟨raw⟩ : TSyntax `tritonExpr) then return raw
   let raw := raw.setArgs (← raw.getArgs.mapM (markPointerSubtraction env))
@@ -1003,7 +1365,20 @@ partial def markPointerSubtraction (env : Env) (raw : Syntax) : MacroM Syntax :=
   | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) =>
       if argument a then return (← `(tritonExpr| ($a:tritonExpr + 0) - $b:tritonExpr)).raw
       else return raw
-  | _ => return raw
+  | _ =>
+      let (p, e, back) ← match (⟨raw⟩ : TSyntax `tritonStmt) with
+        | `(tritonStmt| $p:ident -= $e:tritonExpr) => pure (p, e, Bool.true)
+        | `(tritonStmt| $p:ident += $e:tritonExpr) => pure (p, e, Bool.false)
+        | _ => return raw
+      let pointer ← `(tritonExpr| $p:ident)
+      unless argument pointer || (env.find? (·.1 == p.getId.toString)).any (·.2.1 == .ptr) do return raw
+      if !back then
+        let offset ← match e with
+          | `(tritonExpr| ($_:tritonExpr)) => pure e
+          | _ => `(tritonExpr| ($e))
+        return (← `(tritonStmt| $p:ident = $pointer + $offset)).raw
+      if argument pointer then return (← `(tritonStmt| $p:ident = ($pointer + 0) - ($e))).raw
+      return (← `(tritonStmt| $p:ident = $pointer - ($e))).raw
 
 /-- A condition that is known when the statement is expanded. -/
 private def decidedCondition (value : Bool) : MacroM (TSyntax `tritonExpr) := do
@@ -1240,6 +1615,56 @@ def casOfOtherSign? (env : Env) (pointers : Inference.RegionDTypes) (st : TSynta
   let v ← if type == .python then `(tritonExpr| tl.to_tensor($v)) else pure v
   return some [← `(tritonStmt| $z:ident = tl.atomic_cas($p, $c, tl.cast($v, $element:tritonDType) $[, $kwargs:tritonMemKwarg]*)),
     ← `(tritonStmt| $z:ident = tl.cast($z:ident, $own:tritonDType))]
+
+/-- The part of a statement before its suites. -/
+def statementHead (st : Syntax) : List Syntax :=
+  st.getArgs.toList.takeWhile fun arg => !(arg.isAtom && arg.getAtomVal.trimAscii.toString == "{")
+
+/-- The conditions of the choices on constexprs in `raw`. -/
+def choicesConditions (env : Env) (raw : Syntax) : List (TSyntax `tritonExpr) :=
+  let rec conditions (fuel : Nat) (raw : Syntax) : List (TSyntax `tritonExpr) := match fuel with
+    | 0 => []
+    | fuel + 1 =>
+        let own := match (⟨raw⟩ : TSyntax `tritonExpr) with
+          | `(tritonExpr| ($_:tritonExpr if $c:tritonExpr else $_:tritonExpr)) =>
+              if (literalTruth? c).isNone && (staticConditionSyntax env c || compileTimeConstant env c) then
+                [(Constants.testOf c).1] else []
+          | _ => []
+        own ++ raw.getArgs.toList.flatMap (conditions fuel)
+  (conditions 1000 raw).foldl (init := []) fun known c =>
+    if known.any (·.raw == c.raw) then known else known ++ [c]
+
+/-- Those in the head of a statement. -/
+def choiceConditions (env : Env) (st : TSyntax `tritonStmt) : List (TSyntax `tritonExpr) :=
+  choicesConditions env (mkNullNode (statementHead st.raw).toArray)
+
+/-- The most conditions whose paths are written out for one whole statement. With more of
+them each operation whose type depends on one is a statement of its own first. -/
+def maxStatementConditions : Nat := 2
+
+/-- The most conditions that are tried where a choice may not be what is wrong. -/
+def maxTriedConditions : Nat := 6
+
+/-- A statement with choices on constexprs, for each value of one condition: that of the
+choice at `choice?` where it is given, or the first. Triton compiles only the chosen
+value, and types it as it types that value alone. The condition decides all the choices
+under it together. -/
+def choicePaths? (env : Env) (st : TSyntax `tritonStmt) (choice? : Option Syntax := none) :
+    MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonStmt × TSyntax `tritonStmt)) := do
+  let conditions := choiceConditions env st
+  let own? := choice?.bind fun choice => (choicesConditions env choice).find? fun c => conditions.any (·.raw == c.raw)
+  let some condition := own? <|> conditions.head? | return none
+  let path (holds : Bool) : MacroM (TSyntax `tritonStmt) := do
+    let head := (statementHead st.raw).length
+    let mut args := st.raw.getArgs
+    for i in [0:head] do
+      let chosen ← Constants.chooseUnder condition holds args[i]!
+      args := args.set! i (← Constants.evaluate (constantKinds env) (← foldPythonLiterals chosen))
+    return ⟨st.raw.setArgs args⟩
+  return some (condition, ← path Bool.true, ← path Bool.false)
+
+/-- The record that the choices in a statement are being tried as they stand. -/
+def choicesInPlaceKey : String := "the choices of this statement stand in place"
 
 /-- A statement that makes a choice of written integers a tensor, one of them
 outside int32 (`wideChoice`), as an `if`: Triton gives the chosen integer its own

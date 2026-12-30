@@ -364,6 +364,8 @@ syntax:max tritonExpr:max noWs "[" num "]" : tritonExpr
 syntax:max tritonExpr:max noWs "[" "-" num "]" : tritonExpr
 -- A component of a tuple chosen by a named constant: `t[K]`.
 syntax:max tritonExpr:max noWs "[" ident "]" : tritonExpr
+-- The same with a computed constant: `t[(K - 1)]`.
+syntax:max tritonExpr:max noWs "[" "(" tritonExpr ")" "]" : tritonExpr
 -- An index of unit axes: any number of `:` and `None`, as Triton reads
 -- `x[:, None, :]`. A trailing comma is Python's one-entry tuple.
 syntax:max tritonExpr:max noWs "[" tritonIndex,+,? "]" : tritonExpr
@@ -589,6 +591,12 @@ syntax (name := tritonTargetTupleOfTuple) "(" (ident <|> "_") ", " (ident <|> "_
   "(" tritonExpr ", " tritonExpr (", " tritonExpr)* ")" : tritonStmt
 syntax (name := tritonTupleOfTuple) ident ", " ident (", " ident)* " = "
   "(" tritonExpr ", " tritonExpr (", " tritonExpr)* ")" : tritonStmt
+/-- A tuple in parentheses that stands in more of them: `((a, b))`. -/
+declare_syntax_cat tritonNestedTuple
+syntax (name := tritonNestedTupleValues) "(" tritonExpr ", " tritonExpr (", " tritonExpr)* ")" : tritonNestedTuple
+syntax (name := tritonNestedTupleOne) "(" tritonExpr "," ")" : tritonNestedTuple
+syntax (name := tritonNestedTupleMore) "(" tritonNestedTuple ")" : tritonNestedTuple
+syntax (name := tritonTupleBindNested) ident (", " ident)* " = " "(" tritonNestedTuple ")" : tritonStmt
 syntax (name := tritonPass) statementStart "pass" : tritonStmt
 /-- A docstring: Lean reads `"""text"""` as three strings. -/
 syntax (name := tritonDocstring) statementStart str+ : tritonStmt
