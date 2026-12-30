@@ -443,8 +443,8 @@ def lookupEnv (env : Env) (name : String) : MacroM (DInfo × SInfo) := do
   if envIsFinishedLoopIndex env name then
     Macro.throwError ("`" ++ name ++ "` was the index of a `range` loop that has ended; Triton leaves it undefined after the loop. Assign it before reading it")
   if envIsUnknownIndex env name then
-    Macro.throwError ("`" ++ name ++ "` is the index of more than one `tl.static_range` loop, and the DSL has no register \
-      for the number that Triton takes here. Give one of these loops another index name")
+    Macro.throwError ("`" ++ name ++ "`, the index of a `tl.static_range` loop, also gets a value from another loop or an assignment, \
+      and the DSL has no register for the one that Triton takes here. Use another name there")
   if envIsLostBlockPointer env name then
     Macro.throwError ("`" ++ name ++ "` is a block pointer that an `if` or a `while` loop assigned; Triton cannot compile a read of it here, except one whose result nothing uses, which it removes and the DSL does not. Make one block pointer and choose its offsets, or use it inside the branch")
   match env.find? (fun entry => entry.1 == name) with

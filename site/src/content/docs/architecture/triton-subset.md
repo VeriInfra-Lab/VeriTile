@@ -465,6 +465,8 @@ An operand of a type that Triton 3.7.1 rejects is rejected here as well
 - A condition is an integer, a Bool or a tensor, never a Python float: `if 1.5:`
   is rejected, and so is `if n / 2:` for a constexpr `n`. `and` and `or` give the operand at which Triton stops, so
   `if a > 0 and 0.0:` is rejected too, and `if 1.5 and a > 0:` is accepted.
+  `if n > 5 and 1.5:` on a constexpr `n` is a float for some values of `n` only:
+  the kernel is accepted and has no execution for these.
 - The condition of `tl.static_assert` must be known when the kernel is
   compiled. One on constexpr arguments stays in the kernel: for arguments
   that make it false Triton does not compile the kernel, and the kernel has no
@@ -820,7 +822,10 @@ the form written out):
   where the loop runs no iteration; after a `range` or `while` loop or a
   runtime `if` around the loop it has the number from before that statement.
   The index of a `range` loop is undefined after the loop, and reading it is
-  rejected.
+  rejected. Where a constexpr decides whether the loop runs (`if b:` around it,
+  or `for s in tl.static_range(n):`), the kernel is accepted if the name has a
+  value from before; it has no execution for the values with which the loop runs
+  (`tests/lean/PythonLogicAndIndices.lean`).
 - `for i in range(a, b, -c):` counts down from `a` by `c` while the
   index is above `b`, as Triton 3.7.1 lowers a negative constant step. A
   bound that is a signed value (`range(pid - 1)`, an int64 sum) gives a
@@ -1556,7 +1561,9 @@ Supported stores:
 - `tl.fma` on three bf16 or three fp16 operands is one fused operation at that
   type, as in Triton. Operands of different types are converted in the order
   Triton 3.7.1 converts them: the first two to their common type, then the
-  third with the first, then the third with the second. In
+  third with the first, then the third with the second. A constexpr integer
+  beside a float is converted from its own value; only two integers have an
+  integer type first. In
   `tl.fma(h, i, x)` with fp16 `h`, integer `i` and fp32 `x`, `i` is rounded
   to fp16 and then widened to fp32.
   `tl.fma` turns a Python literal into a tensor before promotion, so it is
@@ -2674,7 +2681,6 @@ is a reason to support it.
 | A variable that has one type before a run-time `if`, when both paths assign it the very same value of another type, as in `if A > 0: x = y`, `else: x = y` | Triton compares the two values before the types and finds nothing that the `if` changes. The DSL knows the types of the values and not that they are one. | `x = y` without the `if`, or another name |
 | A kernel that Triton compiles only if a named integer is outside int32, as `3000000000 * tl.where(c, 2, N)`, which needs an int64 `N` | The DSL reads a named integer as int32, and such a kernel has no value for a larger one. | `tl.cast(N, tl.int64)` |
 | `if n > 5:` on a constexpr name `n`, when only one of the two paths assigns a variable that is read after the `if` | Triton compiles the path that the value of `n` selects. One Lean definition covers every value of `n`. | assign the variable before the `if` too |
-| `if n > 5 and 1.5:` on a constexpr name `n`: a condition that is a Python float for some values of the names in it | Triton rejects the kernel for these values only. One Lean definition covers every value. | a comparison in place of the float |
 | `&`, `\|` and `^` of a Python integer that may be negative and is computed from the index of a `tl.static_range` loop with a named count or more than 64 iterations | The core language has these operations on natural numbers. The DSL computes them on written numbers and constexpr names, and in a loop that it writes out. | a number as the count |
 | A read of a block pointer after a runtime `if`, when a constexpr condition inside the `if` decides whether it is made there | Triton rejects the kernel for the values of the constant that make it there and compiles it for the others. One Lean definition covers both. | read the pointer inside the `if` |
 | `return` inside a `for` or `while` loop under a constexpr condition | Triton compiles the kernel for the values of the constant that leave the `return` out, and rejects it for the others. One Lean definition covers both. | leave the `return` out |

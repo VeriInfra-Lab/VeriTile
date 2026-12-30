@@ -369,7 +369,8 @@ partial def annotateLoadStorage (regions : Inference.RegionDTypes) (raw : Syntax
   | _ => return raw
 
 /-- A Bool offset of a pointer is 0 or 1: Triton 3.7.1 extends an offset of an
-unsigned type or of int1 with zeros. -/
+unsigned type or of int1 with zeros. Python's `False` is 0; `True` is an int1 number, which
+is -1 there, and stays without a value. -/
 partial def annotateBoolOffsets (env : Env) (raw : Syntax) : MacroM Syntax := withRef raw do
   let raw ← match raw with
     | .node info kind args => pure (.node info kind (← args.mapM (annotateBoolOffsets env)))
@@ -378,13 +379,16 @@ partial def annotateBoolOffsets (env : Env) (raw : Syntax) : MacroM Syntax := wi
     (Inference.pointerElementType? (Inference.pointersInForce env) e).isSome
   let isBool (e : TSyntax `tritonExpr) : MacroM Bool := do
     return operandInteger? env ⟨← annotateLoadStorage (Inference.pointersInForce env) e.raw⟩ == some .bool
+  let isFalse (e : TSyntax `tritonExpr) : Bool := boolLiteralSyntax env e && literalTruth? e == some Bool.false
   if let `(tritonStmt| $p:ident += $offset:tritonExpr) := (⟨raw⟩ : TSyntax `tritonStmt) then
     unless isPointer (← `(tritonExpr| $p:ident)) do return raw
+    if isFalse offset then return (← withRef raw `(tritonStmt| $p:ident += 0)).raw
     unless ← isBool offset do return raw
     return (← withRef raw `(tritonStmt| $p:ident += ($offset:tritonExpr).to(tl.int32))).raw
   match (⟨raw⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| $p:tritonExpr + $offset:tritonExpr) =>
       unless isPointer p do return raw
+      if isFalse offset then return (← withRef raw `(tritonExpr| $p:tritonExpr + 0)).raw
       unless ← isBool offset do return raw
       return (← withRef raw `(tritonExpr| $p:tritonExpr + ($offset:tritonExpr).to(tl.int32))).raw
   | _ => return raw
@@ -1652,8 +1656,26 @@ def choiceConditions (env : Env) (st : TSyntax `tritonStmt) : List (TSyntax `tri
 them each operation whose type depends on one is a statement of its own first. -/
 def maxStatementConditions : Nat := 2
 
-/-- The most conditions that are tried where a choice may not be what is wrong. -/
-def maxTriedConditions : Nat := 6
+/-- The most paths that are tried where a choice may not be what is wrong. -/
+def maxTriedPaths : Nat := 64
+
+/-- The paths through the choices on constexprs in the head of a statement, or more: a chain
+of `n` choices, each under the other branch of the one before, has `n + 1` of them, and `n`
+choices side by side have `2 ^ n`. One condition decides its choices together. -/
+def choicePathCount (env : Env) (st : TSyntax `tritonStmt) : Nat :=
+  let rec paths (fuel : Nat) (raw : Syntax) : Nat := match fuel with
+    | 0 => maxTriedPaths + 1
+    | fuel + 1 =>
+        let below (raw : Syntax) : Nat := raw.getArgs.foldl (init := 1) fun count part => count * paths fuel part
+        match (⟨raw⟩ : TSyntax `tritonExpr) with
+        | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
+            if staticConditionSyntax env c || compileTimeConstant env c then
+              paths fuel c.raw * (paths fuel a.raw + paths fuel b.raw)
+            else below raw
+        | _ => below raw
+  let conditions := (choiceConditions env st).length
+  let written := (statementHead st.raw).foldl (init := 1) fun count part => count * paths 1000 part
+  if conditions ≤ maxTriedPaths.log2 then min written (2 ^ conditions) else written
 
 /-- A statement with choices on constexprs, for each value of one condition: that of the
 choice at `choice?` where it is given, or the first. Triton compiles only the chosen

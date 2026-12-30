@@ -396,6 +396,15 @@ partial def expandArith (expandExpr : ExprExpander) (env : Env) (ctx : String) (
     return ← again a2 b2
   let a' ← antiquoteBesideNarrow b' a a'
   let b' ← antiquoteBesideNarrow a' b b'
+  -- The index of a `tl.static_range` loop, and Python arithmetic on it, is a Python integer,
+  -- which Triton converts to the type of a narrow float beside it.
+  let narrow (e : EOut) : Bool := e.dtype == .fp16 || e.dtype == .bf16
+  let index (stx : TSyntax `tritonExpr) (e : EOut) : Bool :=
+    (e.dtype == .nat || e.dtype == .int) && certainPythonInteger env stx
+  let atType (stx : TSyntax `tritonExpr) (beside : EOut) : MacroM (TSyntax `tritonExpr) :=
+    if beside.dtype == .fp16 then `(tritonExpr| tl.cast($stx, tl.float16)) else `(tritonExpr| tl.cast($stx, tl.bfloat16))
+  if narrow a' && index b b' then return ← again a (← atType b a')
+  if narrow b' && index a a' then return ← again (← atType a b') b
   let a' ← pythonDoubleBeside64 b' a'
   let b' ← pythonDoubleBeside64 a' b'
   -- A `tl.static_range` index is a Python integer. Its arithmetic with a
@@ -1460,6 +1469,15 @@ partial def expandMinMax (expandExpr : ExprExpander) (env : Env) (ctx : String) 
   -- Python's `min` and `max` give one of the two, a Bool or a number.
   let python := ctx == "min" || ctx == "max"
   let mixed := pythonBoolean env a != pythonBoolean env b
+  -- Of two written values Python gives the first, unless the second is the greater or the
+  -- smaller one.
+  let written? (e : TSyntax `tritonExpr) : Option (Int × Nat) :=
+    if boolLiteralSyntax env e then (literalTruth? e).map fun value => (if value then 1 else 0, 1)
+    else (pythonConstant? e).map (·.2)
+  if python then
+    if let (some (n₁, d₁), some (n₂, d₂)) := (written? a, written? b) then
+      let second := if ctx == "max" then n₂ * d₁ > n₁ * d₂ else n₂ * d₁ < n₁ * d₂
+      return ← expandExpr env (if second then b else a)
   if python && ((boolLiteralSyntax env a && writtenConstant env b) || (writtenConstant env a && boolLiteralSyntax env b) ||
       (mixed && (pythonBoolean env a || writtenConstant env a) && (pythonBoolean env b || writtenConstant env b))) then
     Macro.throwError s!"{ctx}: Python computes this value of a Bool and a number before the kernel exists; write the value"
@@ -2727,10 +2745,11 @@ partial def expandComputeFull (expandExpr : ExprExpander) (env : Env)
     let filled ← expandFull expandExpr env dims v (dtypeHint := some (← expandDType dt))
     -- fp64 shares the real register with fp32: the record tells them apart.
     return if filled.dtype == .real then { filled with computeDType? := some .real } else filled
-  -- A Python float is a double: each one of a choice fills an fp64 tensor as such.
-  if double then
-    if let some (a, c, b) := Constants.choiceParts? v then
-      if staticConditionSyntax env c && (indexNeedsFit.choices v).any floatConstantSyntax then
+  -- A Python float is a double: each one of a choice fills an fp64 tensor as such. A Python
+  -- integer is converted to the type of the tensor, and so is each one of a choice.
+  if let some (a, c, b) := Constants.choiceParts? v then
+    if staticConditionSyntax env c || compileTimeConstant env c then
+      if certainPythonInteger env v || (double && (indexNeedsFit.choices v).any floatConstantSyntax) then
         return ← expandExpr env (← `(tritonExpr|
           (tl.full([$dims,*], $a, $dt:tritonDType) if $c else tl.full([$dims,*], $b, $dt:tritonDType))))
   let v := (← namedPythonNumber? env v).getD v
@@ -3123,10 +3142,15 @@ partial def descriptorOffsets (address : Syntax) : List (TSyntax `tritonExpr) :=
   | `(tritonExpr| (tl.to_tensor($offset).to(tl.int64) + tl.arange(0, $_).to(tl.int64))) => [offset]
   | _ => address.getArgs.toList.flatMap descriptorOffsets
 
+/-- What a check of an offset calls it. -/
+def descriptorOffset : String := "an offset"
+
 /-- Triton 3.7.1 takes scalars for the offsets, the shape and the strides of a tensor
 descriptor, also no tensor with one lane. -/
 def checkDescriptorScalar (expandExpr : ExprExpander) (env : Env) (ctx what : String)
     (e : TSyntax `tritonExpr) : MacroM Unit := withRef e do
+  if what == descriptorOffset && pythonBoolean env e then
+    Macro.throwErrorAt e (ctx ++ ": " ++ what ++ " must be an integer; Triton rejects a Python bool")
   if (pythonConstant? e).isSome || certainPythonInteger env e || pythonBoolean env e then return
   unless (← expandExpr env e).shape.eq SInfo.scalar do
     Macro.throwErrorAt e (ctx ++ ": " ++ what ++ " must be a scalar; Triton rejects a tensor")
@@ -3135,7 +3159,7 @@ def checkDescriptorOffsets (expandExpr : ExprExpander) (env : Env) (ctx : String
     MacroM Unit := do
   let offsets := descriptorOffsets address
   if offsets.isEmpty then Macro.throwError (ctx ++ ": internal error: the address has no offset")
-  for offset in offsets do checkDescriptorScalar expandExpr env ctx "an offset" offset
+  for offset in offsets do checkDescriptorScalar expandExpr env ctx descriptorOffset offset
 
 /-- A tensor-descriptor `load` or `gather`, already written as the masked
 load of the block's lanes. Triton 3.7.1 reads zero outside the tensor; the

@@ -408,7 +408,7 @@ def isLabel (args : Array Syntax) (i : Nat) : Bool :=
 Python gives `a and b` the value of `a` where that is false and of `b` otherwise, so
 `b and 2.5` is 2.5 or False. `writeLogic` writes the value as the conditional
 expression that it is, once one of the operands is a number. A condition is only read
-for its truth, which `and` of Bools has too, and stays. -/
+for its truth, which `and` of Bools has too, and stays, unless its value may be a float. -/
 
 /-- What `writeLogic` knows about the names at a statement. -/
 structure Names where
@@ -467,14 +467,38 @@ partial def valueKind? (names : Names) (e : TSyntax `tritonExpr) : MacroM (Optio
       let some x ← number? names.kinds e | return some .mixed
       return some (if x.kind == .real then .float else .integer)
 
-/-- The operands of a chain of one operator. -/
-partial def logicOperands (isAnd : Bool) (e : TSyntax `tritonExpr) : List (TSyntax `tritonExpr) :=
+/-- Whether an operand of `and` and `or` or a branch of a choice in `e` is a Python float. -/
+partial def mayBeFloat (names : Names) (e : TSyntax `tritonExpr) : MacroM Bool := do
   match e with
-  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) =>
-      if isAnd then logicOperands isAnd a ++ logicOperands isAnd b else [e]
-  | `(tritonExpr| $a:tritonExpr or $b:tritonExpr) =>
-      if isAnd then [e] else logicOperands isAnd a ++ logicOperands isAnd b
-  | _ => [e]
+  | `(tritonExpr| ($e:tritonExpr)) => mayBeFloat names e
+  | `(tritonExpr| not $_:tritonExpr) => return Bool.false
+  | `(tritonExpr| $a:tritonExpr and $b:tritonExpr) | `(tritonExpr| $a:tritonExpr or $b:tritonExpr)
+  | `(tritonExpr| ($a:tritonExpr if $_:tritonExpr else $b:tritonExpr)) =>
+      return (← mayBeFloat names a) || (← mayBeFloat names b)
+  | _ => return (← valueKind? names e) == some .float
+
+/-- A chain of one operator with `write` applied to each operand, and the written operands
+in order. Parentheses around a part of the chain change no value. -/
+partial def writeOperands (isAnd : Bool) (write : Syntax → MacroM Syntax) (raw : Syntax) :
+    MacroM (Syntax × Array (TSyntax `tritonExpr)) := do
+  let pair (inChain : Bool) : MacroM (Syntax × Array (TSyntax `tritonExpr)) := do
+    unless inChain do
+      let written ← write raw
+      return (written, #[⟨written⟩])
+    let (first, before) ← writeOperands isAnd write raw[0]
+    let (second, after) ← writeOperands isAnd write raw[2]
+    return (raw.setArgs #[first, raw[1], second], before ++ after)
+  let rec isChain (e : TSyntax `tritonExpr) : Bool := match e with
+    | `(tritonExpr| ($inner:tritonExpr)) => isChain inner
+    | `(tritonExpr| $_:tritonExpr and $_:tritonExpr) => isAnd
+    | `(tritonExpr| $_:tritonExpr or $_:tritonExpr) => !isAnd
+    | _ => Bool.false
+  match (⟨raw⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| ($inner:tritonExpr)) =>
+      unless isChain inner do return ← pair Bool.false
+      let (written, operands) ← writeOperands isAnd write inner.raw
+      return (raw.setArgs (raw.getArgs.set! 1 written), operands)
+  | e => pair (isChain e)
 
 /-- A constexpr Bool as an operand of `and` and `or`, where a bare name is a variable. -/
 partial def namedBool (names : Names) (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
@@ -521,7 +545,8 @@ def joined (isAnd : Bool) (operands : List (TSyntax `tritonExpr)) : MacroM (TSyn
 
 /-- The value of `and` (`isAnd`) or `or` of `operands`, some of them Python values
 (`visit_BoolOp`): the first Python value that decides, and otherwise the tensors joined,
-or the last Python value where there is no tensor. -/
+or the last Python value where there is no tensor. Operands in a row that give the same
+value where they decide are one condition. -/
 partial def logicValue (names : Names) (isAnd : Bool) (operands : List (TSyntax `tritonExpr))
     (tensors : List (TSyntax `tritonExpr) := []) : MacroM (TSyntax `tritonExpr) := do
   let e :: rest := operands | return ← joined isAnd tensors
@@ -529,7 +554,17 @@ partial def logicValue (names : Names) (isAnd : Bool) (operands : List (TSyntax 
   if rest.isEmpty && tensors.isEmpty then return e
   if let some holds := literalTruth? e then
     return ← if holds == isAnd then logicValue names isAnd rest tensors else pure e
-  let test ← if kind == .bool then pure e else truthOf names e
+  let mut tests := [← if kind == .bool then pure e else truthOf names e]
+  let mut rest := rest
+  -- The last operand is a value and no test, unless a tensor stands before it.
+  while kind == .bool || (isAnd && kind != .mixed) do
+    let next :: later := rest | break
+    if (later.isEmpty && tensors.isEmpty) || (literalTruth? next).isSome then break
+    unless (← valueKind? names next) == some kind do break
+    tests := tests ++ [← if kind == .bool then pure next else truthOf names next]
+    rest := later
+  let together ← joined isAnd tests
+  let test ← if tests.length == 1 then pure together else `(tritonExpr| ($together:tritonExpr))
   let other ← logicValue names isAnd rest tensors
   if isAnd then
     let decided ← match kind with
@@ -570,7 +605,7 @@ partial def writeLogic (names : Names) (suites : Bool) (raw : Syntax) (truth : B
     MacroM Syntax := withRef raw do
   let e : TSyntax `tritonExpr := ⟨raw⟩
   let word (raw : Syntax) : String := if raw.isAtom then raw.getAtomVal.trimAscii.toString else ""
-  let below (raw : Syntax) (truth : Bool) : MacroM Syntax := do
+  let below (names : Names) (raw : Syntax) (truth : Bool) : MacroM Syntax := do
     let args := raw.getArgs
     let mut out := args
     let inRange := args.any fun arg => ["range(", "tl.range("].contains (word arg)
@@ -580,7 +615,9 @@ partial def writeLogic (names : Names) (suites : Bool) (raw : Syntax) (truth : B
       if ["range(", "tl.range("].contains before || (before == "," && inRange) then
         out := out.set! i (← boundsOf names (← writeLogic names suites args[i]! Bool.false))
         continue
-      let truth := truth || ["if", "elif", "while", "tl.if", "not", "tl.static_assert("].contains before
+      -- Triton rejects a Python float as a condition, so the choices that give one stay.
+      let truth ← if ["if", "elif", "while", "tl.if"].contains before then pure !(← mayBeFloat names ⟨args[i]!⟩)
+        else pure (truth || ["not", "tl.static_assert("].contains before)
       out := out.set! i (← writeLogic names suites args[i]! truth)
     return raw.setArgs out
   match e with
@@ -589,22 +626,24 @@ partial def writeLogic (names : Names) (suites : Bool) (raw : Syntax) (truth : B
       return if written == inner.raw then raw else raw.setArgs (raw.getArgs.set! 1 written)
   | `(tritonExpr| $_:tritonExpr and $_:tritonExpr) | `(tritonExpr| $_:tritonExpr or $_:tritonExpr) =>
       let isAnd := word raw[1] == "and"
-      let written := (⟨← below raw truth⟩ : TSyntax `tritonExpr)
-      let operands := logicOperands isAnd written
+      -- The operands are written once each, and the chain is read as a whole.
+      let (written, operands) ← writeOperands isAnd (writeLogic names suites · truth) raw
+      let operands := operands.toList
       let kinds ← operands.mapM (valueKind? names)
       if truth then
         -- One tensor beside Python values is the value, and one of numbers is compared with zero.
-        unless (kinds.filter (·.isNone)).length == 1 && kinds.length > 1 do return written.raw
+        unless (kinds.filter (·.isNone)).length == 1 && kinds.length > 1 do return written
         if (operands.zip kinds).all (fun (e, kind) => kind == some .bool || (kind.isNone && names.boolTensor? e != some Bool.false)) then
-          return written.raw
+          return written
         return (← joined isAnd (← operands.mapM (truthOf names))).raw
       let tensors := (operands.zip kinds).filterMap fun (e, kind) => if kind.isNone then some (names.boolTensor? e) else none
-      if tensors.length == operands.length || tensors.contains none then return written.raw
+      if tensors.length == operands.length || tensors.contains none then return written
       if kinds.all (fun kind => kind.isNone || kind == some .bool) && !tensors.contains (some Bool.false) then
-        return written.raw
+        return written
       return (← logicValue names isAnd operands).raw
   | `(tritonExpr| not $_:tritonExpr) =>
-      let written ← below raw Bool.false
+      -- Triton rejects `not` of an integer tensor, which is not compared with zero here.
+      let written ← below { names with tensorTruth? := fun _ => return none } raw Bool.false
       if truth then return written
       -- As a value it needs Bools.
       let operand : TSyntax `tritonExpr := ⟨written[1]⟩
@@ -612,12 +651,12 @@ partial def writeLogic (names : Names) (suites : Bool) (raw : Syntax) (truth : B
       let test ← truthOf names operand
       return (← `(tritonExpr| not $test:tritonExpr)).raw
   | `(tritonExpr| ($_:tritonExpr if $_:tritonExpr else $_:tritonExpr)) =>
-      let written := (⟨← below raw truth⟩ : TSyntax `tritonExpr)
+      let written := (⟨← below names raw truth⟩ : TSyntax `tritonExpr)
       let some (a, c, b) := choiceParts? written | return written.raw
       unless (← valueKind? names written) == some .mixed do return written.raw
       if let some holds := literalTruth? c then return (if holds then a else b).raw
       return (← if truth then truthOf names written else pure written).raw
-  | _ => below raw Bool.false
+  | _ => below names raw Bool.false
 
 /-- Replace each largest expression that Python evaluates to another value
 than the kernel operations, and give a name of type `Int` or `ℝ` its type; a

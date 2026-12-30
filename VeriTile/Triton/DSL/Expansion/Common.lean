@@ -442,10 +442,13 @@ partial def pythonConstant? : TSyntax `tritonExpr → Option (Bool × Int × Nat
       if ← literalTruth? c then pythonConstant? a else pythonConstant? b
   | _ => none
 where
+  /-- One of the two, unless it is a Bool. -/
   extremum (a b : TSyntax `tritonExpr) (first : Int → Int → Bool) : Option (Bool × Int × Nat) := do
-    let (floatA, n₁, _) ← pythonConstant? a
-    let (floatB, n₂, _) ← pythonConstant? b
-    if floatA || floatB then none else some (Bool.false, if first n₁ n₂ then n₁ else n₂, 1)
+    let (floatA, n₁, _) ← number a
+    let (floatB, n₂, _) ← number b
+    if floatA || floatB then none
+    else if (truth (if first n₁ n₂ then a else b)).isSome then none
+    else some (Bool.false, if first n₁ n₂ then n₁ else n₂, 1)
   integers (a b : TSyntax `tritonExpr) : Option (Int × Int) := do
     let (floatA, n₁, _) ← pythonConstant? a
     let (floatB, n₂, _) ← pythonConstant? b
@@ -1195,6 +1198,12 @@ def undecidedConditionKey (name : String) : String := "condition that decides th
 def undecidedPathPrefix (holds : Bool) : String :=
   if holds then "where the condition holds: " else "where the condition does not hold: "
 
+/-- Whether an entry says that the value of a variable from before it can no longer be read
+as it stands. Such an entry holds until the next binding of the variable, also with the
+entries of other variables in between. -/
+def isLossRecord (entry : String × DInfo × SInfo × Option DInfo) (name : String) : Bool :=
+  [finishedLoopIndexKey name, unknownIndexKey name, staleIndexKey name, lostBlockPointerKey name].contains entry.1
+
 /-- The newest binding of a variable, with the records in front of it. -/
 def newestBinding (env : Env) (name : String) : Env :=
   go env []
@@ -1204,7 +1213,7 @@ where
     | entry :: rest, records =>
         if entry.1 == name then (entry :: records).reverse
         else if entry.1.endsWith (": " ++ name) then go rest (entry :: records)
-        else go rest []
+        else go rest (records.filter (isLossRecord · name))
 
 /-- A new binding of `name` with that record. It keeps the binding that `name` has where
 `condition` holds, in `thenEnv`, and where it does not, in `elseEnv`: a statement that
@@ -1278,9 +1287,22 @@ def onEachPath {α : Type} (condition : Syntax) (check : Bool → MacroM α) : M
       | other => throw other
   return (← path Bool.true, ← path Bool.false)
 
+/-- The variables that a `range` loop in `new` left undefined: it may have no other entry
+there. -/
+def finishedIndices (new : Env) : List String :=
+  let key := finishedLoopIndexKey ""
+  ((new.filter (·.1.startsWith key)).map fun entry => (entry.1.drop key.length).toString).eraseDups
+
+/-- Whether a `range` loop has left its index undefined on only one of two paths. -/
+def finishedOnOnePath (thenEnv elseEnv : Env) : Bool :=
+  (finishedIndices (thenEnv ++ elseEnv)).any fun name =>
+    envIsFinishedLoopIndex thenEnv name != envIsFinishedLoopIndex elseEnv name
+
 /-- Whether two paths of an `if` on a compile-time condition leave a variable
-with different types: integers, floats, a Bool beside a number, other shapes. -/
+with different types: integers, floats, a Bool beside a number, other shapes. The index of
+a `range` loop that only one path has ended is undefined after that path. -/
 def leavesUndecidedVariable (thenEnv elseEnv : Env) (name : String) : Bool :=
+  if envIsFinishedLoopIndex thenEnv name != envIsFinishedLoopIndex elseEnv name then Bool.true else
   if undecidedVariable thenEnv name || undecidedVariable elseEnv name then
     -- Another condition may decide the type in the same way on both paths.
     let same (a b : String × DInfo × SInfo × Option DInfo) : Bool :=

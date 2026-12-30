@@ -181,6 +181,10 @@ def emitAssign (site : StatementSite) (dest : Ident) (e' : EOut) : MacroM (TSynt
     (dest.getId.toString, e'.dtype, e'.shape, e'.computeDType?) :: site.env,
     e'.computeTerm.isSome)
 
+/-- A Python float written in the kernel, or a choice of such floats. -/
+partial def choosesFloats (e : TSyntax `tritonExpr) : Bool :=
+  floatConstantSyntax e || (Constants.choiceParts? e).any fun (a, _, b) => choosesFloats a && choosesFloats b
+
 /-- The value of an assignment to `dest`. -/
 def expandAssignment (site : StatementSite) (dest : Ident) (e : TSyntax `tritonExpr) : MacroM EOut := do
   -- This source operation must be materialized in a Bool register before
@@ -229,7 +233,7 @@ def expandAssignment (site : StatementSite) (dest : Ident) (e : TSyntax `tritonE
       return ← site.expandExpr site.env e
     -- A value of a floating type stays floating, whether it reads a floating
     -- variable or makes a floating tensor itself.
-    let floating ← if hasFloatingRegister site.env e.raw then pure Bool.true
+    let floating ← if hasFloatingRegister site.env e.raw || choosesFloats e then pure Bool.true
       else try pure (← floatingType? site.env e).isSome catch _ => pure Bool.false
     if floating then
       let inferred ← site.expandExpr site.env e
@@ -255,7 +259,7 @@ def expandAssignment (site : StatementSite) (dest : Ident) (e : TSyntax `tritonE
       let inferred ← site.expandExpr site.env e
       if inferred.dtype == DInfo.ptr then return inferred
     -- The name may hold an integer elsewhere and a Bool from here on.
-    if operandInteger? site.env e == some .bool then return ← site.expandExpr site.env e
+    if operandInteger? site.env e == some .bool || boolLiteralSyntax site.env e then return ← site.expandExpr site.env e
     return ← site.expandIntExpectedExpr site.env e
   -- Propagate a signed register learned from a typed load, even when a
   -- later address use caused the preliminary scan to request Nat. Pointer
@@ -277,6 +281,8 @@ def expandAssignment (site : StatementSite) (dest : Ident) (e : TSyntax `tritonE
       -- A floating value that an address converts stays one: `P + e.to(tl.int32)`.
       if [DInfo.fp32, .fp16, .bf16].contains own.dtype || own.dtype == .real && own.computeTerm.isSome then
         return own
+    -- What Python makes no integer is none, whatever uses the name later.
+    if choosesFloats e || boolLiteralSyntax site.env e then return ← site.expandExpr site.env e
     if certainPythonInteger site.env e then
       try return ← site.expandNatExpectedExpr site.env e
       catch _ => return ← site.expandIntExpectedExpr site.env e

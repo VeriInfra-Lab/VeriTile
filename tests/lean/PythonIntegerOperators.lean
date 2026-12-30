@@ -408,12 +408,15 @@ def floatAfterTensor (L : RegionName) (a : Int) : ComputeKernel := triton (L : *
       tl.store(L, 1)
 }
 
-/-- error: this condition is a Python float for some values of the constexpr names in it, and Triton rejects it then; the DSL needs a condition that never is one. Write a comparison -/
-#guard_msgs (error) in
+/-- For `n` above 5 the condition is 1.5, which Triton rejects: that path does not run. -/
 def floatForSomeNames (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   if n > 5 and 1.5:
       tl.store(L, 1)
 }
+
+example (L : RegionName) (n : Nat) : (floatForSomeNames L n).body =
+    [.ifThenElse (.gt .nat .nil (.constNat n) (.constNat 5))
+      [.ifThen (.lt .nat .nil (.natRequire (.constBool Bool.false) (.constNat 1)) (.constNat 0)) []] []] := rfl
 
 /-! ## A name after the index of a loop -/
 

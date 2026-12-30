@@ -1044,7 +1044,9 @@ partial def expandIteFromCond (env : Env) (c' : EOut)
         let bCast ← expandNatToIntBranch b b'
         pure (aCast, bCast)
   if static && storageCarrier a'.dtype != storageCarrier b'.dtype then
-    Macro.throwError s!"conditional expression: one value is {a'.dtype.shown} and the other {b'.dtype.shown}. Triton \
+    let shown (e : TSyntax `tritonExpr) (out : EOut) : String :=
+      if (pythonIntegerLiteralValue? e).isSome then "an integer" else out.dtype.shown
+    Macro.throwError s!"conditional expression: one value is {shown a a'} and the other {shown b b'}. Triton \
       compiles only the one that the constexprs choose, and the DSL needs one type for every value of them; convert one of them"
   ensureSameDType a'.dtype b'.dtype "conditional expression"
   let (_, target) ← broadcastTerm a'.shape b'.shape "conditional expression branches"
@@ -1196,7 +1198,9 @@ partial def joinRuntimeBranchEnv (ctx : String) (base thenEnv elseEnv : Env)
   let mut joined : List String := []
   let mut integerJoined : List String := []
   let perProgram := if constant then pointersThatDiffer base thenEnv elseEnv else []
-  let mut undecided : List String := []
+  let mut undecided : List String := if !constant then [] else
+    (finishedIndices (thenNew ++ elseNew)).filter fun name =>
+      !names.contains name && mayBeUndecided name && leavesUndecidedVariable thenEnv elseEnv name
   for name in names do
     if undecidedVariable thenEnv name || undecidedVariable elseEnv name ||
         (constant && mayBeUndecided name && leavesUndecidedVariable thenEnv elseEnv name) then
@@ -1534,7 +1538,8 @@ partial def mergeStaticBranchEnv (condition : TSyntax `tritonExpr) (base thenEnv
   -- separately by `expandStmts`, so this is not a runtime dtype join.
   let merged := thenEnv.take (thenEnv.length - base.length) ++
     elseEnv.take (elseEnv.length - base.length) ++ base
-  let assigned := ((merged.take (merged.length - base.length)).map (·.1)).eraseDups.filter fun name =>
+  let new := merged.take (merged.length - base.length)
+  let assigned := (new.map (·.1) ++ finishedIndices new).eraseDups.filter fun name =>
     (name.splitOn ": ").length == 1 && mayBeUndecided name
   let merged := markUndecidedVariables condition thenEnv elseEnv
     (assigned.filter (leavesUndecidedVariable thenEnv elseEnv)) merged
@@ -2362,14 +2367,44 @@ partial def integerBounds (env : Env) (lo hi : TSyntax `tritonExpr) :
   let some (.tensor signed width) := (type? lo).bind fun a => (type? hi).bind (promoteTensorTypes a) | return (lo, hi)
   let common ← integerDTypeSyntax signed width
   let convert (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
-    let tensor ← if unwritten e then `(tritonExpr| tl.__python_integer($e, tl.int32)) else pure e
+    let tensor ← if !unwritten e then pure e
+      -- Beside a 64-bit type the common type holds an int64 as well.
+      else if width == 64 then `(tritonExpr| tl.__python_integer($e, tl.int64))
+      else `(tritonExpr| tl.__python_integer($e, tl.int32))
     if !signed && (← negative e) then `(tritonExpr| tl.cast($tensor, $common:tritonDType)) else return tensor
   return (← convert lo, ← convert hi)
+
+/-- The factors of `tl.fma(x, y, z)`, one a signed tensor of at most 32 bits and one a natural
+constexpr `r`. `r` is an int32, uint32, int64 or uint64 tensor, the first that holds it, and
+only as a uint32 one it changes a negative number of the tensor before both are converted
+to the type of the float `z`. -/
+partial def signedBesideNatural? (env : Env) (x y z : TSyntax `tritonExpr) :
+    MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
+  let natural (e : TSyntax `tritonExpr) : MacroM Bool := do
+    return operandInteger? env e == some .python && (literalInteger? e).isNone && (← namedPythonInteger? env e).any (·.2)
+  let signed (e : TSyntax `tritonExpr) : Bool := match operandInteger? env e with
+    | some (.tensor Bool.true width) => width ≤ 32
+    | _ => Bool.false
+  let some type ← (do
+    if floatConstantSyntax z || (namedPythonFloat? z).isSome then return some (← `(tritonDType| tl.float32))
+    match ← floatingType? env z with
+    -- An integer beside bf16 makes both fp32.
+    | some (0, _) => return some (← `(tritonDType| tl.float32))
+    | other => return other.map (·.2)) | return none
+  let tensor (e r : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) :=
+    `(tritonExpr| (tl.cast(tl.cast($e, tl.uint32), $type:tritonDType) if $r >= 2147483648 and $r < 4294967296
+      else tl.cast($e, $type:tritonDType)))
+  let number (r : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) :=
+    `(tritonExpr| tl.cast(tl.__python_integer($r, tl.int64), $type:tritonDType))
+  if signed x && (← natural y) then return some (← tensor x y, ← number y)
+  if signed y && (← natural x) then return some (← number x, ← tensor y x)
+  return none
 
 /-- The operands of `tl.fma(x, y, z)` converted as Triton 3.7.1 converts them:
 each is a tensor first, then `x` and `y` are promoted, then `z` with each. So
 an integer `x` beside an fp16 `y` is rounded to fp16 even when `z` is fp32, and -1 beside
-an unsigned `y` is a large number. A constexpr integer is an int32 tensor.
+an unsigned `y` is a large number (`integerBounds`). A constexpr integer has the integer
+type that holds it, so beside a float it is converted from its own value.
 `none` for the operands `expandFma` converts itself. -/
 partial def promoteFma? (env : Env) (x y z : TSyntax `tritonExpr) :
     MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
@@ -2378,29 +2413,29 @@ partial def promoteFma? (env : Env) (x y z : TSyntax `tritonExpr) :
     if (operandInteger? env e).isSome || boolLiteralSyntax env e then return some 0
     if floatConstantSyntax e || (namedPythonFloat? e).isSome then return some 3
     return (← floatingType? env e).map (·.1 + 1)
-  let tensor (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) :=
-    if operandInteger? env e == some .python && (literalInteger? e).isNone then `(tritonExpr| tl.__python_integer($e, tl.int32))
-    else pure e
   let written := (x, y, z)
-  let (x, y) ← integerBounds env (← tensor x) (← tensor y)
-  let z ← tensor z
+  let (x, y) ← match ← signedBesideNatural? env x y z with
+    | some converted => pure converted
+    | none => integerBounds env x y
   let unchanged := if (x, y, z) == written then none else some (x, y, z)
   let some rx ← rank x | return unchanged
   let some ry ← rank y | return unchanged
   let some rz ← rank z | return unchanged
   let ranks := [(x, rx), (y, ry), (z, rz)]
   let integerTensor := ranks.any fun (e, r) => r == 0 && !isPythonNumber env e
+  let constexpr := ranks.any fun (e, r) => r == 0 && isPythonNumber env e && (literalInteger? e).isNone && !boolLiteralSyntax env e
   let narrow := ranks.any fun (_, r) => r == 1 || r == 2
   let written := ranks.any fun (e, r) => r == 3 && isPythonNumber env e
   let named := ranks.any fun (e, _) => (namedPythonFloat? e).isSome
   let boolean := ranks.any fun (e, _) => boolLiteralSyntax env e
   let double := ranks.any (·.2 == 4)
-  unless (integerTensor && (narrow || written)) || boolean || (named && narrow) || (double && ranks.any (·.2 != 4)) do return unchanged
+  unless (integerTensor && (narrow || written)) || constexpr || boolean || (named && narrow) || (double && ranks.any (·.2 != 4)) do return unchanged
   let join (r s : Nat) : Option Nat :=
     if r == 0 && s == 0 then none
     else if (r == 0 && s == 1) || (r == 1 && s == 0) then some 3
     else some (max r s)
-  let some first := join rx ry | return unchanged
+  -- Two integers meet the type of `z`.
+  let some first := join rx ry <|> (if constexpr then join 0 rz else none) | return unchanged
   let some second := join rz first | return unchanged
   let step (e : TSyntax `tritonExpr) (source target : Nat) : MacroM (TSyntax `tritonExpr) := do
     if source == target then return e
