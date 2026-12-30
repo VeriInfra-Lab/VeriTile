@@ -15,7 +15,7 @@ def expOfInteger : ComputeKernel := triton { y = tl.exp(1) }
 
 def expOfFloat : ComputeKernel := triton { y = tl.exp(1.0) }
 
-/-- error: Triton rejects tl.math.sqrt on the Python integer `K`: it needs fp32 or fp64; Triton rejects the kernel in every other case too -/
+/-- error: Triton rejects tl.math.sqrt on the Python integer `K`: it needs fp32 or fp64. This is so if `K` lies between 0 and 18446744073709551615; Triton rejects the kernel in every other case too -/
 #guard_msgs in
 def sqrtOfConstant (K : Nat) : ComputeKernel := triton { y = tl.sqrt(K) }
 

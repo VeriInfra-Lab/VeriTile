@@ -167,12 +167,58 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
 
 /-! ## The dtype of an expression -/
 
--- Triton compiles this. The DSL says that the limit is its own.
-/-- error: the dtype of an expression is not supported: give the value a name, and read the dtype of the name -/
+-- Brackets mean nothing in a dtype, and the walk knows the type of an expression.
+example (X H : RegionName) (a : Int) : ComputeKernel := triton (X : *fp32, H : *fp16, A : i32 := a) {
+  f = tl.load(X)
+  t = (f, A)
+  tl.store(X, tl.load(H).to((X.dtype.element_ty)))
+  tl.store(X, tl.load(H).to(((X)).dtype.element_ty))
+  tl.store(X, tl.load(H).to((X + 1).dtype.element_ty))
+  tl.store(X, tl.load(H).to((X.type.element_ty)))
+  tl.store(X, tl.load(H).to((X).type.element_ty))
+  tl.store(X, tl.load(H).to(((f.dtype))))
+  tl.store(X, tl.load(H).to((f).dtype))
+  tl.store(X, tl.load(H).to((f * f + 1).dtype))
+  tl.store(X, tl.load(H).to((-f).dtype))
+  tl.store(X, tl.load(H).to((A * 2.5).dtype))
+  tl.store(X, tl.load(H).to(t[0].dtype))
+  tl.store(X, tl.load(H).to((t[0]).dtype))
+  tl.store(X, tl.load(H).to(dtype=(f.dtype)))
+  tl.store(X, tl.sum(tl.zeros((4,), dtype=(X.dtype.element_ty)), axis=0))
+}
+
+-- Triton compiles these. The DSL says that the limit is its own.
+/-- error: the dtype of `(A + 1)` is not supported: it is int32, and the DSL reads the dtype of a float only; give the value a name, and read the dtype of the name -/
+#guard_msgs in
+example (X H : RegionName) (a : Int) : ComputeKernel := triton (X : *fp32, H : *fp16, A : i32 := a) {
+  tl.store(X, tl.load(H).to((A + 1).dtype))
+}
+
+/-- error: `f.type` is not supported: the DSL reads `f.dtype` only -/
 #guard_msgs in
 example (X H : RegionName) : ComputeKernel := triton (X : *fp32, H : *fp16) {
-  x = (tl.load(X), tl.load(H))
-  tl.store(X, tl.zeros([], x[0].dtype))
+  f = tl.load(X)
+  tl.store(X, tl.load(H).to(f.type))
+}
+
+/-- error: `X.type` is not supported: the DSL reads `X.dtype` only -/
+#guard_msgs in
+example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  if X.type == tl.float32:
+      tl.store(X, 1.0)
+}
+
+-- Triton rejects these.
+/-- error: Triton rejects the Python integer `n + 1`: it has no members -/
+#guard_msgs in
+example (X H : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32, H : *fp16) {
+  tl.store(X, tl.load(H).to((n + 1).dtype))
+}
+
+/-- error: `zz` is not defined -/
+#guard_msgs in
+example (X H : RegionName) : ComputeKernel := triton (X : *fp32, H : *fp16) {
+  tl.store(X, tl.load(H).to((zz + 1).dtype))
 }
 
 /-! ## The call form -/
@@ -584,7 +630,7 @@ example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
       tl.store(L, y + 1)
 }
 
-/-- error: `y` is not defined on every path to this place. This is so if `n` is at least 2 and `n` is less than 4. The DSL lowers one kernel for every value of the constexprs, so give the name a value on every path -/
+/-- error: `y` is not defined on every path to this place. This is so if `n` lies between 2 and 3. The DSL lowers one kernel for every value of the constexprs, so give the name a value on every path -/
 #guard_msgs in
 example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   if n > 3:
@@ -767,6 +813,270 @@ example (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 
   for s in tl.static_range(1):
       for x in range(0, 4, 2):
           x = x + 1
+  tl.store(L, x)
+}
+
+/-! ## The place of a read -/
+
+/-- error: `j` is a variable of the kernel, and a length, a shape or a count needs a constexpr -/
+#guard_msgs in
+example (L : RegionName) : ComputeKernel := triton (L : *i64) {
+  for j in range(3):
+      for s in tl.static_range(j):
+          tl.store(L + s, 1)
+}
+
+/-- error: `y` is a variable of the kernel, and a length, a shape or a count needs a constexpr -/
+#guard_msgs in
+example (L : RegionName) (b : Bool) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  if b:
+      y = A
+      for s in tl.static_range(y):
+          tl.store(L, s)
+}
+
+-- Triton compiles the kernels from here on. The DSL says that the limit is its own.
+/--
+error: the DSL does not support the index `s` of a `tl.static_range` loop at this place
+---
+error: the index `s` has no value known when the kernel is read: the type of `p[s]` would depend on it
+-/
+#guard_msgs in
+example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  p = (X, X + 3)
+  for s in tl.static_range(2):
+      tl.store(p[s], 1)
+}
+
+/-- error: `m` is an argument of the kernel, and a compile-time `if` or loop gives the name another value; the DSL does not support reading it after that. Use another name there -/
+#guard_msgs in
+example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
+  for m in tl.static_range(n):
+      pass
+  tl.store(L, m)
+}
+
+-- The loops run at least once, so the text says nothing of a path without a value.
+/-- error: `s` gets its value inside a compile-time `if` or loop, and the DSL does not support reading it after that; assign it before the `if` or loop too -/
+#guard_msgs in
+example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
+  if n > 0:
+      for s in tl.static_range(1, n + 1):
+          pass
+      tl.store(L, s)
+}
+
+/-- error: `s` gets its value inside a compile-time `if` or loop, and the DSL does not support reading it after that; assign it before the `if` or loop too -/
+#guard_msgs in
+example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
+  if n > 0:
+      for s in tl.static_range(n, 0, -1):
+          pass
+      tl.store(L, s)
+}
+
+/-- error: `s` gets its value inside a compile-time `if` or loop, and the DSL does not support reading it after that; assign it before the `if` or loop too -/
+#guard_msgs in
+example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
+  if n > 0:
+      for s in tl.static_range(n, 0, -2):
+          pass
+      tl.store(L, s)
+}
+
+/-- error: `.dtype.is_ptr()` is not supported: compare the element type of a pointer, as in `X.dtype.element_ty == tl.float32` -/
+#guard_msgs in
+example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  if X.dtype.is_ptr():
+      tl.store(X, 1.0)
+}
+
+/-- error: Triton rejects `.dtype.is_foo`: a dtype has no such method -/
+#guard_msgs in
+example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  if X.dtype.is_foo():
+      tl.store(X, 1.0)
+}
+
+def bools : CallSignature where
+  pointers := [("T", .boolean)]
+  scalars := []
+
+/-- error: tl.make_block_ptr: a block pointer into tl.int1 memory reads and writes int8 values in Triton, which the DSL does not support; use tl.load and tl.store with an offset, or declare the argument *i8 -/
+#guard_msgs in
+example (T : RegionName) : ComputeKernel := with_triton_call bools call_args [] in triton {
+  bp = tl.make_block_ptr(T, (16,), (1,), (0,), (4,), (0,))
+  tl.store(bp, tl.load(bp))
+}
+
+/-! ## Definitions beside the kernel -/
+
+def besideWhere (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *i32) {
+  x = k
+  tl.store(X + k, x)
+  tl.store(X, 1 if j > 3 else 2)
+} where
+  k : Nat := 4
+  j : Nat := n + 1
+
+def besideLetRec (X : RegionName) : ComputeKernel :=
+  let rec k : Nat := 4
+  triton (X : *i32) {
+    tl.store(X + k, k)
+  }
+
+mutual
+def besideMutual (X : RegionName) : ComputeKernel := triton (X : *i32) {
+  tl.store(X, inMutual)
+}
+def inMutual : Nat := 4
+end
+
+-- The kernel itself is no value.
+/-- error: `itself` is not defined -/
+#guard_msgs in
+def itself (X : RegionName) : ComputeKernel := triton (X : *i32) {
+  tl.store(X, itself)
+}
+
+/-! ## A value that Lean does not compute quickly is a value that is not known -/
+
+def sumTo : Nat → Nat
+  | 0 => 0
+  | n + 1 => (n + 1) + sumTo n
+
+example (X : RegionName) : ComputeKernel :=
+  let total := sumTo 200
+  triton (X : *i32) {
+    tl.store(X, total)
+  }
+
+def manyItems : Nat := (List.range 200).length
+def manyOnes : Nat := (List.replicate 4096 1).sum
+def largePower : Nat := 2 ^ 100000
+
+example (X : RegionName) : ComputeKernel := triton (X : *i32) {
+  tl.store(X, manyItems)
+  tl.store(X, manyOnes)
+  tl.store(X, largePower)
+}
+
+/-! ## Many questions about one constant
+
+The time grew with the fourth power of their number. -/
+
+example (L : RegionName) (n : Nat) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  x = A
+  if n == 0:
+      x = x + 0
+  elif n == 1:
+      x = x + 1
+  elif n == 2:
+      x = x + 2
+  elif n == 3:
+      x = x + 3
+  elif n == 4:
+      x = x + 4
+  elif n == 5:
+      x = x + 5
+  elif n == 6:
+      x = x + 6
+  elif n == 7:
+      x = x + 7
+  elif n == 8:
+      x = x + 8
+  elif n == 9:
+      x = x + 9
+  elif n == 10:
+      x = x + 10
+  elif n == 11:
+      x = x + 11
+  elif n == 12:
+      x = x + 12
+  elif n == 13:
+      x = x + 13
+  elif n == 14:
+      x = x + 14
+  elif n == 15:
+      x = x + 15
+  elif n == 16:
+      x = x + 16
+  elif n == 17:
+      x = x + 17
+  elif n == 18:
+      x = x + 18
+  elif n == 19:
+      x = x + 19
+  elif n == 20:
+      x = x + 20
+  elif n == 21:
+      x = x + 21
+  elif n == 22:
+      x = x + 22
+  elif n == 23:
+      x = x + 23
+  elif n == 24:
+      x = x + 24
+  elif n == 25:
+      x = x + 25
+  elif n == 26:
+      x = x + 26
+  elif n == 27:
+      x = x + 27
+  elif n == 28:
+      x = x + 28
+  elif n == 29:
+      x = x + 29
+  tl.store(L, x)
+}
+
+example (L : RegionName) (n : Nat) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  tl.store(L, 1 if n != 0 and n != 1 and n != 2 and n != 3 and n != 4 and n != 5 and n != 6 and n != 7 and n != 8 and n != 9 and n != 10 and n != 11 and n != 12 and n != 13 and n != 14 and n != 15 and n != 16 and n != 17 and n != 18 and n != 19 and n != 20 and n != 21 and n != 22 and n != 23 and n != 24 and n != 25 and n != 26 and n != 27 and n != 28 and n != 29 else 2)
+}
+
+example (L : RegionName) (n : Nat) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  x = A
+  for s in tl.static_range(n):
+      if s == 0:
+          x = x + 0
+      elif s == 1:
+          x = x + 1
+      elif s == 2:
+          x = x + 2
+      elif s == 3:
+          x = x + 3
+      elif s == 4:
+          x = x + 4
+      elif s == 5:
+          x = x + 5
+      elif s == 6:
+          x = x + 6
+      elif s == 7:
+          x = x + 7
+      elif s == 8:
+          x = x + 8
+      elif s == 9:
+          x = x + 9
+      elif s == 10:
+          x = x + 10
+      elif s == 11:
+          x = x + 11
+      elif s == 12:
+          x = x + 12
+      elif s == 13:
+          x = x + 13
+      elif s == 14:
+          x = x + 14
+      elif s == 15:
+          x = x + 15
+      elif s == 16:
+          x = x + 16
+      elif s == 17:
+          x = x + 17
+      elif s == 18:
+          x = x + 18
+      elif s == 19:
+          x = x + 19
   tl.store(L, x)
 }
 

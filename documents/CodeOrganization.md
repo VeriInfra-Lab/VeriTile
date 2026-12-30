@@ -356,7 +356,10 @@ body, so an arm never starts from what another arm left.
 The types of a whole kernel are not listed case by case. `DSL/Typing/Family.lean`
 has the table of a value over the named constants, an ordered decision diagram: the
 questions stand in one order, equal parts are there once, and a question that does
-not matter is left out. `DSL/Typing/State.lean` holds such a table for each name.
+not matter is left out. All comparisons of one integer constant are one question, with
+an answer for each interval between the numbers it is compared with, so a chain
+`n == 0`, `n == 1`, … takes one node. `DSL/Typing/State.lean` holds such a table for
+each name.
 After an `if` on a named constant it joins the two arms name by name, so the rest of
 the kernel is visited once, and forty independent conditions do not make 2^40 visits.
 An error is a part of the state, in a table for its place, and a kernel is rejected if
@@ -371,8 +374,10 @@ What bounds the time:
 - `tl.static_range` with an unknown count is visited until the types repeat: about three
   visits, and at most 64. `x, y = y, x` repeats after two, and the table then asks
   whether the count is odd. A known count is visited up to that point too. So loops
-  around each other multiply by about three for each level, and by the count if a
-  known count is small, as in Triton.
+  around each other multiply by two or three for each level, and by the count if a
+  known count is small and the body reads the index or changes a type each time.
+- The value of a Lean constant is read with a small part of the usual limits. A value
+  that takes longer, such as `(List.range 200).length`, counts as not known.
 - A `range` or `while` loop is visited twice at least, for a value that a later
   iteration reads.
 

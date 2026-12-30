@@ -1499,6 +1499,11 @@ def StaticRange.count (r : StaticRange) : PyInt :=
   | .known start, .known stop, .known step => .known (-(start - stop).fdiv step)
   | .known 0, stop, .known 1 => stop
   | start, stop, .known 1 => .unknown (.binary .sub stop.expr start.expr)
+  | start, .known 0, .known (-1) => start
+  | start, stop, .known (-1) => .unknown (.binary .sub start.expr stop.expr)
+  -- What is known of a number answers questions about its quotient by a positive one.
+  | start, stop, .known (.negSucc k) =>
+      .unknown (.neg (.binary .floordiv (.binary .sub stop.expr start.expr) (.int (k + 1))))
   | start, stop, step => .unknown (.neg (.binary .floordiv (.binary .sub start.expr stop.expr) step.expr))
 
 /-- So often is a loop visited at most to find that its states repeat. -/
@@ -1517,9 +1522,10 @@ that `if i == 0:` is decided.
 
 `forget before after` is what the visit that stands for several indices left,
 without its index (`TypeState.forget`). A caller for which a result holds for
-every index does not need it. -/
+every index does not need it. If the body does not read the index, `reads` is false,
+and one visit that changes nothing is the last one. -/
 def staticFor {σ} (index : Lean.Name) (indices : StaticRange) (body : PyInt → σ → m σ) (same : σ → σ → Bool)
-    (before : σ) (forget : σ → σ → σ := fun _ after => after) : m σ := do
+    (before : σ) (forget : σ → σ → σ := fun _ after => after) (reads : Bool := true) : m σ := do
   let ⟨start, stop, step⟩ := indices
   let count := indices.count
   -- The index of the visit `n`, counted from 0, and one that stands for this and all later ones.
@@ -1552,7 +1558,11 @@ def staticFor {σ} (index : Lean.Name) (indices : StaticRange) (body : PyInt →
                   let k := if left + 1 < states.size then left + 1 else place + (left + 1 - place) % (states.size - place)
                   if let some found := states[k]? then return found
             match own n with
-            | some i => exact left (n + 1) (← body i state)
+            | some i => do
+                let next ← body i state
+                -- All later visits do the same.
+                if !reads && same next state then return next
+                exact left (n + 1) next
             | none => return state
       exact count 0 before
   | _, _, _ =>

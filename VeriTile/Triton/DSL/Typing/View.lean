@@ -37,6 +37,14 @@ inductive TypeRef where
   | elementOf (name : Name)
   /-- `x.type.element_ty`, which a tensor with dimensions has as well. -/
   | elementOfType (name : Name)
+  /-- `x.type` of a name. -/
+  | typeOf (name : Name)
+  /-- `(x + 1).dtype`, of an expression that is no name. -/
+  | ofValue (value : Node)
+  /-- `(p + 1).dtype.element_ty`, or the same with `.type`. -/
+  | elementOfValue (value : Node)
+  /-- An expression that must be a dtype itself. -/
+  | value (value : Node)
   /-- The type of the storage, read as natural numbers. A pass writes it. -/
   | naturalView
   deriving BEq, Repr
@@ -297,7 +305,8 @@ private def kindText (kind : SyntaxNodeKind) : String := match kind with
 /-- Forms that are a part of another form: arguments, the calls of a tuple
 assignment, and a word that is one of several. -/
 private def isPart (kind : SyntaxNodeKind) : Bool :=
-  kind == nullKind || kind == groupKind || kind.getRoot == `token || ["tritonMemKwarg", "tritonReduceKwarg", "tritonMethodArg", "tritonRangeKwarg",
+  kind == nullKind || kind == groupKind || kind.getRoot == `token || kind == ``Lean.Parser.Term.hygienicLParen ||
+    ["tritonMemKwarg", "tritonReduceKwarg", "tritonMethodArg", "tritonRangeKwarg",
     "tritonRoundsArg", "tritonSanitizeArg", "tritonKwarg", "tritonReads", "tritonScanOp", "tritonIndex",
     "tritonTupleCall", "tritonNestedTuple", "tritonPairCall", "tritonComputedAxis", "statementJitArgument",
     "rankOneBoundary"].any fun name => (kindText kind).startsWith name
@@ -322,6 +331,7 @@ private partial def tokensOf (args : List Syntax) : List Token :=
        else (pieces text).map (fun piece => .word piece (.atom info piece)) ++ tokensOf rest)
   | stx@(.ident ..) :: rest => .name stx.getId.eraseMacroScopes stx :: tokensOf rest
   | .missing :: rest => tokensOf rest
+  | .node _ `hygieneInfo _ :: rest => tokensOf rest
   | stx@(.node _ kind args) :: rest =>
       let first := if kind == choiceKind then args[0]?.getD stx else stx
       (if isPart first.getKind then tokensOf first.getArgs.toList else [.node first]) ++ tokensOf rest
@@ -394,39 +404,51 @@ private def dtypeOfName? (name : Name) : Option TypeRef :=
   | .str base "dtype" => if base == .anonymous then none else some (.ofName base)
   | _ => (elemNames.lookup (name.toString (escape := Bool.false))).map .elem
 
+/-- An expression without the last members of it: `((x)).dtype.element_ty` is `x` with the
+names `dtype` and `element_ty`. Brackets around a name or a member mean nothing. -/
+private partial def members (tokens : List Token) : List Token × List String :=
+  let inside? : Option (List Token) := match tokens with
+    | [.node stx] => if isLiteral stx then none else some (openTokens stx)
+    | .word "(" _ :: _ => (lastBracket? tokens).bind fun (front, inner) => if front.isEmpty then some inner else none
+    | _ => none
+  match inside?, tokens.reverse with
+  | some inside, _ =>
+      let (value, path) := members inside
+      if path.isEmpty && !(value matches [.name ..]) then (tokens, []) else (value, path)
+  | none, last :: .word "." _ :: rest => match last.text? with
+      | some name => let (value, path) := members rest.reverse; (value, path ++ name.splitOn ".")
+      | none => (tokens, [])
+  | none, _ => (tokens, [])
+
+/- Lean asks for a value of the type of a function that calls itself. -/
+local instance : Inhabited (Except Reject TypeRef) := ⟨missing "a dtype"⟩
+
 /-- A dtype. A name alone stands for a dtype only where one is expected. -/
-private def typeOf (tokens : List Token) : Except Reject TypeRef :=
+private partial def typeOf (tokens : List Token) : Except Reject TypeRef :=
   match tokens with
+  | [.word text _] => match elemNames.lookup text with
+      | some elem => .ok (.elem elem)
+      | none =>
+          if text == "tl.natural_view" then .ok .naturalView
+          else if (pieces text).length == 1 && text.toList.head?.any Char.isAlpha then .ok (.named (.mkSimple text))
+          else missing s!"the dtype `{text}`"
+  | [.word "storage_dtype" _, .word "(" _, .name n _, .word ")" _] => .ok (.elementOf n)
   | [.node stx] =>
-      let inside := openTokens stx
-      if isDType stx || kindText stx.getKind == "cut" || inside.length == 1 then read inside
-      -- Python reads the dtype of every value.
-      else if (inside.getLast?.bind Token.text?).any ["dtype", "element_ty"].contains then
-        .error { kind := .unsupported, subject := "the dtype of an expression", reason := "give the value a name, and read the dtype of the name" }
-      else read tokens
-  | _ => read tokens
+      if isDType stx || kindText stx.getKind == "cut" then typeOf (openTokens stx) else ofMembers
+  | _ => ofMembers
 where
-  read (tokens : List Token) : Except Reject TypeRef :=
-    match tokens with
-    | [.word text _] => match elemNames.lookup text with
-        | some elem => .ok (.elem elem)
-        | none =>
-            if text == "tl.natural_view" then .ok .naturalView
-            else if (pieces text).length == 1 && text.toList.head?.any Char.isAlpha then .ok (.named (.mkSimple text))
-            else missing s!"the dtype `{text}`"
-    | [.name n _] => .ok ((dtypeOfName? n).getD (.named n))
-    | [.word "storage_dtype" _, .word "(" _, .name n _, .word ")" _] => .ok (.elementOf n)
-    | .name n _ :: rest => do
-        let mut name := n
-        for (token, i) in rest.zipIdx do
-          match token, i % 2 with
-          | .word "." _, 0 => pure ()
-          | token, 1 => match token.text? with
-              | some part => name := .str name part
-              | none => missing s!"the dtype `{shown tokens}`"
-          | _, _ => missing s!"the dtype `{shown tokens}`"
-        return (dtypeOfName? name).getD (.named name)
-    | _ => rejects s!"`{shown tokens}`" "it is not a dtype"
+  ofMembers : Except Reject TypeRef :=
+    match members tokens with
+    | ([.name n _], path) =>
+        let whole := path.foldl Name.str n
+        match dtypeOfName? whole, whole with
+        | some type, _ => .ok type
+        | none, .str base "type" => .ok (if base == .anonymous then .named whole else .typeOf base)
+        | none, _ => .ok (.named whole)
+    | ([.word text stx], []) => if (elemNames.lookup text).isSome then typeOf [.word text stx] else .ok (.value (cut tokens))
+    | (value, ["dtype"]) => .ok (.ofValue (cut value))
+    | (value, ["dtype", "element_ty"]) | (value, ["type", "element_ty"]) => .ok (.elementOfValue (cut value))
+    | _ => .ok (.value (cut tokens))
 
 private def literal (stx : Syntax) : Except Reject ExprView :=
   match stx.isNatLit?, stx.isScientificLit?, stx.isStrLit? with
@@ -819,7 +841,8 @@ private def viewName (n : Name) : ExprView :=
 private def dtypeQuestions : List String :=
   ["is_fp8", "is_fp8e4nv", "is_fp8e4b8", "is_fp8e4b15", "is_fp8e5", "is_fp8e5b16", "is_fp16", "is_bf16", "is_fp32", "is_fp64",
    "is_int1", "is_int8", "is_int16", "is_int32", "is_int64", "is_uint8", "is_uint16", "is_uint32", "is_uint64", "is_floating",
-   "is_standard_floating", "is_int_signed", "is_int_unsigned", "is_int", "is_bool"]
+   "is_standard_floating", "is_int_signed", "is_int_unsigned", "is_int", "is_bool", "is_ptr", "is_block", "is_const", "is_void",
+   "get_int_max_value", "get_int_min_value"]
 
 /-- What an expression means. `descriptors` are the names that hold a tensor
 descriptor, whose methods are not those of a tensor. -/
@@ -902,9 +925,10 @@ def viewExpr (e : Node) (descriptors : List Name := []) : Except Reject ExprView
             if ["tl", "libdevice", "triton", "triton_helpers"].contains base.getRoot.toString then
               return .call name (callArgs args)
             if let .str _ "dtype" := base then
-              if args.isEmpty && dtypeQuestions.contains method then
-                .error { kind := .unsupported, subject := s!"`.dtype.{method}()`"
-                         reason := "compare the element type of a pointer, as in `X.dtype.element_ty == tl.float32`" }
+              unless dtypeQuestions.contains method do rejects s!"`.dtype.{method}`" "a dtype has no such method"
+              unless args.isEmpty do rejects s!"`.dtype.{method}`" "it takes no argument"
+              .error { kind := .unsupported, subject := s!"`.dtype.{method}()`"
+                       reason := "compare the element type of a pointer, as in `X.dtype.element_ty == tl.float32`" }
             callMethod [.name base (mkIdentFrom stx base)] method args
         | .name name _ => return .call name (callArgs args)
         | _ => return ← none_ ()

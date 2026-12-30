@@ -20,16 +20,14 @@ def between (low high : Int) : Condition := .between (.name `k .integer) (some l
 /-- `Nat` results without an error. -/
 def ofCases (rule : Cases Unit Nat) : Family (Except Unit Nat) := (rule.family (fun _ e => e) []).restrict []
 
-/-- No path asks a question whose answer the questions above it decide, and every path
-asks in the one order. -/
-def onlyOpen {α} (x : Family α) : Bool := x.leaves.all fun (facts, _) =>
-  let question : Fact → Option Question
-    | .condition c _ => some (.condition c)
-    | .dtype p _ => some (.dtype p)
-    | .mixed _ => none
-  let asked := facts.filterMap question
-  (List.range asked.length).all (fun i => (asked[i]?.map (·.answer (facts.take i))) == some none) &&
-    (asked.zip (asked.drop 1)).all fun (p, q) => p.compare q == .lt
+/-- Every part of a question is possible, two parts next to each other differ, and all
+paths ask in the one order. -/
+def onlyOpen {α} (x : Family α) : Bool := x.nodes.all fun n =>
+  let below := n.next.toList.filterMap fun | .node i => x.nodes[i]?.map (·.question) | .result _ => none
+  below.all (fun q => n.question.compare q == .lt) && n.next.size > 1 && match n.question with
+    | .integer _ => n.cuts.size + 1 == n.next.size && (n.cuts.toList.zip (n.cuts.toList.drop 1)).all (fun (a, b) => a < b) &&
+        (n.next.toList.zip (n.next.toList.drop 1)).all fun (a, b) => a != b
+    | _ => n.next.toList.eraseDups.length > 1
 
 /-- No two nodes of the table are equal, and no result stands there twice. -/
 def shared {α} [BEq α] (x : Family α) : Bool :=
@@ -47,7 +45,7 @@ def scrambled (seed : Nat) : Nat → Nat → Cases Unit Nat
 /-- Values of the constants, by their number. -/
 def holds (values : Nat) : Condition → Bool
   | .truth (.name (.num _ n) _) => (values / 2 ^ n) % 2 == 1
-  | .between _ (some low) (some high) => let k : Int := (values / 32 % 3 : Nat); low ≤ k && k ≤ high
+  | .between _ low high => let k : Int := (values / 32 % 3 : Nat); low.all (· ≤ k) && high.all (k ≤ ·)
   | _ => false
 
 #guard (List.range 200).all fun seed =>
@@ -66,8 +64,64 @@ def odd : Condition := .between (.binary .mod (.name `n .natural) (.int 2)) (som
 #guard (ofCases (.ask (.between (.name `n .natural) (some 1) none) .both fun b =>
   if b then .ask odd .both fun b => .ok b.toNat else .ok 0)).size == 3
 
+/-! ### Many conditions on one integer -/
+
+def remainder (period : Int) : PyExpr := .binary .mod (.name `k .integer) (.int period)
+
+/-- A rule that asks where `k` and its remainders lie, in an order that `seed` decides. -/
+def ranges (seed : Nat) : Nat → Nat → Cases Unit Nat
+  | 0, sum => .ok (sum % 3)
+  | fuel + 1, sum =>
+      let n := (seed / 11 ^ fuel + sum * 7) % 11
+      let low : Int := (n * 5 + sum * 3) % 13 - 6
+      let condition : Condition := match n with
+        | 0 | 1 => .between (.name `k .integer) none (some low)
+        | 2 | 3 => .between (.name `k .integer) (some low) none
+        | 4 | 5 | 6 => .between (.name `k .integer) (some low) (some low)
+        | 7 | 8 => .between (.name `k .integer) (some low) (some (low + n - 5))
+        | 9 => .between (remainder 2) (some 1) (some 1)
+        | _ => .between (remainder 3) (some 0) (some 1)
+      .ask condition .both fun b => ranges seed fuel (2 * sum + b.toNat)
+
+/-- Where `k` has this value. -/
+def at_k (k : Int) : Condition → Bool
+  | .between e low high =>
+      let value := match e with
+        | .binary .mod _ (.int period) => k.fmod period
+        | _ => k
+      low.all (· ≤ value) && high.all (value ≤ ·)
+  | _ => false
+
+#guard (List.range 300).all fun seed =>
+  let rule := ranges (seed * 104729 + 57) 7 1
+  let family := ofCases rule
+  onlyOpen family && shared family && (List.range 40).all fun k =>
+    family.resolve (at_k (k - 20)) (fun _ => .fp32) == some (rule.resolve (at_k (k - 20)) (fun _ => .fp32)) &&
+    -- What a result says of the constants is true wherever it is the result.
+    family.common.all fun (facts, a) => family.resolve (at_k (k - 20)) (fun _ => .fp32) != some a ||
+      facts.all fun | .condition c b => at_k (k - 20) c == b | _ => true
+
+/-- `if k == 0: … elif k == 1: …`, with a result for each arm. -/
+def arms (n : Nat) (result : Nat → Nat) : Family Nat :=
+  (List.range n).foldr (init := .one (result n)) fun (i : Nat) rest => .ofCondition (between i i) (.one (result i)) rest
+-- One question, however many numbers it is about.
+#guard (arms 200 id).nodes.size == 1
+#guard (arms 200 id).size == 402
+#guard (Family.map₂ (· + ·) (arms 200 (· % 2)) (arms 200 (· / 100))).nodes.size == 1
+-- The facts of a result do not repeat what each question said.
+#guard ((arms 200 id).common.find? (·.2 == 200)).map (·.1) == some [.condition (between 0 199) false]
+#guard ((arms 9 (· / 8)).common.find? (·.2 == 0)).map (·.1) ==
+  some [.condition (between 0 7) true]
+#guard ((arms 9 (· / 8)).common.find? (·.2 == 1)).map (·.1) == some [.condition (between 0 7) false]
+#guard Facts.and [.condition (between 0 9) true] [.condition (between 5 20) true, .condition (between 7 7) false] ==
+  [.condition (between 5 9) true, .condition (between 7 7) false]
+#guard Facts.and [.condition (between 0 9) true, .condition (flag 0) true] [.condition (between 0 9) false] ==
+  [.condition (between 0 9) true, .condition (flag 0) true, .condition (between 0 9) false]
+
+/-! ### Types -/
+
 /-- int32 or int64, as the condition says. -/
-def someInteger (n : Nat) : Family TTy := .choice (.condition (flag n)) [.one (.tensor .int32), .one (.tensor .int64)]
+def someInteger (n : Nat) : Family TTy := .ofCondition (flag n) (.one (.tensor .int32)) (.one (.tensor .int64))
 
 def binaryOf (op : BinaryOp) (a b : Family TTy) (facts : Facts := []) : Result TTy :=
   Typing.run (facts := facts) (place := .missing) do
@@ -214,16 +268,16 @@ def isIndex (n : Int) : Facts → TypeState → Result Typed :=
 #guard rejected (static (number 3) (fun facts s => when_ (isIndex 2 facts s) (bad "a") (facts := facts) (s := s)) {}) == some "Triton rejects the test: a"
 #guard (rejected (static (number 2) (fun facts s => when_ (isIndex 2 facts s) (bad "a") (facts := facts) (s := s)) {})).isNone
 -- A named count: the first visit may not happen.
-#guard show_ (static (natural `n) (assign `x (.tensor .fp32)) {}) `x == ["fp32", "-"]
+#guard show_ (static (natural `n) (assign `x (.tensor .fp32)) {}) `x == ["-", "fp32"]
 #guard show_ (static (natural `n) (assign `x (.tensor .fp32)) (assign `x (.tensor .fp32) [] {})) `x == ["fp32"]
 #guard (rejected (static (natural `n) (bad "a") {})).isNone
 -- `if i == 0: x = 1.0 else: x = x` binds `x` in the first visit.
-#guard show_ (static (natural `n) (fun facts s => when_ (isIndex 0 facts s) (assign `x (.tensor .fp32)) (facts := facts) (s := s)) {}) `x == ["fp32", "-"]
+#guard show_ (static (natural `n) (fun facts s => when_ (isIndex 0 facts s) (assign `x (.tensor .fp32)) (facts := facts) (s := s)) {}) `x == ["-", "fp32"]
 -- The type after a loop may be that of any visit.
 def alternating (s : TypeState) : TypeState := static (natural `n) (fun facts s =>
   when_ (index (fun i => do return (← Types.compare .eq (← binary .mod i (number 2)).type (number 0)).type) facts s)
     (assign `x (.tensor .fp32)) (assign `x (.tensor .fp16)) facts s) s
-#guard (show_ (alternating {}) `x).eraseDups == ["fp16", "fp32", "-"]
+#guard (show_ (alternating {}) `x).eraseDups == ["-", "fp32", "fp16"]
 #guard (rejected (alternating {})).isNone
 -- An error at every index is an error if the loop has one. An error in every case needs no other.
 #guard rejected (static (natural `n) (bad "a") {} |> bad "b" []) == some "Triton rejects the test: b"
@@ -241,7 +295,7 @@ def swap (facts : Facts) (s : TypeState) : TypeState :=
   (s.set `x (y.restrict facts)).set `y (x.restrict facts)
 def unlike : TypeState := assign `y (.tensor .fp16) [] (assign `x (.tensor .fp32) [] {})
 -- The types go round in a circle: an even and an odd number of visits.
-#guard show_ (static (natural `n) swap unlike) `x == ["fp16", "fp32"]
+#guard show_ (static (natural `n) swap unlike) `x == ["fp32", "fp16"]
 #guard show_ (static (number 7) swap unlike) `x == ["fp16"]
 #guard show_ (static (number (10 ^ 9)) swap unlike) `x == ["fp32"]
 -- Loops around each other. The table asks only whether each number is odd.

@@ -45,13 +45,39 @@ private def readAfter (name : Name) : String :=
   s!"`{name}` gets its value inside a compile-time `if` or loop, and the DSL does not support reading it \
     after that; assign it before the `if` or loop too"
 
-/-- The message for `text`, which Lean reports at `written` in the body. -/
-private def explanation? (assigned onSomePath : List Name) (written text : String) : Option String := do
+/-- The statements that end before the place `pos`, and the one that holds it with its
+suite there. A pass may have made a statement again, so only its beginning is known. -/
+private def splitAt (pos : String.Pos.Raw) (statements : List Syntax) : List Syntax × Option (Syntax × List Syntax) :=
+  let begun (st : Syntax) : Bool := st.getPos?.any (· ≤ pos)
+  match (statements.takeWhile begun).reverse with
+  | [] => ([], none)
+  | last :: before =>
+      let suite := ((SourceBinding.suites last).filter (·.head?.any begun)).getLast?
+      (before.reverse, some (last, suite.getD []))
+
+/-- What stands before the place `pos` gives `name` a value on every path to it. -/
+private partial def hasValue (name : Name) (pos : String.Pos.Raw) (statements : List Syntax) : Bool :=
+  let (before, last?) := splitAt pos statements
+  SourceBinding.alwaysAssigns name before || last?.any fun (st, suite) =>
+    !suite.isEmpty && (SourceBinding.loopIndex? st == some name || hasValue name pos suite)
+
+/-- The place `pos` is in a loop over `tl.static_range` with this index. -/
+private partial def isStaticIndex (name : Name) (pos : String.Pos.Raw) (statements : List Syntax) : Bool :=
+  (splitAt pos statements).2.any fun (st, suite) =>
+    !suite.isEmpty && ((SourceBinding.loopIndex? st == some name && SourceBinding.isStaticRange st) || isStaticIndex name pos suite)
+
+/-- The message for `text`, which Lean reports at `written` in the body. `onSomePath` are the
+names that have a value on some paths through the kernel only, and `unread` those of them
+that may have none at this place. -/
+private def explanation? (assigned onSomePath unread arguments : List Name) (isIndex : Name → Bool) (written text : String) : Option String := do
   if let some spelled := between? text "Unknown identifier `" "`" then
     if let some component := ErrorText.tupleComponent? spelled then
       return s!"`{component}` is not defined on every path to this place"
     let name := spelled.toName
-    if onSomePath.contains name then return readAfter name
+    if unread.contains name then
+      return if arguments.contains name then s!"`{name}` is an argument of the kernel, and a compile-time `if` or loop gives the name \
+          another value; the DSL does not support reading it after that. Use another name there" else readAfter name
+    if isIndex name then return s!"the DSL does not support the index `{name}` of a `tl.static_range` loop at this place"
     if assigned.contains name then
       return s!"`{name}` is a variable of the kernel, and a length, a shape or a count needs a constexpr"
     -- The register of a load inside a larger expression.
@@ -137,6 +163,9 @@ private def asWritten (before written text : String) : String := Id.run do
 place; a term in the header keeps Lean's words. -/
 def explained (assigned : List Name) (statements : List Syntax) (stx raw : Syntax) (act : TermElabM Expr) : TermElabM Expr := do
   let onSomePath := (statements.flatMap Constants.assignedNames).filter (!SourceBinding.alwaysAssigns · statements)
+  let context ← getLCtx
+  let arguments := onSomePath.filter fun name =>
+    (context.findFromUserName? name).isSome || (context.findFromUserName? (SourceBinding.argumentName name)).isSome
   let source := (← getFileMap).source
   let lines ← getFileMap
   let start := stx.getPos?
@@ -151,7 +180,8 @@ def explained (assigned : List Name) (statements : List Syntax) (stx raw : Synta
     if whole || body.any (·.byteIdx ≤ pos.byteIdx) then
       let here := written pos stop
       let before := String.Pos.Raw.extract source (body.getD pos) pos
-      let said := asWritten before here ((explanation? assigned onSomePath here text).getD text)
+      let said := asWritten before here ((explanation? assigned onSomePath (onSomePath.filter (!hasValue · pos statements)) arguments
+        (isStaticIndex · pos statements) here text).getD text)
       if said == text then none else some said
     else none
   let before ← Core.getAndEmptyMessageLog

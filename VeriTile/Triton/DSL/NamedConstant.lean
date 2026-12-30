@@ -172,6 +172,39 @@ where
     | ⟨some p, _⟩, ⟨some r, _⟩ => if p ≥ 0 && r ≥ 0 then ⟨some (p * r), none⟩ else {}
     | _, _ => {}
 
+/-- Intervals in their order that do not meet, for a set of integers. -/
+abbrev Set := List Interval
+
+/-- The integers of `s` that are in `a`. -/
+def Set.meet (s : Set) (a : Interval) : Set := (s.map (·.meet a)).filter (!·.isEmpty)
+
+/-- The integers of `s` that are not in `a`. -/
+def Set.without (s : Set) (a : Interval) : Set := (s.flatMap (·.without a)).filter (!·.isEmpty)
+
+/-- The integers of both sets together. -/
+def Set.union (s t : Set) : Set :=
+  let before (a b : Interval) : Bool := match a.low, b.low with
+    | none, _ => true
+    | _, none => false
+    | some x, some y => x ≤ y
+  -- The last interval stands first.
+  ((s ++ t).mergeSort before).foldl (init := []) (fun all a => match all with
+    | [] => [a]
+    | last :: rest =>
+        let touches : Bool := match last.high, a.low with
+          | some x, some y => y ≤ x + 1
+          | _, _ => true
+        if touches then ⟨last.low, both max last.high a.high⟩ :: rest else a :: all) |>.reverse
+
+/-- What is left of a division by `period`, unless it takes all values. An interval that
+no multiple of the period cuts has the remainders of its ends. -/
+def Set.remainders (s : Set) (period : Int) : Option Set := do
+  let parts ← s.mapM fun
+    | ⟨some low, some high⟩ =>
+        if period > 0 && low.fdiv period == high.fdiv period then some (⟨some (low.fmod period), some (high.fmod period)⟩ : Interval) else none
+    | _ => none
+  return parts.foldl (fun all a => Set.union all [a]) []
+
 end Interval
 
 namespace PyExpr
@@ -466,25 +499,32 @@ theorem resolve_bind {α β} (holds : Condition → Bool) (dtype : Lean.Name →
   | askDType p next ih => exact ih (dtype p)
 
 /-- Whether the integer lies in the range. The question is about the sum without
-its number and its common factor, so two ways to write it are one question. -/
-def between (e : PyExpr) (low high : Option Int) (role : Role) : Cases ε Bool :=
+its number and its common factor, so two ways to write it are one question. That
+of a quotient is about the dividend: `n // 2 == 3` holds for `n` from 6 to 7. At most
+`quotients` quotients are opened that stand in each other. -/
+def between (e : PyExpr) (low high : Option Int) (role : Role) (quotients : Nat := 8) : Cases ε Bool :=
   let (e, low, high) := shifted e low high
   let (number, rest) := e.sum.split
   let factor : Int := (rest.foldl (fun all (_, n) => Nat.gcd all n.natAbs) 0 : Nat)
   -- The first expression of the question has a positive factor.
   let factor := if rest.head?.any (·.2 < 0) then -factor else factor
   if factor == 0 then .ok (low.all (· ≤ number) && high.all (number ≤ ·)) else
-  let asked := if number == 0 && factor == 1 then e else PyExpr.Sum.expr (rest.map fun (part, n) => (part, n / factor))
+  let asked := PyExpr.Sum.expr (rest.map fun (part, n) => (part, n / factor))
   let least (n : Int) (by_ : Int) := -((-n).fdiv by_)
   let (low, high) := (low.map (· - number), high.map (· - number))
   let wanted : Interval := if factor > 0 then ⟨low.map (least · factor), high.map (·.fdiv factor)⟩
     else ⟨high.map fun n => least (-n) (-factor), low.map fun n => (-n).fdiv (-factor)⟩
-  let possible := asked.possible
+  let possible := if number == 0 && factor == 1 then asked.possible.meet e.possible else asked.possible
   let wanted := wanted.meet possible
   if wanted.isEmpty then .ok false
   else if wanted == possible then .ok true
   else if asked.kind == .bool then .ask (.truth asked) role fun b => .ok (b == (wanted.low == some 1))
-  else .ask (.between asked wanted.low wanted.high) role .ok
+  else match asked, quotients with
+    | .binary .floordiv a (.int by_), quotients + 1 =>
+        if by_ > 0 then between a (wanted.low.map (· * by_)) (wanted.high.map fun n => (n + 1) * by_ - 1) role quotients
+        else if by_ < 0 then between a (wanted.high.map fun n => (n + 1) * by_ + 1) (wanted.low.map (· * by_)) role quotients
+        else .ask (.between asked wanted.low wanted.high) role .ok
+    | _, _ => .ask (.between asked wanted.low wanted.high) role .ok
 where
   /-- `(n - 1) % 2 == 0` is `n % 2 == 1`. -/
   shifted (e : PyExpr) (low high : Option Int) : PyExpr × Option Int × Option Int := match e, low, high with
@@ -535,6 +575,22 @@ abbrev Facts := List Fact
 
 namespace Facts
 
+/-- The integers that `facts` leave for `e` where they speak of `e` itself. -/
+private def leave (facts : Facts) (e : PyExpr) : Interval.Set :=
+  facts.foldl (init := [e.possible]) fun all fact => match fact with
+    | .condition (.between d low high) holds =>
+        if d != e then all else if holds then Interval.Set.meet all ⟨low, high⟩ else Interval.Set.without all ⟨low, high⟩
+    | _ => all
+
+/-- The integers that `e` may be where the facts hold. -/
+def integers (facts : Facts) (e : PyExpr) : Interval.Set :=
+  let own := facts.leave e
+  match e with
+  | .binary .mod a (.int period) => match (facts.leave a).remainders period with
+      | some known => known.flatMap (Interval.Set.meet own)
+      | none => own
+  | _ => own
+
 /-- What the facts say of a condition, `none` if they do not decide it. -/
 def answer (facts : Facts) (c : Condition) : Option Bool :=
   let same := facts.findSome? fun
@@ -543,27 +599,31 @@ def answer (facts : Facts) (c : Condition) : Option Bool :=
   match same, c with
   | some holds, _ => some holds
   | none, .between e low high =>
-      let within (e : PyExpr) : List Interval := facts.foldl (init := [e.possible]) fun possible fact => match fact with
-        | .condition (.between d low high) holds =>
-            if d != e then possible
-            else (possible.flatMap fun a => if holds then [a.meet ⟨low, high⟩] else a.without ⟨low, high⟩).filter
-              (!Interval.isEmpty ·)
-        | _ => possible
-      let possible := match e with
-        | .binary .mod a (.int period) =>
-            -- A range that no multiple of the period cuts has the remainders of its ends.
-            let remainders : Interval → Option Interval
-              | ⟨some low, some high⟩ =>
-                  if period > 0 && low.fdiv period == high.fdiv period then some ⟨some (low.fmod period), some (high.fmod period)⟩ else none
-              | _ => none
-            match (within a).mapM remainders with
-            | some known => (within e).flatMap fun (a : Interval) => (known.map a.meet).filter (!Interval.isEmpty ·)
-            | none => within e
-        | _ => within e
-      if possible.all fun a => (a.meet ⟨low, high⟩).isEmpty then some false
-      else if possible.all fun a => (a.without ⟨low, high⟩).all Interval.isEmpty then some true
+      let possible := facts.integers e
+      if (Interval.Set.meet possible ⟨low, high⟩).isEmpty then some false
+      else if (Interval.Set.without possible ⟨low, high⟩).isEmpty then some true
       else none
   | none, _ => none
+
+/-- The facts that say that `e` is one of `integers`: its range, and the gaps in it. -/
+def ofIntegers (e : PyExpr) (integers : Interval.Set) : Facts :=
+  let (first, last) := (integers.head?.bind (·.low), integers.getLast?.bind (·.high))
+  let range := if (⟨first, last⟩ : Interval) == e.possible then [] else [Fact.condition (.between e first last) true]
+  range ++ (integers.zip (integers.drop 1)).map fun (a, b) => .condition (.between e (a.high.map (· + 1)) (b.low.map (· - 1))) false
+
+/-- Both. What is known of one integer is put together, so the facts do not grow with
+each question about it. -/
+def and (facts more : Facts) : Facts :=
+  let all := facts ++ more
+  let integer? : Fact → Option PyExpr
+    | .condition (.between e ..) _ => some e
+    | _ => none
+  let asked := (more.filterMap integer?).eraseDups.map fun e => (e, all.leave e)
+  -- No integer is left if the facts exclude each other.
+  let asked := asked.filter (!·.2.isEmpty)
+  let isAsked (fact : Fact) : Bool := (integer? fact).any fun e => asked.any (·.1 == e)
+  facts.filter (!isAsked ·) ++ asked.flatMap (fun (e, integers) => ofIntegers e integers) ++
+    more.filter fun fact => !isAsked fact && !facts.contains fact
 
 def dtype (facts : Facts) (parameter : Lean.Name) : Option FloatDType :=
   facts.findSome? fun

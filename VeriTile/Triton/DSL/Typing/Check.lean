@@ -1,4 +1,5 @@
 import VeriTile.Triton.DSL.Typing.Walk
+import VeriTile.Triton.DSL.SourceBinding
 
 /-
 The walk over the kernel that is being elaborated.
@@ -29,7 +30,7 @@ private def Meaning.of (type : TTy) : Meaning := .slot (.one (.held { type, cons
 /-- A dtype for each value of the parameter. -/
 private def eachDType (parameter : Name) (f : Elem → TTy) : Meaning :=
   let slot (d : FloatDType) : Family Slot := .one (.held { type := f (.ofFloatDType d), constexpr := Bool.true })
-  .slot (.choice (.dtype parameter) ([.real, .fp32, .fp16, .bf16, .f8e4, .f8e5].map slot))
+  .slot (.ofDType parameter (dtypes.map slot))
 
 private def floatDType? (e : Expr) : Option FloatDType :=
   [(``FloatDType.real, .real), (``FloatDType.fp32, .fp32), (``FloatDType.fp16, .fp16), (``FloatDType.bf16, .bf16),
@@ -40,15 +41,26 @@ private def nameOf (e : Expr) (text : String) : MetaM Name := do
   let .fvar id := e | return .mkSimple text
   return (← id.getDecl).userName
 
+/-- What the walk may know of a value, but does not need. Lean may take any time to compute
+the value, or fail: `sumTo 200` runs out of its recursion depth. So `find` has a small
+part of the usual limits, a failure is no answer, and nothing else stays of it. -/
+private def optional {α} (find : TermElabM (Option α)) : TermElabM (Option α) := do
+  let limited (context : Core.Context) : Core.Context :=
+    let heartbeats := 1000 * 1000
+    { context with
+      maxRecDepth := min context.maxRecDepth (context.currRecDepth + 256)
+      maxHeartbeats := if context.maxHeartbeats == 0 then heartbeats else min context.maxHeartbeats heartbeats }
+  tryCatchRuntimeEx (withCurrHeartbeats <| withTheReader Core.Context limited <| withoutModifyingState find) fun _ => return none
+
 /-- A `FloatDType` that is known or a parameter. -/
-private def dtypeMeaning (e : Expr) (text : String) (f : Elem → TTy) : MetaM Meaning := do
-  let e ← whnf (← zetaReduce e)
+private def dtypeMeaning (e : Expr) (text : String) (f : Elem → TTy) : TermElabM Meaning := do
+  let e := (← optional do return some (← whnf (← zetaReduce e))).getD e
   match floatDType? e with
   | some d => return .of (f (.ofFloatDType d))
   | none => return eachDType (← nameOf e text) f
 
 /-- A pointer to a region, by the element type of the region. -/
-private def pointerMeaning (type : Expr) (text : String) : MetaM Meaning := do
+private def pointerMeaning (type : Expr) (text : String) : TermElabM Meaning := do
   let elem ← instantiateMVars type
   if elem.isAppOfArity ``FloatDType.toTileDType 1 then return ← dtypeMeaning elem.appArg! text .ptr
   match (← whnf elem).constName? with
@@ -63,7 +75,7 @@ private def pointerMeaning (type : Expr) (text : String) : MetaM Meaning := do
 
 /-- The number that a value is, if Lean computes it: for example one that `let` or
 `def` gives a name. -/
-private def integer? (kind : ConstantKind) (value : Expr) : MetaM (Option PyNum) := do
+private def integer? (kind : ConstantKind) (value : Expr) : TermElabM (Option PyNum) := optional do
   let value ← whnf (← zetaReduce (← instantiateMVars value))
   match kind with
   | .bool =>
@@ -82,18 +94,18 @@ private def integer? (kind : ConstantKind) (value : Expr) : MetaM (Option PyNum)
 /-- A natural number or an integer of Lean, as Python computes it. So `n + 1` in a term
 is known to be positive, and is the same number as `n + 1` in the kernel. What is no sum,
 product or the like is a constant with its text. -/
-private partial def integerExpr (value : Expr) : MetaM PyExpr := do
+private partial def integerExpr (value : Expr) : TermElabM PyExpr := do
   let value := (← zetaReduce (← instantiateMVars value)).consumeMData
   let isNat := (← whnfR (← inferType value)).isConstOf ``Nat
   let kind : ConstantKind := if isNat then .natural else .integer
   if let some (.int (.known n)) ← integer? kind value then return .int n
-  let atom (_ : Unit) : MetaM PyExpr := do
+  let atom (_ : Unit) : TermElabM PyExpr := do
     let text ← match value with
       | .fvar id => pure (ErrorText.nameText (← id.getDecl).userName)
       | _ => pure s!"{← ppExpr value}"
     return .name (.mkSimple text) kind
   let args := value.getAppArgs
-  let two (f : PyExpr → PyExpr → PyExpr) (a b : Expr) : MetaM PyExpr := return f (← integerExpr a) (← integerExpr b)
+  let two (f : PyExpr → PyExpr → PyExpr) (a b : Expr) : TermElabM PyExpr := return f (← integerExpr a) (← integerExpr b)
   match value.getAppFn.constName?, args with
   | some ``HAdd.hAdd, #[_, _, _, _, a, b] => two (.binary .add) a b
   | some ``HMul.hMul, #[_, _, _, _, a, b] => two (.binary .mul) a b
@@ -120,12 +132,10 @@ private def untypedNumber (type value : Expr) (text : String) : TermElabM Meanin
   let uses (name : Name) : Bool := (whole.find? (·.isConstOf name)).isSome
   if uses ``OfScientific.ofScientific then return .of (constantType .float text)
   let kind : ConstantKind := if uses ``Neg.neg || uses ``Int.negSucc then .integer else .natural
-  let known ← withoutModifyingState <| withoutErrToSorry do
-    try
-      unless ← isDefEq type (mkConst (if kind == .natural then ``Nat else ``Int)) do return none
-      synthesizeSyntheticMVars
-      integer? kind value
-    catch _ => return none
+  let known ← optional <| withoutErrToSorry do
+    unless ← isDefEq type (mkConst (if kind == .natural then ``Nat else ``Int)) do return none
+    synthesizeSyntheticMVars
+    integer? kind value
   return .of <| match known with
     | some n => .py n
     | none => constantType kind text
@@ -141,13 +151,17 @@ private def meaning (value : Expr) (text : String) : TermElabM Meaning := do
   let type ← whnfR written
   if type.getAppFn.isMVar then return ← untypedNumber type value text
   let type ← if numberTypes.any (type.isConstOf ·.1) || type.isAppOf ``Region then pure type else whnf type
-  let constant (value : Expr) (kind : ConstantKind) : MetaM Meaning := do
-    match ← (try integer? kind value catch _ => pure none) with
+  let constant (value : Expr) (kind : ConstantKind) : TermElabM Meaning := do
+    match ← integer? kind value with
     | some n => return .of (.py n)
     | none =>
         if kind matches .natural | .integer then
-          if let some e ← (try some <$> integerExpr value catch _ => pure none) then
-            unless e matches .name .. do return .of (.py (.int (.unknown e)))
+          if let some e ← optional (some <$> integerExpr value) then
+            -- A natural number `n` stays the same constant where Lean makes it an integer.
+            let isOwnName := match e with
+              | .name _ own => own == kind
+              | _ => Bool.false
+            unless isOwnName do return .of (.py (.int (.unknown e)))
         return .of (constantType kind text)
   match type.getAppFn.constName? with
   | some ``String => return .of (constantType .string text)
@@ -158,23 +172,20 @@ private def meaning (value : Expr) (text : String) : TermElabM Meaning := do
         if type.isConstOf name then return ← constant value kind
       -- `Fin n`, `ℕ+` and a proposition that Lean decides: Lean has a coercion.
       for (name, kind) in numberTypes do
-        let coerced? ← try
-            match ← coerce? value (mkConst name) with
-            | .some e => pure (some e)
-            | _ => pure none
-          catch _ => pure none
+        let coerced? ← optional do match ← coerce? value (mkConst name) with
+          | .some e => return some e
+          | _ => return none
         if let some coerced := coerced? then return ← constant coerced kind
       return .unreadable s!"`{text}` has the Lean type `{← ppExpr written}`; a constexpr has the type \
         `Nat`, `Int`, `ℝ` or `Bool`"
 
 /-- The value of a term as it stands, or nothing if Lean has an error there. -/
 private def valueOf? (term : Syntax) : TermElabM (Option Expr) :=
-  try withoutModifyingState <| withoutErrToSorry do
+  tryCatchRuntimeEx (withoutModifyingState <| withoutErrToSorry do
     let value ← elabTerm term none
     synthesizeSyntheticMVarsNoPostponing
     let value ← instantiateMVars value
-    return if value.hasMVar then none else some value
-  catch _ => return none
+    return if value.hasMVar then none else some value) fun _ => return none
 
 private partial def names (stx : Syntax) (found : NameSet) : NameSet :=
   match stx with
@@ -205,13 +216,16 @@ private def readNames (statements : Array (TSyntax `tritonStmt)) :
   for name in (statements.foldl (fun found st => names st.raw found) {}).toList do
     for name in (if name.isAtomic then [name] else [name.getRoot, name]) do
       if slots.any (·.1 == name) || ["tl", "triton", "libdevice"].contains name.getRoot.toString then continue
-      let value? ← match context.findFromUserName? name with
-        | some decl => pure (if decl.isAuxDecl then none else some decl.toExpr)
+      -- An argument that the kernel assigns has another name in the context.
+      let decl? := (context.findFromUserName? name).or (context.findFromUserName? (SourceBinding.argumentName name))
+      let value? ← match decl? with
+        | some decl => pure (some decl.toExpr)
         | none => if name.isAtomic && (← resolveGlobalName name).isEmpty then pure none else valueOf? (mkIdent name)
       let some value := value? | continue
       match ← meaning value (ErrorText.nameText name) with
       | .slot value => slots := (name, value) :: slots
-      | .unreadable reason => unreadable := unreadable.insert name reason
+      -- The definition that Lean elaborates has its own name in the context.
+      | .unreadable reason => unless decl?.any (·.isAuxDecl) do unreadable := unreadable.insert name reason
   -- The grammar has words of its own for two dtype parameters.
   for (word, name) in [(`DTYPE, `dtype), (`OUT_DTYPE, `out_dtype)] do
     if let some decl := context.findFromUserName? name then

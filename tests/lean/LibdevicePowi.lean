@@ -52,7 +52,7 @@ example : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(tl.cast(2.0, tl.float16), 2)
 }
 
-/-- error: Triton rejects libdevice.pow between the Python integer `n` and the Python integer 2: it needs two operands of fp32 or of fp64, or an int32 exponent; Triton rejects the kernel in every other case too -/
+/-- error: Triton rejects libdevice.pow between the Python integer `n` and the Python integer 2: it needs two operands of fp32 or of fp64, or an int32 exponent. This is so if `n` lies between 0 and 18446744073709551615; Triton rejects the kernel in every other case too -/
 #guard_msgs in
 example (n : Nat) : ComputeKernel := triton {
   y = tl.extra.cuda.libdevice.pow(n, 2)

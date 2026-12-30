@@ -62,6 +62,26 @@ instance : BEq TTy := ⟨TTy.same⟩
 deriving instance BEq for Held, Reject
 
 mutual
+/-- Equal types have equal numbers. -/
+def TTy.number : TTy → UInt64
+  | .tensor e => mixHash 1 (elem e)
+  | .ptr e => mixHash 2 (elem e)
+  | .blockPtr e => mixHash 3 (elem e)
+  | .descriptor e => mixHash 4 (elem e)
+  | .dtype e => mixHash 5 (elem e)
+  | .py n => mixHash 6 (hash n.expr)
+  | .none => 7
+  | .string _ => 8
+  | .tuple parts => mixHash 9 (TTy.numbers parts)
+where elem (e : Elem) : UInt64 := hash e.name
+def TTy.numbers : List TTy → UInt64
+  | [] => 0
+  | t :: rest => mixHash t.number (TTy.numbers rest)
+end
+
+instance : Distinct TTy := ⟨TTy.number⟩
+
+mutual
 /-- The type with `value` for the index `index`. -/
 def TTy.replaceIndex (index : Lean.Name) (value : PyExpr) : TTy → TTy
   | .py (.bool (.unknown e)) => .py (.bool (.unknown (e.replaceIndex index value)))
@@ -87,6 +107,9 @@ structure Failure where
   unbound : Option Lean.Name := none
 
 instance : BEq Failure := ⟨fun a b => a.error == b.error && a.place.getRange? == b.place.getRange?⟩
+
+instance : Distinct Failure :=
+  ⟨fun f => mixHash (hash (f.place.getPos?.map (·.byteIdx))) (mixHash (hash f.error.subject) (hash f.error.when))⟩
 
 /-- A result for every case, or an error. -/
 abbrev Result (α : Type) := Family (Except Failure α)
@@ -146,6 +169,10 @@ end
 
 instance : BEq Trace := ⟨same⟩
 
+instance : Distinct Trace :=
+  ⟨fun t => t.all.foldl (init := 0) fun all (source, limit) =>
+    mixHash all (mixHash (hash (source.map fun source => (source.place, source.name))) (Distinct.number limit))⟩
+
 mutual
 /-- The trace of a value of this type that `source` makes. A part that was a value
 before stays that value. -/
@@ -185,6 +212,8 @@ structure Typed where
 
 instance : HasType Typed := ⟨Typed.type⟩
 
+instance : Distinct Typed := ⟨fun x => mixHash x.type.number (Distinct.number x.trace)⟩
+
 /-! ## Rules at work -/
 
 /-- Rules at work on families. The context has what holds and the syntax to which
@@ -196,7 +225,7 @@ def Typing (α : Type) := Facts → Lean.Syntax → Result (α × Option Failure
 namespace Typing
 
 private def bindResult {α β : Type} (facts : Facts) (x : Result α) (f : Facts → α → Result β) : Result β :=
-  x.bindWith (fun _ _ => false) facts fun facts => fun
+  x.bindWith none facts fun facts => fun
     | .ok a => f facts a
     | .error e => .one (.error e)
 
@@ -219,7 +248,7 @@ instance : MonadLift Rule Typing where
 /-- A result that is computed already. -/
 def result {α} (x : Result α) : Typing α := fun facts _ => bindResult facts x fun _ a => .one (.ok (a, none))
 
-def family {α} (x : Family α) : Typing α := fun facts _ => x.bindWith (fun _ _ => false) facts fun _ a => .one (.ok (a, none))
+def family {α} (x : Family α) : Typing α := fun facts _ => x.bindWith none facts fun _ a => .one (.ok (a, none))
 
 /-- What a part of the operation gave. The rules of `Types` for `and`, `or` and
 `... if ... else ...` take a function that types an operand. The caller has typed
@@ -235,11 +264,11 @@ def of (x : Result Typed) : Typing TTy := fun facts _ =>
 def needs (limit : Option Failure) : Typing Unit := fun _ _ => .one (.ok ((), limit))
 
 /-- The results, with the limit of each. -/
-def runLimited {α} [BEq α] (action : Typing α) (facts : Facts) (place : Lean.Syntax) : Result (α × Option Failure) :=
+def runLimited {α} [Distinct α] (action : Typing α) (facts : Facts) (place : Lean.Syntax) : Result (α × Option Failure) :=
   (action facts place).restrict facts
 
 /-- For an action whose limit does not matter. -/
-def run {α} [BEq α] (action : Typing α) (facts : Facts) (place : Lean.Syntax) : Result α :=
+def run {α} [Distinct α] (action : Typing α) (facts : Facts) (place : Lean.Syntax) : Result α :=
   (action facts place).map (facts := facts) fun | .ok (a, _) => .ok a | .error e => .error e
 
 /-- The value of an expression. -/
@@ -275,6 +304,11 @@ inductive Slot where
   | finishedIndex (type : Elem)
   deriving BEq
 
+instance : Distinct Slot := ⟨fun
+  | .unbound => 0
+  | .held value trace => mixHash value.type.number (Distinct.number trace)
+  | .finishedIndex type => TTy.number (.tensor type)⟩
+
 namespace Slot
 
 def held? : Slot → Option Held
@@ -303,12 +337,20 @@ def filled (source : Source) : Slot → Slot
 table does not grow with every arm that assigns a value of the same type. -/
 def settle (source : Source) (x : Family Slot) : Family Slot :=
   if x.nodes.isEmpty then x else
-  let plain := x.results.map withoutSources
-  let differs (i : Nat) (s : Slot) : Bool := plain.zipIdx.any fun (t, j) => i != j && some t == plain[i]? && s != (x.results[j]?.getD s)
-  let results := x.results.zipIdx.map fun (s, i) => if differs i s then
-      -- The number of the group keeps values of two types apart.
-      filled { source with name := .num source.name (plain.findIdx (some · == plain[i]?)) } (withoutSources s)
-    else s
+  -- Every kind of result without its source, with the place of the first of its kind and
+  -- whether all of that kind are equal.
+  let kinds := x.results.zipIdx.foldl (init := ({} : Std.HashMap UInt64 (List (Slot × Nat × Slot × Bool)))) fun kinds (s, i) =>
+    let plain := withoutSources s
+    kinds.alter (Distinct.number plain) fun known =>
+      let known := known.getD []
+      if known.any (·.1 == plain) then
+        some (known.map fun (kind, first, one, equal) => (kind, first, one, equal && (kind != plain || one == s)))
+      else some ((plain, i, s, true) :: known)
+  let results := x.results.map fun s =>
+    let plain := withoutSources s
+    match ((kinds[Distinct.number plain]?).getD []).find? (·.1 == plain) with
+    | some (_, first, _, false) => filled { source with name := .num source.name first } plain
+    | _ => s
   Family.restrict [] { x with results }
 
 end Slot
@@ -410,7 +452,7 @@ def combine (states : Family TypeState) (facts : Facts) (place : Lean.Syntax) : 
   match states.only? with
   | some s => s
   | none =>
-  let each {α} [BEq α] (part : TypeState → Family α) : Family α :=
+  let each {α} [Distinct α] (part : TypeState → Family α) : Family α :=
     match all with
     | first :: rest => if rest.all fun s => (part s).sameTable (part first) then (part first).restrict facts
         else states.bind (facts := facts) fun facts s => (part s).restrict facts
@@ -428,7 +470,7 @@ def combine (states : Family TypeState) (facts : Facts) (place : Lean.Syntax) : 
 /-- The error where `facts` hold. A fact about an index says nothing to the reader of
 the message. -/
 private def _root_.VeriTile.Triton.DSL.Failure.under (f : Failure) (facts : Facts) : Failure :=
-  { f with error := { f.error with when := (facts ++ f.error.when).filter fun
+  { f with error := { f.error with when := (facts.and f.error.when).filter fun
       | .condition c _ | .mixed c => !c.expr.hasIndex
       | .dtype .. => true } }
 
@@ -455,7 +497,7 @@ about different constants have a case without an error together if each has one.
 def rejection? (s : TypeState) (facts : Facts := []) : Option Failure :=
   (s.firstErrors facts).findSome? fun first => do
     let failures ← ((first.restrict facts).common.mapM fun (own, failure) => failure.map fun (i, f) =>
-      (i, f.under (facts ++ own)))
+      (i, f.under (facts.and own)))
     let failures := failures.mergeSort fun a b => a.1 ≤ b.1
     let (_, first) :: rest := failures | none
     return { first with error := rest.foldl (fun error (_, f) => error.or f.error) first.error }
@@ -505,7 +547,7 @@ def visitIf (before : TypeState) (facts : Facts) (place : Lean.Syntax) (test : R
     let region := route.map (visits truth) facts
     let start := { before with written := {}, failures := [], returned := false, control }
     if !region.any id then start
-    else arm truth (facts ++ region.holding.filter (!facts.contains ·)) start
+    else arm truth (facts.and region.holding) start
   let (yes, no) := (visit true, visit false)
   let names := writtenKeys [yes, no]
   -- What the rule for two arms that are both in the kernel says of a name.
@@ -535,7 +577,7 @@ def visitIf (before : TypeState) (facts : Facts) (place : Lean.Syntax) (test : R
           Family.map₂ (fun slot write => .ok (slot, write)) (s.slot name) (s.write name) facts
       | .both limit => joined name limit facts
       | .failed _ => (before.slot name).map (fun slot => .ok (slot, .kept)) facts
-    let part {α} [BEq α] (f : Slot × Write → α) (other : α) : Family α := result.map (facts := facts) fun
+    let part {α} [Distinct α] (f : Slot × Write → α) (other : α) : Family α := result.map (facts := facts) fun
       | .ok x => f x
       | .error _ => other
     let slot := Slot.settle { place := placeOf place, name } (part (·.1) .unbound)
@@ -635,9 +677,9 @@ def forget (index : Lean.Name) (place : Lean.Syntax) (last : PyExpr) (before aft
 
 /-- `for name in tl.static_range(...)` (G 1165-1173). `number` tells this loop
 from the other loops of the kernel. `body` visits the body for one index; the state
-that it takes holds the index. -/
+that it takes holds the index, and `reads` says whether it reads it. -/
 def visitStatic (before : TypeState) (facts : Facts) (place : Lean.Syntax) (name : Lean.Name) (number : Nat)
-    (indices : Result StaticRange) (body : Facts → TypeState → TypeState) : TypeState :=
+    (indices : Result StaticRange) (body : Facts → TypeState → TypeState) (reads : Bool := true) : TypeState :=
   let index := Lean.Name.num name number
   let isInt (type : TTy) (i : PyInt) : Bool := type == .py (.int i)
   let visited : Typing TypeState := do
@@ -659,7 +701,7 @@ def visitStatic (before : TypeState) (facts : Facts) (place : Lean.Syntax) (name
         | .held h trace => if isInt h.type i then .held { h with type := .py (.int (.unknown last)) } trace else s
         | s => s
       .one (.ok ({ after with names := after.names.insert name slot }, none))
-    let after ← staticFor index range visit same before (forget index place last)
+    let after ← staticFor index range visit same before (forget index place last) reads
     match range.count, range.start, range.step with
     | .known count, .known start, .known step =>
         let value : PyInt := .known (start + (count - 1) * step)
@@ -671,7 +713,7 @@ def visitStatic (before : TypeState) (facts : Facts) (place : Lean.Syntax) (name
           | s => s
         return { after with names := after.names.insert name ((after.slot name).map known) }
     | _, _, _ => return after
-  combine (facts := facts) (place := place) <| (visited facts place).bindWith (fun _ _ => false) facts fun facts => fun
+  combine (facts := facts) (place := place) <| (visited facts place).bindWith none facts fun facts => fun
     | .ok (s, _) => .one s
     | .error e => .one (before.fail facts (.one (some e)))
 
