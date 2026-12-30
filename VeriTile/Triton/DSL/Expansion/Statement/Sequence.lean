@@ -390,11 +390,6 @@ def rejectConstexprRedefinition (env : Env) (st : TSyntax `tritonStmt) : MacroM 
         Macro.throwErrorAt st s!"`{name}` is a tensor before {place}, which makes it the index of a \
           `tl.static_range` loop; Triton rejects this. Use another name"
 
-/-- Whether `loop` is a loop over the index `name`. -/
-def bindsIndex (loop : Syntax) (name : String) : Bool :=
-  loop[1].isIdent && loop[1].getId.toString == name && loop[0].isAtom &&
-    ["for", "tl.for", "tl.static_range"].contains loop[0].getAtomVal.trimAscii.toString
-
 /-- The name of a variable that holds the value an atomic returned. -/
 def atomicValuePrefix : String := "__atomic_held_"
 
@@ -952,11 +947,6 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
         if let some message := natural then
           return ← expandStmts env pinned intPinned fpSource facts ((← withNaturalValue message) :: rest)
         if let some name := carried then
-          -- The index is no variable that the loop carries, also where an
-          -- earlier variable has its name.
-          unless env.any (fun e => e.1 == name) && !bindsIndex st.raw name do
-            return ← expandStmts ((loopIndexRetypedPrefix ++ name, DInfo.nat, SInfo.scalar, none) :: env)
-              pinned intPinned fpSource facts (st :: rest)
           let x := mkIdent (Name.mkSimple name)
           let first ← if envSignedWidth? env name == some 64 then
               `(tritonStmt| $x:ident = tl.cast($x:ident, tl.int64))
@@ -1405,11 +1395,11 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                     return ← expandPerPath ((key, .nat, .scalar, none) :: entryEnv) pinned intPinned fpSource facts condition
                       ⟨← pathUnder condition Bool.true st.raw⟩ ⟨← pathUnder condition Bool.false st.raw⟩ rest
                   else if message.startsWith branchSignedCarryPrefix then
-                    pure (Sum.inr (Bool.false, (message.drop branchSignedCarryPrefix.length).toString))
+                    pure (Sum.inr (message.drop branchSignedCarryPrefix.length).toString)
                   -- The same for a loop that reaches this point in another
                   -- spelling than `for` (a `while` loop, a lowered one).
                   else if message.startsWith loopSignedCarryPrefix then
-                    pure (Sum.inr (Bool.true, (message.drop loopSignedCarryPrefix.length).toString))
+                    pure (Sum.inr (message.drop loopSignedCarryPrefix.length).toString)
                   else if message.startsWith loopNaturalValuePrefix then
                     return ← expandStmts entryEnv pinned intPinned fpSource facts
                       ((← withNaturalValue message) :: rest)
@@ -1431,10 +1421,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
               | _ => throw failure
           let (algTerm, computeTerm, nextEnv, stmtHasCompute) ← match expanded with
             | .inl result => pure result
-            | .inr (loop, name) =>
-                if loop && (!entryEnv.any (fun e => e.1 == name) || bindsIndex st.raw name) then
-                  return ← expandStmts ((loopIndexRetypedPrefix ++ name, DInfo.nat, SInfo.scalar, none) :: entryEnv)
-                    pinned intPinned fpSource facts (st :: rest)
+            | .inr name =>
                 let x := mkIdent (Name.mkSimple name)
                 let first ← if envSignedWidth? entryEnv name == some 64 then
                     `(tritonStmt| $x:ident = tl.cast($x:ident, tl.int64))
@@ -1494,13 +1481,6 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                     | _ => nextEnv
                 else nextEnv
             | none => nextEnv
-          let nextEnv := match st.raw[1] with
-            | .ident _ _ index _ =>
-                let index := index.toString
-                if bindsIndex st.raw index && envIndexRetyped nextEnv index then
-                  (loopIndexEndedPrefix ++ index, DInfo.nat, SInfo.scalar, none) :: nextEnv
-                else nextEnv
-            | _ => nextEnv
           -- An unrolled loop gives its index a number by a statement of its own.
           let indices := if st.raw.getNumArgs == 3 && isPythonIndexLiteral st.raw[2] then []
             else loopIndicesAfter env st.raw

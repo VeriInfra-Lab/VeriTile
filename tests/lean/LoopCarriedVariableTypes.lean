@@ -397,4 +397,150 @@ def wideTakesLiteral (U I L : RegionName) (N : Int) (NU : Nat) : ComputeKernel :
   tl.store(L, x)
 }
 
+/-! ### The index of the loop
+
+Triton 3.7.1 binds the index anew in each iteration and does not carry it, so the
+body may give it any type. A loop inside carries it like any other variable: it is
+in the register of a signed number before that loop if the body of that loop leaves
+a signed number in it. -/
+
+/-- The inner loop carries `x` and `z`, both as signed numbers, so that each of its
+iterations reads what the one before left. -/
+example (I L : RegionName) (a : Int) : ∃ first store convert last t u,
+    (triton (I : *i32, L : *i64, A : i32 := a) {
+      z = A
+      for x in range(3):
+          tl.store(I + 2, z)
+          for j in range(A):
+              z, x = x, z
+      tl.store(L + 7, z)
+    } : ComputeKernel).surfaceBody =
+      [first, .assign .int [] "z" (.alg (.ref .int [] "A")),
+        .forRangeDyn "x" (.constNat 0) (.constNat 3) (.constNat 1)
+          [store, .assign .int [] "x" (.alg convert),
+            .forRangeInt "j" (.constInt 0) (.ref .int [] "A") (.constNat 1)
+              [.assign .int [] t (.alg (.ref .int [] "x")), .assign .int [] u (.alg (.ref .int [] "z")),
+                .assign .int [] "z" (.alg (.ref .int [] t)), .assign .int [] "x" (.alg (.ref .int [] u))]],
+        last] :=
+  ⟨_, _, _, _, _, _, rfl⟩
+
+example (L : RegionName) :
+    (triton (L : *i64) {
+      for x in range(3):
+          for j in range(2):
+              x = x - 5
+          tl.store(L, x)
+    } : ComputeKernel).surfaceBody =
+    (triton (L : *i64) {
+      for x in range(3):
+          x = tl.cast(x, tl.int32)
+          for j in range(2):
+              x = x - 5
+          tl.store(L, x)
+    } : ComputeKernel).surfaceBody := rfl
+
+/-- The same for a `while` loop inside. -/
+example (L : RegionName) :
+    (triton (L : *i64) {
+      for x in range(3):
+          c = 0
+          while c < 3:
+              x = x - 5
+              c += 1
+          tl.store(L, x)
+    } : ComputeKernel).surfaceBody =
+    (triton (L : *i64) {
+      for x in range(3):
+          c = 0
+          x = tl.cast(x, tl.int32)
+          while c < 3:
+              x = x - 5
+              c += 1
+          tl.store(L, x)
+    } : ComputeKernel).surfaceBody := rfl
+
+/-- The same for a `tl.static_range` loop with a named count. -/
+example (L : RegionName) (n : Nat) :
+    (triton (L : *i64) {
+      for x in range(3):
+          for j in tl.static_range(n):
+              x = x - 5
+          tl.store(L, x)
+    } : ComputeKernel).surfaceBody =
+    (triton (L : *i64) {
+      for x in range(3):
+          x = tl.cast(x, tl.int32)
+          for j in tl.static_range(n):
+              x = x - 5
+          tl.store(L, x)
+    } : ComputeKernel).surfaceBody := rfl
+
+/-- Of two loops over one name, the innermost loop carries the index of the inner one. -/
+example (L : RegionName) :
+    (triton (L : *i64) {
+      for x in range(3):
+          for x in range(2):
+              for j in range(2):
+                  x = x - 5
+              tl.store(L, x)
+    } : ComputeKernel).surfaceBody =
+    (triton (L : *i64) {
+      for x in range(3):
+          for x in range(2):
+              x = tl.cast(x, tl.int32)
+              for j in range(2):
+                  x = x - 5
+              tl.store(L, x)
+    } : ComputeKernel).surfaceBody := rfl
+
+/-- The loop itself starts each iteration with its own number. -/
+example (L : RegionName) : ∃ value store,
+    (triton (L : *i64) {
+      for x in range(3):
+          x = x - 5
+          tl.store(L, x)
+    } : ComputeKernel).surfaceBody =
+      [.forRangeDyn "x" (.constNat 0) (.constNat 3) (.constNat 1) [.assign .int [] "x" (.alg value), store]] :=
+  ⟨_, _, rfl⟩
+
+/-- The body may give the index another type. -/
+example (X L W : RegionName) (n : Nat) (b : Bool) : ComputeKernel :=
+  triton (X : *fp32, L : *i64, W : *i64) {
+    for x in range(3):
+        x = 1.5
+        for j in range(2):
+            x = x * 2.0
+        tl.store(X, x)
+    for y in range(4, 0, -1):
+        y = L + y
+        tl.store(y, 7)
+    for q in tl.static_range(n):
+        q = tl.load(W)
+        q = q - 1
+        tl.store(L, q)
+    for v in range(3):
+        if b:
+            v = v * 0.5
+        tl.store(X, v)
+}
+
+/-- error: Triton rejects the change of `x` in this loop: it is int32 before the loop and becomes fp32 -/
+#guard_msgs (error) in
+example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  for x in range(3):
+      for j in range(2):
+          x = 1.5
+      tl.store(X, x)
+}
+
+/-- An `if` that assigns the index, in a loop inside a `tl.static_range` loop over the same name. -/
+example (L : RegionName) (a : Int) (b : Bool) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  z = A - 1
+  for x in tl.static_range(1, 4):
+      for x in range(2):
+          if b:
+              x = z
+          tl.store(L, x)
+}
+
 end VeriTile.Tests.LoopCarriedVariableTypes
