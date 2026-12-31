@@ -315,19 +315,111 @@ attribute [condition_simps] Simps.isOne Simps.same Simps.same_nat Simps.below_on
   Simps.ofNat_add Simps.add_ofNat Simps.div_ofNat Simps.mod_ofNat Simps.ofNat_pow
   Simps.eq_ofNat Simps.ofNat_eq Simps.le_ofNat Simps.ofNat_le Simps.lt_ofNat Simps.ofNat_lt Simps.neg_le Simps.one_add Simps.add_one Simps.add Simps.mul Simps.all_same Simps.lt_sub Simps.add_mul_neg_one
 
+/-! The other rules are lemmas of Lean and Mathlib. They have names of their own here: Lean notes in each file that uses
+a lemma which attributes the lemma got elsewhere, and so files without a condition would change. -/
+namespace Rule
 -- Statements.
-attribute [condition_simps] true_and and_true false_and and_false true_or or_true false_or or_false and_self or_self not_true_eq_false
-  not_false_eq_true Classical.not_not not_and_or not_or ne_eq eq_self if_true if_false ite_true ite_false imp_self implies_true
-  true_imp_iff false_imp_iff forall_const Bool.false_eq_true List.mem_singleton Bool.not_eq_true
+alias true_and := _root_.true_and
+alias and_true := _root_.and_true
+alias false_and := _root_.false_and
+alias and_false := _root_.and_false
+alias true_or := _root_.true_or
+alias or_true := _root_.or_true
+alias false_or := _root_.false_or
+alias or_false := _root_.or_false
+alias and_self := _root_.and_self
+alias or_self := _root_.or_self
+alias not_true_eq_false := _root_.not_true_eq_false
+alias not_false_eq_true := _root_.not_false_eq_true
+alias Classical.not_not := _root_.Classical.not_not
+alias not_and_or := _root_.not_and_or
+alias not_or := _root_.not_or
+alias ne_eq := _root_.ne_eq
+alias eq_self := _root_.eq_self
+alias if_true := _root_.if_true
+alias if_false := _root_.if_false
+alias ite_true := _root_.ite_true
+alias ite_false := _root_.ite_false
+alias imp_self := _root_.imp_self
+alias implies_true := _root_.implies_true
+alias true_imp_iff := _root_.true_imp_iff
+alias false_imp_iff := _root_.false_imp_iff
+alias forall_const := _root_.forall_const
+alias Bool.false_eq_true := _root_.Bool.false_eq_true
+alias List.mem_singleton := _root_.List.mem_singleton
+alias Bool.not_eq_true := _root_.Bool.not_eq_true
 -- Integers.
-attribute [condition_simps] not_le not_lt neg_zero zero_add add_zero mul_one one_mul mul_zero zero_mul sub_zero neg_neg Int.sub_eq_zero
-  Int.toNat_natCast Int.toNat_one Int.toNat_zero Int.natCast_nonneg Nat.zero_le Int.max_def Int.min_def
+alias not_le := _root_.not_le
+alias not_lt := _root_.not_lt
+alias neg_zero := _root_.neg_zero
+alias zero_add := _root_.zero_add
+alias add_zero := _root_.add_zero
+alias mul_one := _root_.mul_one
+alias one_mul := _root_.one_mul
+alias mul_zero := MulZeroClass.mul_zero
+alias zero_mul := MulZeroClass.zero_mul
+alias sub_zero := _root_.sub_zero
+alias neg_neg := _root_.neg_neg
+alias Int.sub_eq_zero := _root_.Int.sub_eq_zero
+alias Int.toNat_natCast := _root_.Int.toNat_natCast
+alias Int.toNat_one := _root_.Int.toNat_one
+alias Int.toNat_zero := _root_.Int.toNat_zero
+alias Int.natCast_nonneg := _root_.Int.natCast_nonneg
+alias Nat.zero_le := _root_.Nat.zero_le
+alias Int.max_def := _root_.Int.max_def
+alias Int.min_def := _root_.Int.min_def
 -- Integers that are not negative.
-attribute [condition_simps] Nat.cast_le Nat.cast_lt Nat.cast_inj Nat.cast_le_ofNat Nat.ofNat_le_cast Nat.cast_lt_ofNat Nat.ofNat_lt_cast
-  Nat.cast_le_one Nat.one_le_cast Nat.cast_lt_one Nat.one_lt_cast Nat.cast_pos Nat.cast_eq_one Nat.cast_eq_zero Nat.cast_nonpos
-  Nat.cast_ofNat Nat.cast_one Nat.cast_zero Nat.pos_of_neZero Nat.le_zero_eq
+alias Nat.cast_le := _root_.Nat.cast_le
+alias Nat.cast_lt := _root_.Nat.cast_lt
+alias Nat.cast_inj := _root_.Nat.cast_inj
+alias Nat.cast_le_ofNat := _root_.Nat.cast_le_ofNat
+alias Nat.ofNat_le_cast := _root_.Nat.ofNat_le_cast
+alias Nat.cast_lt_ofNat := _root_.Nat.cast_lt_ofNat
+alias Nat.ofNat_lt_cast := _root_.Nat.ofNat_lt_cast
+alias Nat.cast_le_one := _root_.Nat.cast_le_one
+alias Nat.one_le_cast := _root_.Nat.one_le_cast
+alias Nat.cast_lt_one := _root_.Nat.cast_lt_one
+alias Nat.one_lt_cast := _root_.Nat.one_lt_cast
+alias Nat.cast_pos := _root_.Nat.cast_pos
+alias Nat.cast_eq_one := _root_.Nat.cast_eq_one
+alias Nat.cast_eq_zero := _root_.Nat.cast_eq_zero
+alias Nat.cast_nonpos := _root_.Nat.cast_nonpos
+alias Nat.cast_ofNat := _root_.Nat.cast_ofNat
+alias Nat.cast_one := _root_.Nat.cast_one
+alias Nat.cast_zero := _root_.Nat.cast_zero
+alias Nat.pos_of_neZero := _root_.Nat.pos_of_neZero
+alias Nat.le_zero_eq := _root_.Nat.le_zero_eq
 -- Floats.
-attribute [condition_simps] Int.cast_ofNat Int.cast_one Int.cast_zero Int.cast_neg Int.cast_natCast div_one zero_div
+alias Int.cast_ofNat := _root_.Int.cast_ofNat
+alias Int.cast_one := _root_.Int.cast_one
+alias Int.cast_zero := _root_.Int.cast_zero
+alias Int.cast_neg := _root_.Int.cast_neg
+alias Int.cast_natCast := _root_.Int.cast_natCast
+alias div_one := _root_.div_one
+alias zero_div := _root_.zero_div
+end Rule
+
+section
+open Simps
+-- Statements.
+attribute [condition_simps] Rule.true_and Rule.and_true Rule.false_and Rule.and_false Rule.true_or Rule.or_true Rule.false_or
+  Rule.or_false Rule.and_self Rule.or_self Rule.not_true_eq_false Rule.not_false_eq_true Rule.Classical.not_not
+  Rule.not_and_or Rule.not_or Rule.ne_eq Rule.eq_self Rule.if_true Rule.if_false Rule.ite_true Rule.ite_false Rule.imp_self
+  Rule.implies_true Rule.true_imp_iff Rule.false_imp_iff Rule.forall_const Rule.Bool.false_eq_true Rule.List.mem_singleton
+  Rule.Bool.not_eq_true
+-- Integers.
+attribute [condition_simps] Rule.not_le Rule.not_lt Rule.neg_zero Rule.zero_add Rule.add_zero Rule.mul_one Rule.one_mul
+  Rule.mul_zero Rule.zero_mul Rule.sub_zero Rule.neg_neg Rule.Int.sub_eq_zero Rule.Int.toNat_natCast Rule.Int.toNat_one
+  Rule.Int.toNat_zero Rule.Int.natCast_nonneg Rule.Nat.zero_le Rule.Int.max_def Rule.Int.min_def
+-- Integers that are not negative.
+attribute [condition_simps] Rule.Nat.cast_le Rule.Nat.cast_lt Rule.Nat.cast_inj Rule.Nat.cast_le_ofNat
+  Rule.Nat.ofNat_le_cast Rule.Nat.cast_lt_ofNat Rule.Nat.ofNat_lt_cast Rule.Nat.cast_le_one Rule.Nat.one_le_cast
+  Rule.Nat.cast_lt_one Rule.Nat.one_lt_cast Rule.Nat.cast_pos Rule.Nat.cast_eq_one Rule.Nat.cast_eq_zero Rule.Nat.cast_nonpos
+  Rule.Nat.cast_ofNat Rule.Nat.cast_one Rule.Nat.cast_zero Rule.Nat.pos_of_neZero Rule.Nat.le_zero_eq
+-- Floats.
+attribute [condition_simps] Rule.Int.cast_ofNat Rule.Int.cast_one Rule.Int.cast_zero Rule.Int.cast_neg Rule.Int.cast_natCast
+  Rule.div_one Rule.zero_div
+end
 
 /-- The rules that compute with numbers. -/
 private def numberRules : List Name := [
