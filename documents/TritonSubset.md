@@ -2765,6 +2765,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `j += 1` after the loop `for j in range(n)` | The index of a finished loop has no defined value in Triton. | an assignment of `j` before it |
 | `j` after a run-time `if` that uses it as the index of a `tl.static_range` loop on both paths, where `j` was a variable before | Triton gives `j` its earlier value after the `if`, not the one that its last loop leaves. | another name for the index |
 | `j` after a run-time `if` or loop with `for j in tl.static_range(n)` in it, or in the next iteration of that loop, where `j` was the index of an earlier `tl.static_range` loop and the DSL cannot follow its number, because a loop with a named count around another `for j` gives it a different one | Triton gives `j` its earlier number back, and the DSL does not know this number. | another name for one of the indices |
+| `h` after `for h in tl.static_range(n):` where `h` was a variable before (`h = A` or `h = 7`), or after another loop around `for h in tl.static_range(1, 4):`, if the DSL cannot follow the number of `h` as in the row above | `h` is a tensor for some constants and a Python integer for others, and the DSL has one register with one type for both. | another name for the index |
 | `x` after `for t in tl.static_range(m):` around `for x in tl.static_range(n):`, or in a later iteration, where `x` was a tensor, a float or a Bool before | It has its earlier value if `n` is 0, and an integer otherwise. | another name for the index |
 | A read of `t` that depends on the iterations of a `tl.static_range(n)` loop with a constexpr `n`: `t[0]` in the loop when an iteration makes `t` something other than a tuple, `t[-1]` after the loop when it gives `t` another length | The body is read once for every count. | a written count; another name; `t[1]` for `t[-1]` when the tuples share it |
 | `t[-1]` after more than about four `if`s on constexprs that each give `t` another length | The statements after such an `if` are repeated in both of its suites, and the DSL limits the copies. | another name on each path |
@@ -2829,8 +2830,10 @@ kernel for each. The DSL types the kernel as Triton does for all values together
 (`DSL/Typing/Walk.lean`). It rejects the kernel if every value fails, also where no
 single error covers all values (`tl.static_assert(b)`, then `tl.static_assert(not b)`).
 If only some values fail, it accepts the text, and the kernel begins with a required
-condition, as `tl.static_assert` gives one. It is false for exactly the values that fail,
-and the kernel has no execution then. A kernel that Triton compiles for all values has no
+condition, as `tl.static_assert` gives one. The condition has a value for all constants. It
+is false for the values that fail, except for the cases under
+[Accepted, although Triton rejects them](#accepted-although-triton-rejects-them), and the
+kernel has no execution then. A kernel that Triton compiles for all values has no
 such condition.
 
 The condition is the answer of `Checked.check` for the constants: the typing rules of Triton,
@@ -2852,7 +2855,8 @@ Examples with a constexpr Bool `b` and a natural number `n`:
   value before the loop, or is itself a constexpr, a read after the loop gives that value for
   `n = 0`. The DSL reads a statement twice, under an `if` on the constexprs, where `s` is a number
   in one case and a tensor in the other (`s = A` before the loop, or `if b: s = 7` after it).
-  Where it cannot separate the two, the kernel is rejected and the message asks for another name.
+  Where it cannot follow the number, it reads the register of `s` if this has the number of
+  Triton. Elsewhere the kernel is rejected and the message asks for another name.
 - A question about the index of a `tl.static_range(n)` loop, as in
   `for q in tl.static_range(n):` with an arm `if q * q == m:` that Triton rejects. The condition asks about every
   iteration: `∀ k < n, ¬m = k * k`. A `tl.static_assert(q < m)` in the loop that every run comes to is itself
@@ -2866,8 +2870,8 @@ Examples with a constexpr Bool `b` and a natural number `n`:
 - `tl.static_assert(b or A > 0)`. For `b = False` the test is no Python Bool. For `b = True`
   the assertion holds, and it is not in the kernel.
 - `for q in tl.static_range(n): …`, then `tl.store(L, q * R)`. The kernel needs `n != 0`, and
-  also that `(n - 1) * R` is an integer of 64 bits, since Triton makes a tensor of it. Once a
-  kernel has a condition, the condition covers each number computed from constexprs that is
+  also that `(n - 1) * R` is an integer of 64 bits, since Triton makes a tensor of it. Once the
+  DSL gives a kernel a condition, the condition covers each number computed from constexprs that is
   outside its type where it meets a tensor, each named zero that divides, and each negative
   shift count. Python computes with integers of any size, so `(q * R) % 7` needs
   nothing more. In a loop over `tl.static_range` the numbers of every iteration count:
@@ -2902,12 +2906,12 @@ so it need not have a term. `tests/lean/TypingRequired.lean` and
   A kernel that Triton rejects for some values of its constexprs has no value for these
   (see below). Some of the cases are left:
   - `7 // n` for `n = 0`, also in `K: tl.constexpr = 7 // n`, if nothing else in the kernel
-    fails for some constexprs only. A kernel that has a condition for another reason has
-    these cases in it too. A named integer that does not
-    fit the tensor beside it is the first point of this list.
+    fails for some constexprs only. A kernel to which the DSL gives a condition for another
+    reason has these cases in it too. A `tl.static_assert` that the kernel itself has is no such
+    condition. A named integer that does not fit the tensor beside it is the first point of this list.
   - Cases of a kernel with the mark `conditionNotFromCheck` only. The walk finds this condition, and it leaves out:
     an error that depends on `**` or on the length of the shape of a tensor, unless the kernel fails for
-    every value of these; a number that is outside 64 bits neither in the first nor in the last iteration of a
+    every value of these; a zero divisor in the count of a `tl.static_range` loop; a number that is outside 64 bits neither in the first nor in the last iteration of a
     `tl.static_range` loop; and all numbers outside their type and named zeros that divide, if the tables
     with them take more than 4000 entries (`largestWork` in `DSL/Typing/Check.lean`, about two seconds).
     A kernel that is accepted only with these numbers in its condition is rejected then, also where

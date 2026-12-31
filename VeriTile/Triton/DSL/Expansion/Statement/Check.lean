@@ -19,6 +19,14 @@ namespace VeriTile.Triton.DSL
 
 namespace StatementSite
 
+/-- A generated condition without the requirements in it. `and` and `or` compute both sides, also where
+only one of them has a meaning, as in `n > 0 and (1 << (n - 1)) < 8`. The condition asks for the sign of a
+count and for a zero divisor by itself, and the operations have some number for these too. -/
+private partial def withoutRequirements (condition : Syntax) : MacroM Syntax := do
+  match (⟨condition⟩ : TSyntax `term) with
+  | `(Op.natRequire $_ $value) | `(Op.intRequire $_ $value) => withoutRequirements value.raw
+  | _ => return condition.setArgs (← condition.getArgs.mapM withoutRequirements)
+
 /-- Barriers, prints, assertions, and the calls of a tensor descriptor. -/
 def expandCheckStatement (site : StatementSite) (otherwise : MacroM StatementOut) : MacroM StatementOut := do
   match site.stx with
@@ -158,7 +166,8 @@ def expandCheckStatement (site : StatementSite) (otherwise : MacroM StatementOut
       -- The statement of `tl.static_assert`, as a `ComputeStmt` that has a value in every
       -- semantics of a kernel. The kernel has none if the condition is false.
       let cond' ← site.expandBoolCondition site.env cond
-      let test ← `(Op.lt ComparableDType.nat Broadcast.nil (Op.natRequire $cond'.term (Op.constNat 1)) (Op.constNat 0))
+      let condition : TSyntax `term := ⟨← withoutRequirements cond'.term.raw⟩
+      let test ← `(Op.lt ComparableDType.nat Broadcast.nil (Op.natRequire $condition (Op.constNat 1)) (Op.constNat 0))
       pure (← `(Stmt.ifThen $test []), ← `(ComputeStmt.ifThen $test []), site.env, Bool.false)
   | `(tritonStmt| tl.__required_unchecked($reason:str, $cond:tritonExpr)) => do
       let (stmt, compute, env, reads) ← site.expandStatement (← `(tritonStmt| tl.__required($cond)))

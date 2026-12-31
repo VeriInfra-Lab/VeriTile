@@ -28,8 +28,8 @@ private inductive Holds where
   | ended
   /-- What the name holds in the kernel that is lowered: a tensor. -/
   | register
-  /-- The register has the index of the last loop, as the name has for Triton. Only a name of `Config.loose`
-  has this. -/
+  /-- The register has the index of the last loop, as the name has for Triton, and the lowering reads it as a
+  Python integer. Only a name of `Config.loose` has this. -/
   | index
   /-- A Python integer. `written` says that the lowering knows it: the kernel gives the name this
   number, or the loop with this index is around the place. -/
@@ -118,12 +118,11 @@ where
   part (limit : Nat) (raw : Syntax) : Nat :=
     if limit == 0 then 0 else raw.getArgs.foldl part (limit - 1)
 
-/-- For a name of `Config.loose`, whose register is read: what is true of both. -/
+/-- For a name of `Config.loose`, whose register is read: what is true of both. A tensor and the number of an
+index have different types for Triton, and a read of either has no one meaning. -/
 private def Holds.weaker : Holds → Holds → Holds
   | .missing, h | h, .missing => h
-  | .register, .register => .register
-  | .register, .index | .index, .register | .index, .index => .index
-  | _, _ => .unknown
+  | a, b => if a.same b then a else .unknown
 
 private def Holds.limited (h : Holds) : Holds := if h.room largestNumber == 0 then .unknown else h
 
@@ -147,6 +146,8 @@ private structure Config where
   whether it has the value of Triton is followed. Triton gives a name its earlier number back after a run-time
   `if` or loop around a `tl.static_range` loop, and the register does not. A read there is an error. -/
   loose : List Name := []
+  /-- Those of them that get another value too. -/
+  mixed : List Name := []
   /-- Those whose loops get an index with a name of its own, because the name holds something else too. -/
   renamed : List Name
   /-- A read without a value is one that the condition of the kernel excludes. -/
@@ -189,6 +190,15 @@ private def assigned : StmtView → List (Name × Bool)
   | .pointers names => names.map (·.1, Bool.false)
   | .compileTime _ view => assigned view
   | _ => []
+
+/-- Whether the statement gives `name` a number of a loop that is written out. -/
+private partial def writesNumber (name : Name) (st : TSyntax `tritonStmt) : Bool :=
+  let all (body : Body) : Bool := body.toList.any (writesNumber name)
+  match viewStmt st with
+  | .ok (.branch arms otherwise) => arms.any (all ·.2) || all otherwise
+  | .ok (.while_ _ body) | .ok (.for_ _ _ _ _ body) | .ok (.staticFor _ _ _ _ body) => all body
+  | .ok view => (assigned view).contains (name, Bool.true)
+  | .error _ => Bool.false
 
 /-- For each statement that gives `name` a value: whether this value is a number of a
 `tl.static_range` loop. -/
@@ -275,10 +285,11 @@ private partial def reads (part : Syntax) : Follow Syntax := do
   match part with
   | .ident _ _ x _ =>
       for name in (← read).tracked do
-        if x.eraseMacroScopes.getRoot == name.getRoot && !(← isLoose name) then
+        if x.eraseMacroScopes.getRoot == name.getRoot && (!(← isLoose name) || (← read).mixed.contains name) then
           -- In a term of Lean, it is the constant with this name.
           let h ← holds name
-          unless h matches .register | .ended || h.same (((← read).start.find? name).getD .missing) do lost name part
+          let start? := (← read).start.find? name
+          unless h matches .register | .ended || start?.isNone && h matches .index || h.same (start?.getD .missing) do lost name part
       return part
   | .node info kind args => return .node info kind (← args.mapM reads)
   | _ => return part
@@ -377,7 +388,8 @@ private partial def one (cases : Nat) (st : TSyntax `tritonStmt) : Follow (Array
       let before := (← get).holds
       -- The condition of a `while` is computed after each iteration too.
       let restored (name : Name) : Follow Unit := do
-        if (← isLoose name) && (bindings name st).contains Bool.true then setHolds name .unknown
+        if (← isLoose name) && ((bindings name st).contains Bool.true || !(← holds name) matches .register) then
+          setHolds name .unknown
       if (viewStmt st) matches .ok (.while_ ..) then changes.forM restored
       let new ← outside st
       for name in changes do
@@ -397,8 +409,8 @@ private partial def one (cases : Nat) (st : TSyntax `tritonStmt) : Follow (Array
         let hasTensor (h : Holds) : Bool := h.any fun part => part matches .register | .unknown | .ended
         return if a matches .missing then a else if !hasTensor a && !hasTensor b then a.unwritten else .unknown
       for name in changes do if ← isLoose name then
-        let onlyTensors := after.find? name matches some .register || !(bindings name st).contains Bool.true
-        setHolds name (if isIndex name || !onlyTensors then .unknown else .register)
+        let isTensor := (before.find? name matches some .register) && (after.find? name matches some .register)
+        setHolds name (if isIndex name || !isTensor then .unknown else .register)
       return #[⟨new⟩]
   | .ok view =>
       let own := (assigned view).filter fun (name, _) => tracked.contains name
@@ -541,7 +553,10 @@ private partial def staticLoop (st : TSyntax `tritonStmt) (index : Name) (start 
       let name := mkIdent index
       let first ← `(tritonStmt| $name:ident = $value:tritonExpr)
       pure (new.setArgs (new.getArgs.mapIdx fun i arg => if isBlock new i then arg.setArgs (#[first.raw] ++ arg.getArgs) else arg))
-    let after := (← get).holds
+    -- A loop with a written start is written out here. In a loop that is not, the lowering has its last index as
+    -- a tensor then, if the name gets another value too.
+    let after := config.mixed.foldl (init := (← get).holds) fun after name =>
+      if after.find? name matches some .index && body.toList.any (writesNumber name) then after.insert name .unknown else after
     modify fun t => { t with indices := s.indices, known := s.known }
     return (new, after)
   let (once, left) ← enter before
@@ -590,6 +605,9 @@ private partial def staticLoop (st : TSyntax `tritonStmt) (index : Name) (start 
     let old := (before.find? name).getD .missing
     let left := (after.find? name).getD .missing
     if ← isLoose name then
+      -- The lowering writes a short loop out if the name is read after it. After another one, it has the number
+      -- as the tensor that the name was before.
+      let left := if left matches .index && !(old matches .missing | .index) && !isShort then .unknown else left
       setHolds name (match runs with | .inr b => if b then left else old | .inl _ => left.weaker old)
       continue
     let left ← match left, last? with
@@ -637,10 +655,11 @@ def lastIndices (context : Context) (slots : List (Name × Family Slot)) (names 
     | _ => Bool.false
   -- Each round loses a name, or finds one that needs a new index.
   for _ in [0:2 * indices.length + 1] do
-    let config : Config := { context, names, start, tracked := indices, loose, renamed, excluded }
+    let config : Config := { context, names, start, tracked := indices, loose, renamed, excluded
+                             mixed := loose.filter fun name => isAssigned name || (start.find? name).isSome }
     match ← ((block statements.toList).run config |>.run { holds := start, known }).run with
     | .error failure =>
-        if loose.contains failure.name || failure.isNumber && (isAssigned failure.name || (start.find? failure.name).isSome) then
+        if loose.contains failure.name then
           Macro.throwErrorAt failure.place s!"`{failure.name}` is the index of a `tl.static_range` loop and has another value \
             too. Here it may be the last index of the loop, which is a Python integer, or the other value, and the DSL \
             does not tell them apart at this place; use another name for the index"
