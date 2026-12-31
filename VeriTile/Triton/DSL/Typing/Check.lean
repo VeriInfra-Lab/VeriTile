@@ -1,3 +1,5 @@
+import VeriTile.Triton.Checked.Declare
+import VeriTile.Triton.DSL.Typing.Condition
 import VeriTile.Triton.DSL.Typing.LastIndex
 import VeriTile.Triton.DSL.SourceBinding
 
@@ -7,8 +9,8 @@ The walk over the kernel that is being elaborated.
 Here the names of the surrounding Lean context get their types: a number is a named
 constant of the kernel, a region a pointer, and a `FloatDType` a dtype parameter.
 `checkKernel` throws the error of the walk at its place in the kernel. A kernel that Triton
-rejects for some constants only gets an assertion about them (`Typing/Required.lean`). Every
-other kernel goes to the lowering as it is.
+rejects for some constants only gets a condition on them: `Typing/Required.lean` says whether it needs
+one, and `Typing/Condition.lean` which one. Every other kernel goes to the lowering as it is.
 -/
 
 open Lean Meta Elab Term
@@ -284,6 +286,17 @@ structure Checked where
   /-- The kernel that is lowered, if it is not the one that was given. -/
   statements : Option (Array (TSyntax `tritonStmt))
 
+/-- The same before the condition is written. -/
+private structure Accepted extends Checked where
+  /-- What the constants must satisfy. It stays an expression, as its syntax belongs to one elaboration. -/
+  condition : Option Checked.KernelTest := none
+
+private def Accepted.write (accepted : Accepted) (given : Array (TSyntax `tritonStmt)) : TermElabM Checked := do
+  let some condition := accepted.condition | return accepted.toChecked
+  let test ← exprToSyntax (← condition.term)
+  let required ← `(tritonStmt| tl.__required($(($test : Bool))))
+  return { accepted.toChecked with statements := some (#[required] ++ accepted.statements.getD given) }
+
 /-- All that `checkKernel` knows of a kernel. -/
 private structure Given where
   statements : Array (TSyntax `tritonStmt)
@@ -303,23 +316,24 @@ private def Given.same (a b : Given) : Bool :=
 
 /-- The last kernel that passed. Several elaborators may try a kernel with a call signature one after
 another, and each asks for the same check. -/
-private initialize lastChecked : IO.Ref (Option (Given × Checked)) ← IO.mkRef none
-
-/-- What the walk reads of a kernel: the meaning of the names and of the Lean terms, and the
-Lean values of the named constants. -/
-structure Reading where
-  slots : List (Name × Family Slot)
-  terms : Std.HashMap String (Except String (Family Slot))
-  constants : NameMap Expr
-  statements : Array (TSyntax `tritonStmt)
-
-/-- `typed_kernel` (`Checked/Read.lean`) puts a function here, which gets each kernel that is
-elaborated meanwhile. -/
-initialize reader : IO.Ref (Option (Reading → TermElabM Unit)) ← IO.mkRef none
+private initialize lastChecked : IO.Ref (Option (Given × Accepted)) ← IO.mkRef none
 
 /-- So much may the tables take that also have the numbers outside 64 bits and the zero divisors
 (`TypeState.work`): about two seconds. The condition of a larger kernel does not have these numbers. -/
 private def largestWork : Nat := 4000
+
+/-- The condition of the kernel, as an expression from `check` or as the statements that the walk writes. -/
+private def conditionStatements (ctx : Context) (slots : List (Name × Family Slot)) (constants : Constants) (statements : Array (TSyntax `tritonStmt))
+    (requirement : Requirement) : TermElabM (Array (TSyntax `tritonStmt) × Option Checked.KernelTest) := do
+  let reading : Checked.Reading := { slots, terms := ctx.terms, constants := ← constants.get, statements, visited := requirement.visited }
+  match ← Checked.conditionOf reading requirement.questions with
+  | .always => return (#[], none)
+  | .never byTriton =>
+      if byTriton then throwError "Triton rejects this kernel for every value of its constexprs"
+      else throwError "this kernel has no value for any value of its constexprs: where Triton accepts it, a constexpr is \
+        so large that it has another type than usual, and the DSL does not have the kernel with this type"
+  | .on test => return (#[], some test)
+  | .uncovered reason => return (← liftMacroM (requirement.conditions reason), none)
 
 /-- Throws the error of the kernel, if Triton rejects it for every value of its constants. -/
 def checkKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM Checked := do
@@ -332,18 +346,21 @@ def checkKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM Checked :
       types := types.insert text <| match ← meaning constants value text with
         | .slot slot => .ok slot
         | .unreadable reason => .error reason
-  if let some read := ← reader.get then read { slots, terms := types, constants := ← constants.get, statements }
   let ctx : Context := { terms := types, unreadable }
   let given : Given := {
     statements, places := statements.map (·.raw.getPos?), slots, terms := types.toList.map fun (text, slot) => (text, slot.toOption),
     constants := (← constants.get).toList }
-  if let some (last, checked) ← lastChecked.get then
-    if last.same given then return checked
-  let checked ← check ctx slots constants statements
-  lastChecked.set (some (given, checked))
-  return checked
+  let known? := (← lastChecked.get).bind fun (last, accepted) => if last.same given then some accepted else none
+  let accepted ← match known? with
+    | some accepted => pure accepted
+    | none => do
+        let accepted ← check ctx slots constants statements
+        lastChecked.set (some (given, accepted))
+        pure accepted
+  Checked.declareData { slots, terms := types, constants := ← constants.get, statements }
+  accepted.write statements
 where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Constants) (statements : Array (TSyntax `tritonStmt)) :
-    TermElabM Checked := do
+    TermElabM Accepted := do
   let state := walkKernel ctx slots statements.toList
   let errors := state.firstErrors
   if let some failure := state.rejection? (errors := errors) then
@@ -362,7 +379,7 @@ where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Co
       else if let some constant ← constantSyntax value then names := names.insert name constant
     return (names, dtypes)
   -- The kernel with its condition, which also has the numbers that are errors, but no usual ones.
-  let condition (_ : Unit) : TermElabM Checked := do
+  let condition (_ : Unit) : TermElabM Accepted := do
     let walk (ctx : Context) (allAnswers : Bool) : TypeState := walkKernel ctx slots statements.toList allAnswers (visits := Bool.true)
     -- The tables of this walk are not smaller than those of the usual one.
     let whole? : Option (TypeState × _) := do
@@ -387,13 +404,18 @@ where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Co
     let cases := cases.map (fun rejected => { rejected with parts := rejected.parts.filter (outside more) }) ++
       added.filter (!·.parts.isEmpty)
     let (names, dtypes) ← forms ()
-    let (required, excluded, excluding) ← liftMacroM (requiring visited cases (names.find? ·) (dtypes.find? ·) statements)
+    let (requirement?, excluded, excluding) ← liftMacroM (requiring visited cases (names.find? ·) (dtypes.find? ·) statements)
+    let (required, condition) ← match requirement? with
+      | none => pure (none, none)
+      | some requirement => do
+          let (written, condition) ← conditionStatements ctx slots constants statements requirement
+          pure (some (written ++ requirement.statements), condition)
     let some new ← liftMacroM (lastIndices ctx slots (names.find? ·) excluded (required.getD statements))
-      | return { unbound, statements := required }
+      | return { unbound, statements := required, condition }
     -- The condition of the kernel may exclude one of the cases of a statement.
     -- A number that is not usual leads to no other part.
     let again (_ : Unit) : TypeState := walkKernel ctx slots new.toList (visits := Bool.true)
-    return { unbound, statements := some (← liftMacroM (withoutExcluded again excluding new)) }
+    return { unbound, statements := some (← liftMacroM (withoutExcluded again excluding new)).1, condition }
   if needed then return ← condition ()
   -- A read of an index after its loop is a number that the DSL writes, so the kernel has the
   -- condition that this number fits.

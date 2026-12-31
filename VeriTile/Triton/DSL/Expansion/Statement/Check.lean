@@ -5,6 +5,7 @@ The expansion of the statements that assign and store nothing: barriers, prints
 and assertions; and of the call of a tensor descriptor.
 -/
 
+import VeriTile.Triton.DSL.Typing.Accepted
 import VeriTile.Triton.DSL.Expansion.Statement.Site
 
 open Lean
@@ -159,6 +160,9 @@ def expandCheckStatement (site : StatementSite) (otherwise : MacroM StatementOut
       let cond' ← site.expandBoolCondition site.env cond
       let test ← `(Op.lt ComparableDType.nat Broadcast.nil (Op.natRequire $cond'.term (Op.constNat 1)) (Op.constNat 0))
       pure (← `(Stmt.ifThen $test []), ← `(ComputeStmt.ifThen $test []), site.env, Bool.false)
+  | `(tritonStmt| tl.__required_unchecked($reason:str, $cond:tritonExpr)) => do
+      let (stmt, compute, env, reads) ← site.expandStatement (← `(tritonStmt| tl.__required($cond)))
+      pure (stmt, ← `(conditionNotFromCheck $reason $compute), env, reads)
   | `(tritonStmt| tl.static_assert($cond:tritonExpr $[, $_msg:str]?)) => do
       -- Triton 3.7.1 rejects an assertion that is false, one that is a bare
       -- integer, and one that reads the launch. Those written with literals
