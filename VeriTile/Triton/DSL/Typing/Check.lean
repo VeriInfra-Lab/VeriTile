@@ -317,6 +317,10 @@ structure Reading where
 elaborated meanwhile. -/
 initialize reader : IO.Ref (Option (Reading → TermElabM Unit)) ← IO.mkRef none
 
+/-- So much may the tables take that also have the numbers outside 64 bits and the zero divisors
+(`TypeState.work`): about two seconds. The condition of a larger kernel does not have these numbers. -/
+private def largestWork : Nat := 4000
+
 /-- Throws the error of the kernel, if Triton rejects it for every value of its constants. -/
 def checkKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM Checked := do
   profileitM Exception "triton typing" (← getOptions) do
@@ -341,21 +345,38 @@ def checkKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM Checked :
 where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Constants) (statements : Array (TSyntax `tritonStmt)) :
     TermElabM Checked := do
   let state := walkKernel ctx slots statements.toList
-  if let some failure := state.rejection? then
+  let errors := state.firstErrors
+  if let some failure := state.rejection? (errors := errors) then
     throwErrorAt failure.place "{failure.error.message}"
-  let unbound := state.unboundReads
+  let unbound := state.unboundReads errors
   let hasIndices := !(statements.toList.flatMap staticIndices).isEmpty
-  let usual := state.rejectedCases
+  let usual := state.rejectedCases errors
   let needed := usual.any (·.unstated.any id)
   unless hasIndices || needed do return { unbound, statements := none }
-  -- The kernel with its condition. With `allAnswers`, the condition also has the numbers that are
-  -- errors, but no usual ones.
-  let condition (allAnswers : Bool) : TermElabM Checked := do
-    let state := if allAnswers then walkKernel ctx slots statements.toList (allAnswers := Bool.true) else state
-    if let some failure := state.rejection? then
+  -- The syntax of the constants.
+  let forms (_ : Unit) : TermElabM (NameMap Node × NameMap Term) := do
+    let mut names : NameMap Node := {}
+    let mut dtypes : NameMap Term := {}
+    for (name, value) in (← constants.get).toList do
+      if (← whnfR (← inferType value)).isConstOf ``FloatDType then dtypes := dtypes.insert name (← valueSyntax value)
+      else if let some constant ← constantSyntax value then names := names.insert name constant
+    return (names, dtypes)
+  -- The kernel with its condition, which also has the numbers that are errors, but no usual ones.
+  let condition (_ : Unit) : TermElabM Checked := do
+    let walk (ctx : Context) (allAnswers : Bool) : TypeState := walkKernel ctx slots statements.toList allAnswers (visits := Bool.true)
+    -- The tables of this walk are not smaller than those of the usual one.
+    let whole? : Option (TypeState × _) := do
+      if state.work > largestWork then none
+      let whole := walk { ctx with largestWork } Bool.true
+      return (whole, ← whole.firstErrorsWithin? (some largestWork))
+    let visited (_ : Unit) : TypeState := match whole? with
+      | some (whole, _) => whole
+      | none => walk ctx Bool.false
+    let (state, errors) := whole?.getD (state, errors)
+    if let some failure := state.rejection? (errors := errors) then
       throwErrorAt failure.place "{failure.error.message}"
-    let unbound := state.unboundReads
-    let cases := state.rejectedCases
+    let unbound := state.unboundReads errors
+    let cases := state.rejectedCases errors
     -- A number that is not usual may have another type, with which Triton accepts what it else
     -- rejects. The kernel that is lowered has the usual type, so it has no value there.
     let union (tables : List (Family Bool)) : Family Bool := tables.foldl (·.map₂ (· || ·) ·) (.one Bool.false)
@@ -365,23 +386,21 @@ where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Co
     let more := union (added.flatMap (·.parts))
     let cases := cases.map (fun rejected => { rejected with parts := rejected.parts.filter (outside more) }) ++
       added.filter (!·.parts.isEmpty)
-    let mut names : NameMap Node := {}
-    let mut dtypes : NameMap Term := {}
-    if hasIndices || cases.any (·.unstated.any id) then
-      for (name, value) in (← constants.get).toList do
-        if (← whnfR (← inferType value)).isConstOf ``FloatDType then dtypes := dtypes.insert name (← valueSyntax value)
-        else if let some constant ← constantSyntax value then names := names.insert name constant
-    let (required, excluded, excluding) ← liftMacroM (requiring ctx slots cases (names.find? ·) (dtypes.find? ·) statements)
-    let mut r := required
-    if let some new ← liftMacroM (lastIndices ctx slots (names.find? ·) excluded (required.getD statements)) then
-      -- The condition of the kernel may exclude one of the cases of a statement.
-      r := some (← liftMacroM (withoutExcluded ctx slots excluding new))
-    return { unbound, statements := r }
-  if needed then return ← condition Bool.true
+    let (names, dtypes) ← forms ()
+    let (required, excluded, excluding) ← liftMacroM (requiring visited cases (names.find? ·) (dtypes.find? ·) statements)
+    let some new ← liftMacroM (lastIndices ctx slots (names.find? ·) excluded (required.getD statements))
+      | return { unbound, statements := required }
+    -- The condition of the kernel may exclude one of the cases of a statement.
+    -- A number that is not usual leads to no other part.
+    let again (_ : Unit) : TypeState := walkKernel ctx slots new.toList (visits := Bool.true)
+    return { unbound, statements := some (← liftMacroM (withoutExcluded again excluding new)) }
+  if needed then return ← condition ()
   -- A read of an index after its loop is a number that the DSL writes, so the kernel has the
   -- condition that this number fits.
-  let checked ← condition Bool.false
-  if checked.statements.isSome then condition Bool.true else return checked
+  let (names, _) ← forms ()
+  let excluded (name : Name) : Bool := !usual.any (·.unbound.any (·.1 == name))
+  if (← liftMacroM (lastIndices ctx slots (names.find? ·) excluded statements)).isNone then return { unbound, statements := none }
+  condition ()
 
 /-- Runs `lower`, the lowering of a kernel with these reads of names that have no value
 for some constants. The lowering has no such constants, and takes the name for a term

@@ -91,6 +91,16 @@ example (L : RegionName) (b : Bool) : ComputeKernel := triton (L : *i64) {
   tl.store(L, 1)
 }
 
+/-- error: `p` is not defined on every path to this place. This is so if `q - (q + 3)` is at least 0. The DSL lowers one kernel for every value of the constexprs, so give the name a value on every path -/
+#guard_msgs in
+example (L : RegionName) (n : Nat) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  for q in tl.static_range(n):
+      pass
+  for p in tl.static_range(q, q + 3):
+      pass
+  tl.store(L, A + p * 5)
+}
+
 /-- A `tl.static_assert` that every run comes to is the condition itself. -/
 example (L : RegionName) (n : Nat) :
     (triton (L : *i64) {
@@ -546,6 +556,162 @@ example (L : RegionName) (n : Nat) (b : Bool) :
       tl.store(L, q)
     } : ComputeKernel).surfaceBody.any (fun | .ifThen _ [.ifThen _ []] => Bool.true | _ => Bool.false) = Bool.true := rfl
 
+/-- error: `q` was the index of a `range` loop that has ended; Triton leaves it undefined after the loop. Assign it before reading it -/
+#guard_msgs in
+example (L : RegionName) (n : Nat) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  for q in tl.static_range(n):
+      for q in range(2):
+          pass
+      tl.store(L, A + q)
+}
+
+/-- After an inner loop that may not run, the name is the index of the outer one again. The inner loop has
+an index of its own. -/
+example (L : RegionName) (a : Int) :
+    (triton (L : *i64, A : i32 := a) {
+      for q in tl.static_range(3):
+          if A > 0:
+              for q in tl.static_range(2):
+                  pass
+          tl.store(L + 2, q)
+    } : ComputeKernel).surfaceBody.getLast? =
+    (triton (L : *i64, A : i32 := a) {
+      for q in tl.static_range(3):
+          if A > 0:
+              for __index_q_1 in tl.static_range(2):
+                  pass
+          tl.store(L + 2, q)
+    } : ComputeKernel).surfaceBody.getLast? := rfl
+
+/-- So it is in the next iteration of a loop in the kernel. -/
+example (L : RegionName) :
+    (triton (L : *i64) {
+      for q in tl.static_range(3):
+          for c in range(2):
+              tl.store(L + 1, q)
+              for q in tl.static_range(2):
+                  pass
+    } : ComputeKernel).surfaceBody.getLast? =
+    (triton (L : *i64) {
+      for q in tl.static_range(3):
+          for c in range(2):
+              tl.store(L + 1, q)
+              for __index_q_1 in tl.static_range(2):
+                  pass
+    } : ComputeKernel).surfaceBody.getLast? := rfl
+
+/-- The number of `h` is not followed here: how often the loop over `j` runs is not known. The loops of a name
+share one register then, which has the number that Triton gives the name, also beside another index that
+is followed. -/
+def sharedIndex (L : RegionName) (m : Nat) : ComputeKernel := triton (L : *i64) {
+  for h in tl.static_range(3):
+      for j in tl.static_range(m):
+          if h > 0:
+              for h in tl.static_range(5):
+                  pass
+      tl.store(L + h, 1)
+  for q in tl.static_range(2):
+      for q in tl.static_range(3):
+          pass
+      tl.store(L + 13, q)
+}
+
+example (L : RegionName) (m : Nat) : (sharedIndex L m).surfaceBody.take 1 =
+    (triton (L : *i64) {
+      for h in tl.static_range(3):
+          for j in tl.static_range(m):
+              if h > 0:
+                  for h in tl.static_range(5):
+                      pass
+          tl.store(L + h, 1)
+    } : ComputeKernel).surfaceBody := rfl
+
+/-! After an `if` at run time Triton has the earlier number of the name again, and the register does not. -/
+/--
+error: `h` is the index of a `tl.static_range` loop and has another value too. Here it may be the last index of the loop, which is a Python integer, or the other value, and the DSL does not tell them apart at this place; use another name for the index
+-/
+#guard_msgs in
+example (L : RegionName) (m : Nat) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  for h in tl.static_range(3):
+      for j in tl.static_range(m):
+          if h > 0:
+              for h in tl.static_range(5):
+                  pass
+      if A > 0:
+          for h in tl.static_range(2):
+              pass
+      tl.store(L + h, 1)
+}
+
+/-! So it is at the start of the next iteration of a loop in the kernel. -/
+/--
+error: `h` is the index of a `tl.static_range` loop and has another value too. Here it may be the last index of the loop, which is a Python integer, or the other value, and the DSL does not tell them apart at this place; use another name for the index
+-/
+#guard_msgs in
+example (L : RegionName) (m : Nat) : ComputeKernel := triton (L : *i64) {
+  for h in tl.static_range(3):
+      for j in tl.static_range(m):
+          if h > 0:
+              for h in tl.static_range(5):
+                  pass
+      for c in range(2):
+          tl.store(L + h, 1)
+          for h in tl.static_range(2):
+              pass
+}
+
+/-- An assignment after the inner loop gives the name one value in both. -/
+example (L : RegionName) (m : Nat) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  for h in tl.static_range(3):
+      for j in tl.static_range(m):
+          if h > 0:
+              for h in tl.static_range(5):
+                  pass
+      tl.store(L + h, 1)
+      if A > 0:
+          for h in tl.static_range(2):
+              tl.store(L + 9, h)
+}
+
+/-- Three names change places with the index, for some constants only. -/
+example (L I : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64, I : *i32) {
+  z = tl.load(I)
+  y = tl.program_id(0)
+  for q in tl.static_range(n):
+      x = q
+      if n > 2:
+          x, y, z = y, z, q
+  tl.store(L + 7, z)
+}
+
+example (L I : RegionName) (n : Nat) (a : Int) : ComputeKernel := triton (L : *i64, I : *i32, A : i32 := a) {
+  z = tl.load(I)
+  y = A
+  for q in tl.static_range(n):
+      x = q
+      for j in tl.static_range(n):
+          if j != 0:
+              x, y, z = y, z, x
+          else:
+              x, y, z = y, z, q
+  tl.store(L + 7, z)
+}
+
+/-- The first inner iteration reads the index, and the later ones a tensor: the kernel has both arms. -/
+example (L I : RegionName) (n : Nat) (a : Int) :
+    (triton (L : *i64, I : *i32, A : i32 := a) {
+      z = tl.load(I)
+      y = A
+      for x in tl.static_range(n):
+          for j in tl.static_range(n):
+              x, y, z = y, z, x
+      tl.store(L + 7, z)
+    } : ComputeKernel).surfaceBody.any (fun
+      | .forLoop _ _ body => body.any fun
+          | .forLoop _ _ [.ifThenElse ..] => Bool.true
+          | _ => Bool.false
+      | _ => Bool.false) = Bool.true := rfl
+
 /-! ## The index as an argument of a helper function -/
 
 def product : StatementJitFunction := triton_function (x, c) constexpr_args [c] {
@@ -632,6 +798,139 @@ def shifts (L : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton (L : 
 
 example (L : RegionName) (s : BlockState) : exec (shifts L 5 Bool.false).toAlgKernel s = none := by
   simp [shifts, exec, stepStmts, stepStmt, evalOp]
+
+/-! Loops around each other, with sums and products of their indices: the condition asks for the first and
+the last index of each loop, and the kernel is read within the usual limit of Lean. -/
+
+example (L : RegionName) (n m : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {
+  if b:
+      x = 1
+  for h in tl.static_range(n):
+      for j in tl.static_range(m):
+          tl.store(L + h * m + j, tl.load(L + j * n + h))
+  tl.store(L + 1, x)
+}
+
+example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
+  for h in tl.static_range(n):
+      for j in tl.static_range(m):
+          tl.store(L + h * m + j, h * n + j)
+  tl.store(L + 1, h)
+}
+
+example (L : RegionName) (n m : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {
+  if b:
+      x = 1
+  for h in tl.static_range(n):
+      for j in tl.static_range(m):
+          for p in tl.static_range(n):
+              tl.store(L + (h * m + j) * n + p, tl.load(L + j * n + h) + p)
+  tl.store(L + 1, x)
+}
+
+/-! Conditions on an index, products of differences, and shifts in such loops take no more time. The first
+indices are not visited one by one there. -/
+
+example (L : RegionName) (n m : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {
+  if b:
+      t = 1
+  for h in tl.static_range(n):
+      for j in tl.static_range(m):
+          if j < m:
+              tl.store(L + h + j, 1 << (h * n + j))
+  tl.store(L + 1, t)
+}
+
+example (L : RegionName) (n m R : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {
+  if b:
+      t = 1
+  for h in tl.static_range(n):
+      for j in tl.static_range(n):
+          if j < m:
+              tl.store(L + h + j, (h * h - j) * R)
+  tl.store(L + 1, t)
+}
+
+example (L I : RegionName) (n m : Nat) (b : Bool) : ComputeKernel := triton (L : *i64, I : *i32) {
+  if b:
+      t = 1
+  for h in tl.static_range(n):
+      for j in tl.static_range(m):
+          for q in tl.static_range(m):
+              if h == q:
+                  tl.store(L + h * n + j, tl.load(I + j * m + q))
+  tl.store(L + 1, t)
+}
+
+/-- The first and the last index of both loops have the largest number of such a product. -/
+def differences (L : RegionName) (n m R : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {
+  if b:
+      tl.store(L, 1.5 & 1)
+  for h in tl.static_range(n):
+      for j in tl.static_range(m):
+          tl.store(L, (h - j) * (h - j) * R)
+}
+
+example (L : RegionName) (s : BlockState) :
+    exec (differences L 2 4 4611686018427387904 Bool.false).toAlgKernel s = none := by
+  simp [differences, exec, stepStmts, stepStmt, evalOp]
+
+/-- Three names that change places in nested loops have too many types with numbers of any size. The
+condition has only the values that fail for another reason. -/
+example (L I : RegionName) (n m : Nat) (b : Bool) :
+    (triton (L : *i64, I : *i32) {
+      if b:
+          t = 1
+      x = tl.load(I)
+      y = n
+      z = 0
+      for h in tl.static_range(m):
+          for j in tl.static_range(n):
+              for q in tl.static_range(4):
+                  if n % 2 == 0:
+                      z, x, y = x, y, z
+                  if h < m:
+                      z, y, x = y, x, z
+      tl.store(L + 1, t)
+      tl.store(L + 22, z)
+    } : ComputeKernel).surfaceBody.head? = some (requires (.constBool b)) := rfl
+
+/-- The largest number of these loops is `n * m - 1`. -/
+def productInLoops (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
+  if n > 5:
+      x = missing
+  for h in tl.static_range(n):
+      for j in tl.static_range(m):
+          tl.store(L + 7, h * m + j)
+}
+
+/-- The run of its first statement, the condition. -/
+noncomputable def productFits (L : RegionName) (n m : Nat) (s : BlockState) : Option BlockState :=
+  stepStmts ((productInLoops L n m).toAlgKernel.body.take 1) s
+
+example (L : RegionName) (s : BlockState) : (productFits L 2 9223372036854775808 s).isSome := by
+  simp [productFits, productInLoops, stepStmts, stepStmt, evalOp]
+
+example (L : RegionName) (s : BlockState) : productFits L 2 9223372036854775809 s = none := by
+  simp [productFits, productInLoops, stepStmts, stepStmt, evalOp]
+
+example (L : RegionName) (s : BlockState) : productFits L 3 9223372036854775808 s = none := by
+  simp [productFits, productInLoops, stepStmts, stepStmt, evalOp]
+
+example (L : RegionName) (s : BlockState) : productFits L 6 1 s = none := by
+  simp [productFits, productInLoops, stepStmts, stepStmt, evalOp]
+
+/-- The middle of three iterations has the largest number. It is not written with the first and the last. -/
+def largestInMiddle (L : RegionName) (n R : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {
+  if b:
+      tl.store(L, 1.5 & 1)
+  for h in tl.static_range(n):
+      tl.store(L, (1 - (h - 1) * (h - 1)) * R)
+}
+
+example (L : RegionName) (s : BlockState) :
+    exec (largestInMiddle L 3 18446744073709551616 Bool.false).toAlgKernel s = none := by
+  simp [largestInMiddle, exec, stepStmts, stepStmt, evalOp]
 
 /-- Outside int32 `x` is int64 from the start, and Triton compiles the loop. The kernel has the
 int32 `x` of the other `n`, so it needs `n = 0` as without such numbers. -/

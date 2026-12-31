@@ -39,6 +39,8 @@ structure Context where
   inLoop : Bool := Bool.false
   /-- The program may run without the statement: a condition at run time decides about it. -/
   optional : Bool := Bool.false
+  /-- A walk whose tables take more than this stops (`TypeState.work`), and says nothing of the kernel then. -/
+  largestWork : Option Nat := none
 
 /-! ## Errors -/
 
@@ -739,6 +741,15 @@ private partial def returnIn? (statements : List (TSyntax `tritonStmt)) : Option
     | .ok (.while_ _ body) | .ok (.for_ _ _ _ _ body) | .ok (.staticFor _ _ _ _ body) => returnIn? body.toList
     | _ => none
 
+/-- The names of the indices of `tl.static_range` loops. -/
+partial def staticIndices (st : TSyntax `tritonStmt) : List Name :=
+  let all (body : Body) : List Name := body.toList.flatMap staticIndices
+  match viewStmt st with
+  | .ok (.staticFor index _ _ _ body) => index :: all body
+  | .ok (.branch arms otherwise) => arms.flatMap (all ·.2) ++ all otherwise
+  | .ok (.while_ _ body) | .ok (.for_ _ _ _ _ body) => all body
+  | _ => []
+
 private def returnInLoop (place : Syntax) : Failure :=
   { error := { kind := .tritonRejects, subject := "a `return` inside a `for` or `while` loop"
                reason := "the loop has no way out before its end" }, place }
@@ -780,10 +791,19 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
           discard <| readName ctx s x
           return { type := length s!"{shownName x}.shape[{i}]" }
       | none =>
-          let value := expr value
-          (names.zipIdx).foldl (init := s) fun s (name, i) => assign s name do
-            let x ← Typing.typed value
-            return { type := (← unpack x.type names.length)[i]?.getD .none, trace := x.trace.part i }
+          -- The parts of a written tuple are tables of their own. One table for all would have each
+          -- combination of their types.
+          let written : List (Result Typed) := match viewExpr value ctx.descriptors with
+            | .ok (.tuple parts) => if names.length ≤ parts.length then parts.map expr else []
+            | _ => []
+          if !written.isEmpty then
+            let s := (names.zip written).foldl (init := s) fun s (name, part) => assign s name (Typing.typed part)
+            (written.drop names.length).foldl (·.check facts ·) s
+          else
+            let value := expr value
+            (names.zipIdx).foldl (init := s) fun s (name, i) => assign s name do
+              let x ← Typing.typed value
+              return { type := (← unpack x.type names.length)[i]?.getD .none, trace := x.trace.part i }
   | .assignConstexpr name value =>
       let value := expr value
       let state := s.assign facts place name <| Typing.slot (facts := facts) (place := place) do
@@ -847,7 +867,8 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
         | _ => fail "it takes one, two or three numbers" "tl.static_range"
       -- Two loops around each other differ in the depth, others in the place.
       let number := (place.getPos?.map (·.byteIdx)).getD 0 * 256 + ctx.depth
-      s.visitStatic facts place index number (indices.run facts place) (reads := body.any (mentions index ·.raw)) fun facts s =>
+      s.visitStatic facts place index number (indices.run facts place) (reads := body.any (mentions index ·.raw))
+          (isNested := ctx.depth > 0 || body.any fun st => !(staticIndices st).isEmpty) fun facts s =>
         visitAll { ctx with depth := ctx.depth + 1 } facts s body.toList
   | .staticAssert test =>
       let test := expr test
@@ -859,8 +880,7 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
       -- A test that is written as a constant has no term if it is false.
       let isFalse := test.only? matches some (.ok { type := .py (.bool (.known Bool.false)), .. })
       let stated := !ctx.optional && !ctx.inLoop && !s.returned && isBool && !isFalse
-      let implied := !isBool && s.excludes facts (result.map (· matches .error _) facts)
-      let s := s.visit facts place (if implied then Visited.implied else Visited.asserted)
+      let s := s.visit facts place Visited.asserted (fails := if isBool then none else some (result.map (· matches .error _) facts))
       s.check facts (if stated then { result with results := result.results.map (·.mapError ({ · with stated })) } else result)
   | .deviceAssert test mask =>
       let (test, mask) := (expr test, typeExpr.option ctx s facts mask)
@@ -905,7 +925,8 @@ partial def branches (ctx : Context) (facts : Facts) (s : TypeState) (arms : Lis
 /-- The state after a list of statements. -/
 partial def visitAll (ctx : Context) (facts : Facts) (s : TypeState) (statements : List (TSyntax `tritonStmt)) : TypeState :=
   let isReturn (st : TSyntax `tritonStmt × Except Reject StmtView) : Bool := st.2 matches .ok (.return_ _)
-  let step (s : TypeState) (st : TSyntax `tritonStmt × Except Reject StmtView) : Id TypeState := match st with
+  let step (s : TypeState) (st : TSyntax `tritonStmt × Except Reject StmtView) : Id TypeState :=
+    if ctx.largestWork.any (· < s.work) then s else match st with
     | (st, .error error) => s.check (α := Unit) facts (.one (.error { error, place := st.raw }))
     | (st, .ok view) => visit ctx facts s st view
   Types.statements isReturn step s (statements.map fun st => (st, viewStmt st ctx.descriptors))
@@ -945,14 +966,14 @@ private def parameters : List (TSyntax `tritonStmt) → List (TSyntax `tritonStm
   | rest => rest
 
 /-- The state after the kernel. `names` is what the names of the surrounding Lean
-context hold, and `failing` the cases in which the kernel has no value. With `allAnswers`,
-a number that a constant can be, but usually is not, counts too: a zero that divides, or an
-integer that does not fit its type. -/
+context hold. With `allAnswers`, a number that a constant can be, but usually is not, counts too: a
+zero that divides, or an integer that does not fit its type. With `visits`, the state has the parts of the
+kernel that Triton visits. -/
 def walkKernel (ctx : Context) (names : List (Name × Family Slot)) (statements : List (TSyntax `tritonStmt))
-    (failing : List (Family Bool) := []) (allAnswers : Bool := Bool.false) : TypeState :=
+    (allAnswers visits : Bool := Bool.false) : TypeState :=
   -- Two reads of one argument are one value.
   let names := names.map fun (name, slot) => (name, slot.map (Slot.filled { place := 0, name }))
-  let start : TypeState := { names := names.foldl (fun all (name, slot) => all.insert name slot) {}, failing }
+  let start : TypeState := { names := names.foldl (fun all (name, slot) => all.insert name slot) {}, visits := if visits then some {} else none }
   visitAll (declarations ctx statements) (if allAnswers then [.allAnswers] else []) start (parameters statements)
 
 end VeriTile.Triton.DSL.Walk

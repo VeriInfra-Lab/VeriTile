@@ -1524,9 +1524,18 @@ is known. So `if i == 0:` is decided.
 `forget before after` is what the visit that stands for several indices left,
 without its index (`TypeState.forget`). A caller for which a result holds for
 every index does not need it. If the body does not read the index, `reads` is false,
-and one visit that changes nothing is the last one. -/
+and one visit that changes nothing is the last one.
+
+`rests before after` says that a visit for several indices left the state as it was, apart
+from errors that count at every one of them, and that the indices need no visits of their own to
+write these errors down. It is the last visit then, if the number of indices is not known.
+
+`adopt state later` is `state` with what is recorded of all visits up to `later`, which `same`
+does not compare. `charge state later` is `state` with the work of the visits up to `later`, of which
+nothing else is used. -/
 def staticFor {σ} (index : Lean.Name) (indices : StaticRange) (body : PyInt → σ → m σ) (same : σ → σ → Bool)
-    (before : σ) (forget : σ → σ → σ := fun _ after => after) (reads : Bool := true) : m σ := do
+    (before : σ) (forget : σ → σ → σ := fun _ after => after) (reads : Bool := true)
+    (rests : σ → σ → Bool := fun _ _ => false) (adopt charge : σ → σ → σ := fun state _ => state) : m σ := do
   let ⟨start, stop, step⟩ := indices
   let count := indices.count
   -- The index of the visit `n`, counted from 0, and one that stands for this and all later ones.
@@ -1535,17 +1544,19 @@ def staticFor {σ} (index : Lean.Name) (indices : StaticRange) (body : PyInt →
     | start, _ => if n == 0 then some start else none
   let later (n : Nat) (state : σ) : m σ :=
     return forget state (← body (.unknown (.index index ((own n).getD start).expr stop.expr step.expr)) state)
-  /- The states of the visits from `n` on, beginning with the last of `states`, and the
-  place of the first one in the circle. -/
-  let rec circle (n : Nat) : Nat → Array σ → m (Option (Array σ × Nat))
-    | 0, _ => return none
-    | left + 1, states => match states.back? with
-        | none => return none
-        | some state => do
-            let next ← later n state
-            match states.findIdx? (same · next) with
-            | some place => return some (states, place)
-            | none => circle n left (states.push next)
+  /- The states of the visits from `n` on, which begin with `state`, and the place of the first one in the
+  circle. If there is no circle, `state` with the work of these visits. -/
+  let circle (rests : σ → σ → Bool) (n limit : Nat) (state : σ) : m (Except σ (Array σ × Nat)) :=
+    let rec go (state : σ) (states : Array σ) : Nat → m (Except σ (Array σ × Nat))
+      | 0 => return .error (charge (states[0]?.getD state) state)
+      | left + 1 => do
+          let next ← later n state
+          match states.findIdx? (same · next) with
+          | some place => return .ok (states.map (adopt · next), place)
+          | none =>
+              if states.size == 1 && rests state next then return .ok (#[next], 0)
+              go next (states.push next) left
+    go state #[state] limit
   match count, start, step with
   | .known count, .known _, .known _ =>
       let count := count.toNat
@@ -1553,9 +1564,11 @@ def staticFor {σ} (index : Lean.Name) (indices : StaticRange) (body : PyInt →
         | 0 => return state
         | left + 1 => do
             -- Few indices are visited one by one, which decides every question about them.
+            let mut state := state
             if n ≥ 2 && 2 ^ n.log2 == n && left ≥ 2 then
-              if let some (states, place) ← circle n (if n < largestStaticVisits then 2 else largestStaticVisits) #[state] then
-                if place == 0 || n ≥ largestStaticVisits then
+              match ← circle (fun _ _ => false) n (if n < largestStaticVisits then 2 else largestStaticVisits) state with
+              | .error visited => state := visited
+              | .ok (states, place) => if place == 0 || n ≥ largestStaticVisits then
                   let k := if left + 1 < states.size then left + 1 else place + (left + 1 - place) % (states.size - place)
                   if let some found := states[k]? then return found
             match own n with
@@ -1581,10 +1594,12 @@ def staticFor {σ} (index : Lean.Name) (indices : StaticRange) (body : PyInt →
       let rec visits (left n : Nat) (state : σ) : m σ := do
         unless ← atLeast (n + 1) do return state
         let first := left > 0 && (own n).isSome
-        match ← circle n (if first then 2 else largestStaticVisits) #[state] with
-        | some (states, place) =>
+        let mut state := state
+        match ← circle rests n (if first then 2 else largestStaticVisits) state with
+        | .ok (states, place) =>
             if !first || place == 0 then return ← onCircle n place (states.size - place) 0 states.toList state
-        | none => pure ()
+            state := (states.back?.map (charge state)).getD state
+        | .error visited => state := visited
         match left, own n with
         | left + 1, some i => visits left (n + 1) (← body i state)
         | _, _ =>

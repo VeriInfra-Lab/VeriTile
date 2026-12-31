@@ -71,6 +71,52 @@ def atLastIndex? (index : Lean.Name) (e : PyExpr) : Option PyExpr := do
   | .extremum op a b => return .extremum op (← a.atLastIndex? index) (← b.atLastIndex? index)
   | e => return e
 
+/-- How an integer changes from one index of a loop to the next: not at all, up, down, or in one
+of these ways that is not known. So its least and its largest number are those of the first and
+the last index. -/
+inductive Course where
+  | constant | up | down | oneWay
+  deriving DecidableEq
+
+def Course.neg : Course → Course
+  | .up => .down | .down => .up | c => c
+
+/-- That of a sum, and of the larger or the smaller one of two numbers. -/
+def Course.both : Course → Course → Option Course
+  | .constant, c | c, .constant => some c
+  | .up, .up => some .up
+  | .down, .down => some .down
+  | _, _ => none
+
+/-- The course of an integer over the indices of the loop `index`, if its form shows it. A shift passes
+int64 after few iterations, so its first indices are visited (`Family.asksFarIndex`). -/
+partial def course? (index : Lean.Name) (e : PyExpr) : Option Course := do
+  if !e.readsIndex index then return .constant
+  match e with
+  | .index loop start stop (.int step) =>
+      if loop != index || start.readsIndex index || stop.readsIndex index then none
+      return if step > 0 then .up else .down
+  | .neg a | .invert a => return (← a.course? index).neg
+  | .extremum _ a b => (← a.course? index).both (← b.course? index)
+  | .binary .floordiv a b => if b.nonneg && !b.readsIndex index then a.course? index else none
+  | .binary .shl a b | .binary .shr a b => if b.readsIndex index then none else a.course? index
+  | .binary op .. =>
+      unless op matches .add | .sub | .mul do none
+      -- Each product has one part that changes.
+      let products ← (e.sum.filter (·.1.any (·.readsIndex index))).mapM fun (part, n) => do
+        let [own] := part.filter (·.readsIndex index) | none
+        if own == e then none
+        let others := part.filter (!·.readsIndex index)
+        return (own, if !others.all (·.nonneg) then Course.oneWay else if n > 0 then .up else .down)
+      let turn (c way : Course) : Course := match way with | .down => c.neg | .up => c | _ => .oneWay
+      let (own, _) :: rest := products | return .constant
+      -- The sum is one part with a factor then.
+      if rest.all (·.1 == own) then
+        let ways := (products.map (·.2)).eraseDups
+        return turn (← own.course? index) (match ways with | [way] => way | _ => .oneWay)
+      products.foldlM (init := .constant) fun all (own, way) => do all.both (turn (← own.course? index) way)
+  | _ => none
+
 /-- The expression with `value` for the index `index`. -/
 def replaceIndex (e : PyExpr) (index : Lean.Name) (value : PyExpr) : PyExpr := match e with
   | .index loop start stop step =>
@@ -537,6 +583,15 @@ def asksLargeIndex (index : Lean.Name) (x : Family α) : Bool := x.nodes.any fun
   | .integer e => e.readsIndex index && (pieces n).any fun (values, _) => hasLargeEnd e values
   | _ => Bool.false
 
+/-- Each question about the index `index` is about large numbers only, which the first indices do not
+answer, and the condition of the kernel can say in which iterations it counts: in a loop of its own, or, for
+a number outside int64, with the first and the last index. -/
+def asksFarIndex (index : Lean.Name) (x : Family α) : Bool := x.nodes.all fun n =>
+  !n.question.readsIndex index || match n.question with
+    | .integer e => n.cuts.all (·.natAbs ≥ 2 ^ 15) &&
+        (!(pieces n).any (fun (values, _) => hasLargeEnd e values) || (e.course? index).isSome)
+    | _ => Bool.false
+
 /-- The family without the questions `open_`. A part that has one becomes the parts for its
 answers, put together with `join`, which begins with `start`. -/
 def answerAll [Distinct β] (open_ : Question → Bool) (start : β) (join : Family β → Family β → Family β) (f : α → β) (x : Family α) : Family β :=
@@ -564,6 +619,17 @@ private def both (x y : Family Bool) : Family Bool :=
 
 /-- What holds for every answer to the questions `open_`. -/
 def certain (open_ : Question → Bool) (x : Family Bool) : Family Bool := x.answerAll open_ Bool.true both id
+
+/-- The errors that the family has whatever the numbers outside int64 are that it asks for with the index
+`index`. The others are those of the first and the last index (`atLastIndex?`). -/
+def withoutLargeIndex {ε : Type} [Distinct ε] (index : Lean.Name) (x : Family (Option ε)) : Family (Option ε) :=
+  let large : List Question := x.nodes.toList.filterMap fun n =>
+    if asksLargeIndex index { x with nodes := #[n] } then some n.question else none
+  -- `none` stands for no answer.
+  let both : Option (Option ε) → Option (Option ε) → Option (Option ε)
+    | none, x | x, none => x
+    | some x, some y => some (if y.isNone then none else x)
+  (x.answerAll large.contains none (map₂ both) some).map (·.getD none)
 
 /-- The values that the family may have if the index of the loop is any of its
 indices, without repetition. -/

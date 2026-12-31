@@ -401,17 +401,19 @@ private def hasParts (statements : Array (TSyntax `tritonStmt)) : Bool :=
     | .ok (.staticAssert _) | .ok (.branch ..) | .ok (.staticFor ..) | .ok (.while_ ..) | .ok (.for_ ..) => Bool.true
     | _ => Bool.false
 
-/-- The statements without the parts that Triton visits only for the constants of `excluding`. -/
-def withoutExcluded (ctx : Context) (slots : List (Name × Family Slot)) (excluding : List (Family Bool))
+/-- The statements without the parts that Triton visits only for the constants of `excluding`. `state` is the
+one after a walk over them with `visits`. -/
+def withoutExcluded (state : Unit → TypeState) (excluding : List (Family Bool))
     (statements : Array (TSyntax `tritonStmt)) : MacroM (Array (TSyntax `tritonStmt)) := do
-  unless hasParts statements do return statements
-  without (walkKernel ctx slots statements.toList excluding (allAnswers := Bool.true)).visited statements
+  if excluding.isEmpty || !hasParts statements then return statements
+  without ((state ()).visitedOutside excluding) statements
 
 /-- The kernel with the assertion that it is not one of the cases that Triton rejects, or
-nothing if the statements have these errors themselves. `names` and `dtype` give the syntax
+nothing if the statements have these errors themselves. `state` is the one after a walk with `visits`
+that found `cases`. `names` and `dtype` give the syntax
 of the constants. The second part says of a name that the assertion has all cases in which a read
 of it finds no value, and the third part these cases. -/
-def requiring (ctx : Context) (slots : List (Name × Family Slot)) (cases : List TypeState.Rejected) (names : Name → Option Node)
+def requiring (state : Unit → TypeState) (cases : List TypeState.Rejected) (names : Name → Option Node)
     (dtype : Name → Option Term) (statements : Array (TSyntax `tritonStmt)) : MacroM (Option (Array (TSyntax `tritonStmt)) × (Name → Bool) × List (Family Bool)) := do
   let unread (name : Name) : Bool := !cases.any (·.unbound.any (·.1 == name))
   -- The statements have the other errors themselves.
@@ -466,7 +468,7 @@ def requiring (ctx : Context) (slots : List (Name × Family Slot)) (cases : List
         let test ← rest.foldlM both first
         pure (#[← `(tritonStmt| tl.__required($test:tritonExpr))] ++ loops)
   let excluding := (cases.map (·.all)).filter (·.any id)
-  let kept ← withoutExcluded ctx slots excluding statements
+  let kept ← withoutExcluded state excluding statements
   return (some (conditions ++ kept), excluded, excluding)
 
 end VeriTile.Triton.DSL.Walk
