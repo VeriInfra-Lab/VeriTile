@@ -1066,9 +1066,9 @@ theorem P.sound (v : Env R) (known : Known) (hknown : known.Hold v) : ∀ (p : P
                 simp only [mem_names, List.mem_append, not_or] at hy
                 simp only [s.get_none y hy.1, a.get_none y hy.2]; split <;> rfl)
             revert hj
-            cases (joinAll (fun x => if x = i then .ok .unbound else joinLoop (s.get x) (a.get x)) (names (keys s ++ keys a))).toOption with
-            | none => exact fun hj hn => hj ((hold_append ..).mp hn).2
-            | some s1 => exact fun hj => ⟨(hold_append ..).mpr ⟨(hold_append ..).mpr ⟨(hold_tree ..).mpr ⟨by rw [value_void, ht]; rfl, trivial⟩, hA1⟩, hj.1⟩, hj.2⟩
+            cases joinAll (fun x => if x = i then .ok .unbound else joinLoop (s.get x) (a.get x)) (names (keys s ++ keys a)) with
+            | error e => exact fun hj hn => hj ((hold_append ..).mp hn).2
+            | ok s1 => exact fun hj => ⟨(hold_append ..).mpr ⟨(hold_append ..).mpr ⟨(hold_tree ..).mpr ⟨by rw [value_void, ht]; rfl, trivial⟩, hA1⟩, hj.1⟩, hj.2.set i (prune_ok _ ht)⟩
       · cases h
 theorem runs_sound (v : Env R) (known : Known) (hknown : known.Hold v) : ∀ (ps : List P) (S : Tables) (s : St) (needs S'),
     Rel v S s → runTables known ps S = some (needs, S') → Out v needs S' (runs v ps s).toOption

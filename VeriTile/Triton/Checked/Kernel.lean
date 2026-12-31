@@ -36,6 +36,9 @@ inductive Op where
   | moved
   /-- The last operand, where Triton needs the others while it compiles. -/
   | compileTime
+  | tuple
+  /-- `t[K]` of a tuple. -/
+  | component
   /-- `x.dtype` and `x.dtype.element_ty`. -/
   | dtypeOf | elementOf
   deriving DecidableEq, Repr
@@ -43,7 +46,7 @@ inductive Op where
 private def reject {α} (reason : String) : Rule α := .error { kind := .tritonRejects, subject := "", reason }
 
 /-- The rule of `Types` for the operation. -/
-def Op.rule : Op → List TTy → Rule TTy
+private def Op.ruleOf : Op → List TTy → Rule TTy
   | .binary o, [a, b] => Plan.type <$> Types.binary o a b
   | .compare o, [a, b] => Plan.type <$> Types.compare o a b
   | .not, [a] => Plan.type <$> not_ a
@@ -80,9 +83,33 @@ def Op.rule : Op → List TTy → Rule TTy
         (match args.getLast? with | some t => .ok t | none => reject "it needs an operand")
       else reject "Triton needs this value while it compiles"
   | .moved, [x] => if x matches .tensor _ | .ptr _ then .ok x else reject "it needs a tensor"
+  | .tuple, args => .ok (.tuple args)
+  | .component, [.tuple parts, .py n] => match n.toInt? with
+      | none => reject "the index of a tuple must be a Python integer"
+      | some n => parts.zipIdx.foldr (init := reject "the tuple has no such part") fun (t, i) others => do
+          let is (k : Int) : Rule Bool := liftM (n.within (some k) (some k) .both : Cases Reject Bool)
+          if ← is i then return t
+          if ← is (i - parts.length : Int) then return t
+          others
   | .dtypeOf, [.tensor e] => .ok (.dtype e)
   | .elementOf, [.ptr e] | .elementOf, [.dtype e] => .ok (.dtype e)
   | _, _ => reject "the operands have no meaning here"
+
+/-- A Python integer or bool as an expression, also if it is known. -/
+private def symbolic : TTy → TTy
+  | .py (.int (.known n)) => .py (.int (.unknown (.int n)))
+  | .py (.bool (.known b)) => .py (.bool (.unknown (.bool b)))
+  | t => t
+
+/-- Python computes integers from these operands. -/
+private def inIntegers : Op → List TTy → Bool
+  | .binary .truediv, _ => false
+  | .binary .pow, [_, .py (.int (.known n))] => decide (0 ≤ n)
+  | _, args => args.all fun t => t matches .py _
+
+/-- The rule of `Types` for the operation. `Types` computes known numbers itself, in floats too. The answer is needed for
+integers only, since Python rounds the others and Lean's kernel does not compute them. -/
+def Op.rule (o : Op) (args : List TTy) : Rule TTy := o.ruleOf (if inIntegers o args then args else args.map symbolic)
 
 /-- It stays in the program although nothing uses its result. -/
 def Op.isEffect : Op → Bool
@@ -107,6 +134,9 @@ inductive KStmt where
   | eval (e : KExpr)
   | store (pointer value mask : KExpr)
   | staticAssert (test : KExpr)
+  /-- An arm or the body of a loop that the lowered kernel does not have, since Triton visits it only for constants for
+  which it rejects the kernel. -/
+  | leftOut (body : List KStmt)
   | branch (test : KExpr) (yes no : List KStmt)
   | while_ (test : KExpr) (body : List KStmt)
   | forRange (x : Var) (start stop step : KExpr) (body : List KStmt)
@@ -126,103 +156,106 @@ private def needs (limit : Bool) : W Unit :=
 
 mutual
 /-- The type of an expression (`Walk.typeExpr`). -/
-def KExpr.type : KExpr → W Typed
+def KExpr.type (m : Mode) : KExpr → W Typed
   | .value t => .ok { type := t }
   | .name x => .read x fun
       | .held t _ _ l => .ok { type := t, limit := l }
       | .unbound => rejected "a name is not defined on every path to this place"
   | .op o args => do
-      let args ← KExpr.types args
-      let (t, l) ← limited (o.rule (args.map (·.type)))
+      let args ← KExpr.types m args
+      let (t, l) ← limited m (o.rule (args.map (·.type)))
       let l := l || args.any (·.limit)
       if o.isEffect then needs l
       return { type := t, limit := l }
   | .boolOp isAnd args => do
-      let state ← KExpr.bools isAnd args {}
-      match ← used (boolEnd isAnd state) with
+      let state ← KExpr.bools m isAnd args {}
+      match ← used m (boolEnd isAnd state) with
       | .operand x => return x
       | .combine xs => return { type := .tensor .int1, limit := xs.any (·.limit) }
   | .conditional c a b => do
-      let c ← c.type
-      match ← used (condition c.type) with
-      | .constant t => if ← used (decides t) then a.type else b.type
+      let c ← c.type m
+      match ← used m (condition c.type) with
+      | .constant t => if ← used m (decides t) then a.type m else b.type m
       | .runtime _ => do
-          let (a, b) := (← a.type, ← b.type)
-          let (t, l) ← limited (conditionalArms a.type b.type)
+          let (a, b) := (← a.type m, ← b.type m)
+          let (t, l) ← limited m (conditionalArms a.type b.type)
           return { type := t.1, limit := l || a.limit || b.limit || c.limit }
-def KExpr.types : List KExpr → W (List Typed)
+def KExpr.types (m : Mode) : List KExpr → W (List Typed)
   | [] => .ok []
   | e :: es => do
-      let t ← e.type
-      let ts ← KExpr.types es
+      let t ← e.type m
+      let ts ← KExpr.types m es
       return t :: ts
 /-- The operands of `and` and `or`. -/
-def KExpr.bools (isAnd : Bool) : List KExpr → BoolState Typed → W (BoolState Typed)
+def KExpr.bools (m : Mode) (isAnd : Bool) : List KExpr → BoolState Typed → W (BoolState Typed)
   | [], s => .ok s
   | e :: es, s => do
-      let s ← boolStep (m := W) (fun (_ : Unit) => e.type) isAnd s ()
-      KExpr.bools isAnd es s
+      let s ← letI : MonadLift Rule W := ⟨used m⟩; boolStep (m := W) (fun (_ : Unit) => e.type m) isAnd s ()
+      KExpr.bools m isAnd es s
 end
 
 /-- Something that the program does: a limit of an operand is an error. -/
-private def perform (args : List KExpr) (rule : List TTy → Rule Unit) : W Unit := do
-  let args ← KExpr.types args
-  let (_, l) ← limited (rule (args.map (·.type)))
+private def perform (m : Mode) (args : List KExpr) (rule : List TTy → Rule Unit) : W Unit := do
+  let args ← KExpr.types m args
+  let (_, l) ← limited m (rule (args.map (·.type)))
   needs (l || args.any (·.limit))
 
-private def assignment (e : Typed) : W Slot := do
-  return .held (← used (assigned e.type)) false true e.limit
+private def assignment (m : Mode) (e : Typed) : W Slot := do
+  return .held (← used m (assigned e.type)) false true e.limit
 
-private def test (e : KExpr) : W Test := do
-  let t ← e.type
-  match ← used (condition t.type) with
-  | .constant truth => return .known (← used (decides truth))
+private def test (m : Mode) (e : KExpr) : W Test := do
+  let t ← e.type m
+  match ← used m (condition t.type) with
+  | .constant truth => return .known (← used m (decides truth))
   | .runtime _ =>
       -- What runs under this condition would have its limit too.
       if t.limit then unsupported "a condition without a version in the backend"
       return .runtime
 
 mutual
-def KStmt.program : KStmt → List P
-  | .assign x e => [.set x do assignment (← e.type)]
+def KStmt.program (m : Mode) : KStmt → List P
+  | .assign x e => [.set x do assignment m (← e.type m)]
   | .assignTuple whole xs e =>
-      .set whole (do assignment (← e.type)) :: xs.zipIdx.map fun (x, i) => .set x <| .read whole fun
+      .set whole (do assignment m (← e.type m)) :: xs.zipIdx.map fun (x, i) => .set x <| .read whole fun
         | .held (.tuple parts) _ _ l =>
-            if parts.length < xs.length then rejected "the tuple has too few parts" else assignment { type := parts.getD i .none, limit := l }
+            if parts.length < xs.length then rejected "the tuple has too few parts" else assignment m { type := parts.getD i .none, limit := l }
         | _ => rejected "the value has no parts"
   | .constexpr x e => [.set x do
       let bound : Bool ← .read x fun | .unbound => .ok false | _ => .ok true
       if bound then rejected "a constexpr is defined once"
-      let t ← e.type
+      let t ← e.type m
       if (pythonTruth t.type).isNone then unsupported "the value of a constexpr is a tensor"
       return .held t.type true false t.limit]
   | .index x e => [.set x do
-      let t ← e.type
+      let t ← e.type m
       return .held t.type true false t.limit]
-  | .eval e => [.check do discard e.type]
-  | .store p x m => [.check <| perform [p, x, m] fun
+  | .eval e => [.check do discard (e.type m)]
+  | .store p x k => [.check <| perform m [p, x, k] fun
       | [p, x, m] => discard <| Types.store p x m
       | _ => reject ""]
-  | .staticAssert e => [.check do used (Types.staticAssert (← e.type).type)]
-  | .branch t yes no => [.branch (test t) (KStmt.programs yes) (KStmt.programs no)]
-  | .while_ t body => [.check do discard t.type, .loop none (KStmt.programs body), .check do used (whileCondition (← t.type).type)]
+  | .staticAssert e => [.check do used m (Types.staticAssert (← e.type m).type)]
+  | .branch t yes no => [.branch (test m t) (KStmt.programs m yes) (KStmt.programs m no)]
+  | .while_ t body => [.check do discard (t.type m), .loop none (KStmt.programs m body), .check do used m (whileCondition (← t.type m).type)]
   | .forRange x a b c body => [.loop (some (x, do
-      let ts ← KExpr.types [a, b, c]
-      let (r, l) ← limited (match ts.map (·.type) with
+      let ts ← KExpr.types m [a, b, c]
+      let (r, l) ← limited m (match ts.map (·.type) with
         | [a, b, c] => range a b c
         | _ => reject "")
       needs (l || ts.any (·.limit))
-      return .held (.tensor r.index) false true false)) (KStmt.programs body)]
+      return .held (.tensor r.index) false true false)) (KStmt.programs m body)]
   | .staticFor x j a b c body => [.staticFor x j (do
-      match ← KExpr.types [a, b, c] with
-      | [a, b, c] => used (staticRange a.type (some b.type) (some c.type))
-      | _ => rejected "") (KStmt.programs body)]
+      match ← KExpr.types m [a, b, c] with
+      | [a, b, c] => used m (staticRange a.type (some b.type) (some c.type))
+      | _ => rejected "") (KStmt.programs m body)]
+  | .leftOut body => match m with
+      | .triton => KStmt.programs m body
+      | .lowered => [.check (rejected "the kernel has no such part")]
   | .ret => []
 /-- Triton does not look at what follows a `return` in the same list. -/
-def KStmt.programs : List KStmt → List P
+def KStmt.programs (m : Mode) : List KStmt → List P
   | [] => []
   | .ret :: _ => []
-  | s :: rest => s.program ++ KStmt.programs rest
+  | s :: rest => s.program m ++ KStmt.programs m rest
 end
 
 /-! ## Kernels -/
@@ -257,11 +290,22 @@ def Start.slot (v : Env R) : Start → Slot
   | .ptr p => .held (.ptr (.ofFloatDType (v.dtype (.num .anonymous p)))) false false false
 
 /-- Whether Triton compiles the kernel for these constants, or its error. -/
-def check (k : Kernel) (v : Env R) : Except Reject Unit := do
-  discard <| runs v (KStmt.programs k.body) (k.start.map fun p => (p.1, p.2.slot v))
+def check (m : Mode) (k : Kernel) (v : Env R) : Except Reject Unit := do
+  discard <| runs v (KStmt.programs m k.body) (k.start.map fun p => (p.1, p.2.slot v))
 
-/-- Triton compiles the kernel. -/
-def Accepts (k : Kernel) (v : Env R) : Prop := check k v = .ok ()
+/-- The types of the kernel are those that Triton accepts, for these constants. Shapes are not checked. -/
+def Accepts (k : Kernel) (v : Env R) : Prop := check .triton k v = .ok ()
+
+/-- The kernel as the DSL lowers it has its types too, for these constants. -/
+def Lowers (k : Kernel) (v : Env R) : Prop := check .lowered k v = .ok ()
+
+instance (m : Mode) (k : Kernel) (v : Env R) : Decidable (check m k v = .ok ()) :=
+  match check m k v with
+  | .ok () => isTrue rfl
+  | .error _ => isFalse (by simp)
+
+instance (k : Kernel) (v : Env R) : Decidable (Accepts k v) := inferInstanceAs (Decidable (check .triton k v = .ok ()))
+instance (k : Kernel) (v : Env R) : Decidable (Lowers k v) := inferInstanceAs (Decidable (check .lowered k v = .ok ()))
 
 end
 

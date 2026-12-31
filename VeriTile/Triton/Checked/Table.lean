@@ -150,7 +150,7 @@ variable {α : Type}
 /-- The same result for all constants, or an error in both. -/
 def sameTree [Same α] : Cases Reject α → Cases Reject α → Bool
   | .ok a, .ok b => Same.same a b
-  | .error _, .error _ => true
+  | .error a, .error b => (a.kind matches .unsupported) == (b.kind matches .unsupported)
   | .ask c _ f, .ask d _ g => c = d && sameTree (f true) (g true) && sameTree (f false) (g false)
   | .askDType p f, .askDType q g => p = q && sameTree (f .real) (g .real) && sameTree (f .fp32) (g .fp32) &&
       sameTree (f .fp16) (g .fp16) && sameTree (f .bf16) (g .bf16) && sameTree (f .f8e4) (g .f8e4) && sameTree (f .f8e5) (g .f8e5)
@@ -370,18 +370,18 @@ def P.tables (known : Known) : P → Tables → Option (List Need × Tables)
           | none => none
       | _ => none
   | .loop index body, S =>
-      let (start, S0) : List Need × Tables := match index with
-        | none => ([], S)
+      let (start, S0, last) : List Need × Tables × (Tables → Tables) := match index with
+        | none => ([], S, id)
         | some (i, w) =>
             let t := clean known (w.on S)
-            (needTree (void t) [], S.set i (prune t))
+            (needTree (void t) [], S.set i (prune t), fun S' => S'.set i (prune t))
       match runTables known body (S0.mapSlots .clear) with
       | some (f, A) =>
           let isIndex (y : Var) : Bool := match index with | some (i, _) => y = i | none => false
           let join (y : Var) : Cases Reject Slot := if isIndex y then .ok .unbound else
             (S.get y).bind fun s => (A.get y).bind fun a => ofExcept (joinLoop s a)
           let (needs, S') := joinTables known join (names (keys S ++ keys A))
-          some (start ++ f ++ needs, S')
+          some (start ++ f ++ needs, last S')
       | none => none
 def runTables (known : Known) : List P → Tables → Option (List Need × Tables)
   | [], S => some ([], S)

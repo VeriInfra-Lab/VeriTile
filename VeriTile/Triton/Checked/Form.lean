@@ -1,12 +1,12 @@
 import VeriTile.Triton.Checked.Sound
 import VeriTile.Triton.Checked.Kernel
 
-
 /-
 What a kernel needs of its constants, as a formula.
 
 `residue` is the formula of a kernel. Compiled code computes it, and Lean's kernel checks the
-result once. A proof about the constants then has only this formula.
+result once. A proof about the constants then has only this formula. `Short.lean` makes it
+shorter.
 -/
 
 namespace VeriTile.Triton.DSL.Checked
@@ -19,28 +19,75 @@ inductive Form where
   | dtypes (p : Lean.Name) (a b c d e f : Form)
   | and (p q : Form)
   | or (p q : Form)
-  | all (r : StaticRange) (j first : Nat) (single : Bool) (p : Form)
+  /-- For the iterations from `first` on, or for that one only if `single`. `count` is that of `r`. -/
+  | all (r : StaticRange) (count : PyExpr) (j first : Nat) (single : Bool) (p : Form)
   deriving DecidableEq, Repr
 
 namespace Form
 
+/-- `p` is a part of the conjunction `q`. -/
+def has (p : Form) : Form → Bool
+  | .and q r => p = q || has p r
+  | q => p = q
+
+/-- Both, without a part that the other one has. -/
 def mkAnd : Form → Form → Form
   | .true, q => q
   | p, .true => p
   | .false, _ | _, .false => .false
-  | p, q => if p = q then p else .and p q
+  | p, q => if has p q then q else .and p q
+
+/-! ### Intervals that lie next to each other -/
+
+def meets : Option Int → Option Int → Bool
+  | some x, some y => decide (x ≤ y + 1)
+  | _, _ => Bool.true
+def lower : Option Int → Option Int → Option Int
+  | some x, some y => some (min x y)
+  | _, _ => none
+def upper : Option Int → Option Int → Option Int
+  | some x, some y => some (max x y)
+  | _, _ => none
+
+/-- The interval that has the integers of both, if there is one. -/
+def union (a b c d : Option Int) : Option (Option Int × Option Int) :=
+  if meets c b && meets a d then some (lower a c, upper b d) else none
+
+/-- One of them. Two intervals of one integer become one interval if they meet. -/
+def mkOr : Form → Form → Form
+  | .is (.between e a b) Bool.true, .is (.between f c d) Bool.true => match union a b c d with
+      | some (x, y) => if e = f then .is (.between e x y) Bool.true else .or (.is (.between e a b) Bool.true) (.is (.between f c d) Bool.true)
+      | none => .or (.is (.between e a b) Bool.true) (.is (.between f c d) Bool.true)
+  | p, q => .or p q
+
+/-- The parts of a conjunction that `q` has too. -/
+def shared (q : Form) : Form → Form
+  | .and a b => mkAnd (shared q a) (shared q b)
+  | a => if has a q then a else .true
+
+/-- The parts of a conjunction that `q` does not have. -/
+def remove (q : Form) : Form → Form
+  | .and a b => mkAnd (remove q a) (remove q b)
+  | a => if has a q then .true else a
 
 /-- `yes` where the condition holds, and else `no`. -/
-def split (c : Condition) (yes no : Form) : Form := match yes, no with
+def choose (c : Condition) (yes no : Form) : Form := match yes, no with
   | .true, .true => .true
   | .false, .false => .false
   | .true, .false => .is c Bool.true
   | .false, .true => .is c Bool.false
   | .false, no => .and (.is c Bool.false) no
   | yes, .false => .and (.is c Bool.true) yes
-  | .true, no => .or (.is c Bool.true) no
+  | .true, no => mkOr (.is c Bool.true) no
   | yes, .true => .or (.is c Bool.false) yes
   | yes, no => .and (.or (.is c Bool.false) yes) (.or (.is c Bool.true) no)
+
+/-- The same, where the parts that both have are written once. -/
+def split (c : Condition) (yes no : Form) : Form := match yes, no with
+  | .true, _ | .false, _ | _, .true | _, .false => choose c yes no
+  | yes, no =>
+      let both := shared no yes
+      mkAnd (choose c (remove both yes) (remove both no)) both
 
 def mkDTypes (p : Lean.Name) (a b c d e f : Form) : Form :=
   if a = b ∧ b = c ∧ c = d ∧ d = e ∧ e = f then a
@@ -64,9 +111,11 @@ def ofTree : Cases Reject Unit → Form
   | .askDType p n => mkDTypes p (ofTree (n .real)) (ofTree (n .fp32)) (ofTree (n .fp16))
       (ofTree (n .bf16)) (ofTree (n .f8e4)) (ofTree (n .f8e5))
 
+/-- A loop without a condition says nothing. If the condition is never true, the loop has no such iteration. -/
 def mkAll (r : StaticRange) (j first : Nat) (single : Bool) : Form → Form
   | .true => .true
-  | p => .all r j first single p
+  | .false => .is (.between r.count.expr none (some first)) Bool.true
+  | p => .all r r.count.expr j first single p
 
 end Form
 
@@ -86,8 +135,8 @@ def Kernel.known (k : Kernel) : Known :=
 
 def Kernel.tables (k : Kernel) : Tables := k.start.map fun p => (p.1, p.2.cases)
 
-/-- `none` if a loop does not come to rest. -/
-def residue (k : Kernel) : Option Form := (runTables k.known (KStmt.programs k.body) k.tables).map fun p => forms p.1
+/-- What `check m` needs. `none` if a loop does not come to rest. -/
+def residue (m : Mode) (k : Kernel) : Option Form := (runTables k.known (KStmt.programs m k.body) k.tables).map fun p => forms p.1
 
 /-! ## The formula says when Triton compiles the kernel -/
 
@@ -103,18 +152,77 @@ def Form.Holds (v : Env R) : Form → Prop
       (v.dtype p = .bf16 → d.Holds v) ∧ (v.dtype p = .f8e4 → e.Holds v) ∧ (v.dtype p = .f8e5 → f.Holds v)
   | .and p q => p.Holds v ∧ q.Holds v
   | .or p q => p.Holds v ∨ q.Holds v
-  | .all r j first single p => ∀ k : Nat, first ≤ k → (single = Bool.true → k = first) → (k : Int) < Eval.int v r.count.expr → p.Holds (v.iteration r j k)
+  | .all r count j first single p => ∀ k : Nat, first ≤ k → (single = Bool.true → k = first) → (k : Int) < Eval.int v count → p.Holds (v.iteration r j k)
+
+theorem has_ok (v : Env R) (p) : ∀ q : Form, Form.has p q = Bool.true → q.Holds v → p.Holds v := by
+  intro q
+  fun_induction Form.has p q <;> simp_all [Form.Holds]
+  · rename_i ih; rintro (rfl | h) h1 h2
+    · exact h1
+    · exact ih h h2
 
 theorem mkAnd_ok (v : Env R) (p q : Form) : (Form.mkAnd p q).Holds v ↔ p.Holds v ∧ q.Holds v := by
   unfold Form.mkAnd
-  split <;> (try split) <;> simp_all [Form.Holds]
+  split
+  · simp [Form.Holds]
+  · simp [Form.Holds]
+  · simp [Form.Holds]
+  · simp [Form.Holds]
+  · split
+    · next h => exact ⟨fun hq => ⟨has_ok v _ _ h hq, hq⟩, fun h => h.2⟩
+    · rfl
+
+theorem union_ok (v : Env R) (e : PyExpr) {a b c d : Option Int} {p} (h : Form.union a b c d = some p) :
+    (Condition.between e p.1 p.2).Is v ↔ (Condition.between e a b).Is v ∨ (Condition.between e c d).Is v := by
+  unfold Form.union at h
+  by_cases hm : (Form.meets c b && Form.meets a d) = Bool.true
+  · rw [if_pos hm] at h; cases h
+    cases a <;> cases b <;> cases c <;> cases d <;>
+      simp [Form.meets, Form.lower, Form.upper, Condition.Is] at hm ⊢ <;> omega
+  · rw [if_neg hm] at h; cases h
+
+theorem mkOr_ok (v : Env R) (p q : Form) : (Form.mkOr p q).Holds v ↔ p.Holds v ∨ q.Holds v := by
+  unfold Form.mkOr
+  split
+  · split
+    · next h =>
+      split
+      · next e =>
+        subst e
+        simp only [Form.Holds, if_true]
+        exact union_ok v _ h
+      · rfl
+    · rfl
+  · rfl
 
 theorem answer_true (v : Env R) (c : Condition) : v.answer c = Bool.true ↔ c.Is v := decide_eq_true_iff
 
-theorem split_ok (v : Env R) (c) (yes no : Form) : (Form.split c yes no).Holds v ↔ if v.answer c then yes.Holds v else no.Holds v := by
+theorem choose_ok (v : Env R) (c) (yes no : Form) : (Form.choose c yes no).Holds v ↔ if v.answer c then yes.Holds v else no.Holds v := by
   simp only [answer_true]
+  unfold Form.choose
+  by_cases h : c.Is v <;> split <;> simp [Form.Holds, mkOr_ok, h]
+
+theorem shared_ok (v : Env R) (q p : Form) : (p.Holds v → (Form.shared q p).Holds v) ∧ (q.Holds v → (Form.shared q p).Holds v) := by
+  fun_induction Form.shared q p with
+  | case1 a b ha hb => simp only [mkAnd_ok]; exact ⟨fun h => ⟨ha.1 h.1, hb.1 h.2⟩, fun h => ⟨ha.2 h, hb.2 h⟩⟩
+  | case2 a _ h => exact ⟨id, has_ok v _ _ h⟩
+  | case3 => exact ⟨fun _ => trivial, fun _ => trivial⟩
+
+theorem remove_ok (v : Env R) (q p : Form) : (Form.remove q p).Holds v ∧ q.Holds v ↔ p.Holds v ∧ q.Holds v := by
+  fun_induction Form.remove q p with
+  | case1 a b ha hb => simp only [mkAnd_ok]; change _ ↔ (a.Holds v ∧ b.Holds v) ∧ _; tauto
+  | case2 a _ h => exact ⟨fun hq => ⟨has_ok v _ _ h hq.2, hq.2⟩, fun hq => ⟨trivial, hq.2⟩⟩
+  | case3 => rfl
+
+theorem split_ok (v : Env R) (c) (yes no : Form) : (Form.split c yes no).Holds v ↔ if v.answer c then yes.Holds v else no.Holds v := by
+  have h := shared_ok v no yes
+  have h1 := remove_ok v (Form.shared no yes) yes
+  have h2 := remove_ok v (Form.shared no yes) no
   unfold Form.split
-  by_cases h : c.Is v <;> split <;> simp [Form.Holds, h]
+  split
+  iterate 4 exact choose_ok ..
+  simp only [mkAnd_ok, choose_ok]
+  split <;> tauto
 
 theorem mkDTypes_ok (v : Env R) (p) (F : FloatDType → Form) :
     (Form.mkDTypes p (F .real) (F .fp32) (F .fp16) (F .bf16) (F .f8e4) (F .f8e5)).Holds v ↔ (F (v.dtype p)).Holds v := by
@@ -160,8 +268,14 @@ theorem ofTree_ok (v : Env R) (t : Cases Reject Unit) : (Form.ofTree t).Holds v 
   | ask c r n ih => simp only [Form.ofTree, split_ok, value_ask, ih]; cases v.answer c <;> simp
   | askDType p n ih => simp only [Form.ofTree]; rw [mkDTypes_ok v p fun d => Form.ofTree (n d)]; exact ih _
 
-theorem mkAll_ok (v : Env R) (r j first single p) : (Form.mkAll r j first single p).Holds v ↔ (Form.all r j first single p).Holds v := by
-  unfold Form.mkAll; split <;> simp [Form.Holds]
+theorem mkAll_ok (v : Env R) (r j first single p) : (Form.mkAll r j first single p).Holds v ↔ (Form.all r r.count.expr j first single p).Holds v := by
+  unfold Form.mkAll; split
+  · simp [Form.Holds]
+  · simp only [Form.Holds, if_true, Condition.Is, true_and, imp_false]
+    constructor
+    · intro h k hk _; omega
+    · intro h; have := h first (le_refl _) (fun _ => rfl); omega
+  · rfl
 
 mutual
 theorem form_ok : ∀ (f : Need) (v : Env R), f.form.Holds v ↔ f.Holds v
@@ -184,22 +298,55 @@ end
 def Kernel.Fits (k : Kernel) (v : Env R) : Prop :=
   ∀ p ∈ k.constants.zipIdx, p.1 = .natural → 0 ≤ Eval.constInt (v.const (.num .anonymous p.2))
 
+/-- The same, one constant after the other. -/
+def AllFit : List ConstantKind → List (Const R) → Prop
+  | .natural :: kinds, c :: cs => 0 ≤ Eval.constInt c ∧ AllFit kinds cs
+  | _ :: kinds, _ :: cs => AllFit kinds cs
+  | _, _ => True
+
+omit [Field R] [LinearOrder R] in
+theorem fits_of {k : Kernel} {cs : List (Const R)} {ds : List FloatDType} (h : AllFit k.constants cs) : k.Fits (Env.of cs ds) := by
+  unfold Kernel.Fits
+  suffices ∀ (kinds : List ConstantKind) (cs : List (Const R)) (n : Nat), AllFit kinds cs →
+      ∀ p ∈ kinds.zipIdx n, p.1 = .natural → 0 ≤ Eval.constInt (cs.getD (p.2 - n) (.int 0)) from this _ _ 0 h
+  intro kinds
+  induction kinds with
+  | nil => simp
+  | cons kind kinds ih =>
+      intro cs n h p hp hkind
+      rw [List.zipIdx_cons, List.mem_cons] at hp
+      rcases hp with rfl | hp
+      · simp only at hkind; subst hkind
+        cases cs with
+        | nil => simp [Eval.constInt]
+        | cons c cs => simpa using h.1
+      · have hn := List.mem_zipIdx hp
+        cases cs with
+        | nil => simp [Eval.constInt]
+        | cons c cs =>
+            have h : AllFit kinds cs := by cases kind <;> first | exact h | exact h.2
+            have := ih cs (n + 1) h p hp hkind
+            rw [show p.2 - n = p.2 - (n + 1) + 1 by omega]
+            simpa using this
+
 variable [IsStrictOrderedRing R]
 
-/-- Triton compiles the kernel exactly if the formula holds. -/
-theorem accepts_iff {k : Kernel} {φ : Form} (h : residue k = some φ) {v : Env R} (hk : k.Fits v) : Accepts k v ↔ φ.Holds v := by
+omit [IsStrictOrderedRing R] in
+theorem known_ok {k : Kernel} {v : Env R} (hk : k.Fits v) : k.known.Hold v := by
+  refine ⟨?_, by simp [Kernel.known]⟩
+  intro p hp
+  simp only [Kernel.known, List.mem_map, List.mem_filter, decide_eq_true_eq] at hp
+  obtain ⟨⟨kind, i⟩, ⟨h1, h2⟩, rfl⟩ := hp
+  rw [answer_between]
+  have := hk _ h1 h2
+  simpa [constant, Eval.int] using this
+
+/-- `check` accepts the kernel exactly if the formula holds. -/
+theorem check_iff {m : Mode} {k : Kernel} {φ : Form} (h : residue m k = some φ) {v : Env R} (hk : k.Fits v) : check m k v = .ok () ↔ φ.Holds v := by
   unfold residue at h
   rw [Option.map_eq_some_iff] at h
   obtain ⟨⟨needs, S⟩, h, rfl⟩ := h
   rw [forms_ok]
-  have known : k.known.Hold v := by
-    refine ⟨?_, by simp [Kernel.known]⟩
-    intro p hp
-    simp only [Kernel.known, List.mem_map, List.mem_filter, decide_eq_true_eq] at hp
-    obtain ⟨⟨kind, i⟩, ⟨h1, h2⟩, rfl⟩ := hp
-    rw [answer_between]
-    have := hk _ h1 h2
-    simpa [constant, Eval.int] using this
   have start : Rel v k.tables (k.start.map fun p => (p.1, p.2.slot v)) := by
     intro x
     unfold Kernel.tables
@@ -209,10 +356,10 @@ theorem accepts_iff {k : Kernel} {φ : Form} (h : residue k = some φ) {v : Env 
         simp only [List.map_cons, Tables.get, St.get]; split
         · cases p.2 <;> rfl
         · exact ih
-  have := runs_sound v _ known _ _ _ _ _ start h
-  unfold Accepts check
+  have := runs_sound v _ (known_ok hk) _ _ _ _ _ start h
+  unfold check
   revert this
-  cases runs v (KStmt.programs k.body) (k.start.map fun p => (p.1, p.2.slot v)) with
+  cases runs v (KStmt.programs m k.body) (k.start.map fun p => (p.1, p.2.slot v)) with
   | error e => intro h; exact ⟨fun h' => (by cases h'), fun h' => absurd h' h⟩
   | ok s => intro h; exact ⟨fun _ => h.1, fun _ => rfl⟩
 

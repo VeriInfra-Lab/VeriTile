@@ -116,22 +116,50 @@ instance : Monad W := { pure := .ok, bind := W.bind }
 def rejected {α} (reason : String) (subject : String := "") : W α := .error { kind := .tritonRejects, subject, reason }
 def unsupported {α} (reason : String) (subject : String := "") : W α := .error { kind := .unsupported, subject, reason }
 
+/-- A tree with a result that is no error. -/
+def possible {α} : Cases Reject α → Bool
+  | .ok _ => true
+  | .error _ => false
+  | .ask _ _ n => possible (n true) || possible (n false)
+  | .askDType _ n => possible (n .real) || possible (n .fp32) || possible (n .fp16) || possible (n .bf16) || possible (n .f8e4) || possible (n .f8e5)
+
+/-- For which types the kernel is read. -/
+inductive Mode where
+  /-- Those of Triton. -/
+  | triton
+  /-- Those of the kernel that is lowered. Each named number has its usual type there, and the parts that the DSL
+  leaves out are missing. -/
+  | lowered
+
+/-- The rule as the lowering takes it (`Cases.family`): a question that has a usual answer is not asked. The other
+answer counts only if the usual one gives no result. -/
+def usual {α} : Cases Reject α → Cases Reject α
+  | .ok a => .ok a
+  | .error r => .error r
+  | .ask c (.expect b) n =>
+      let yes := usual (n b)
+      if possible yes then yes else .ask c .both fun b => usual (n b)
+  | .ask c .both n => .ask c .both fun b => usual (n b)
+  | .askDType p n => .askDType p fun d => usual (n d)
+
+def Mode.cases {α} : Mode → Cases Reject α → Cases Reject α
+  | .triton, r => r
+  | .lowered, r => usual r
+
 /-- Both answers count, whatever the role of the question is. -/
 def ofCases {α} : Cases Reject α → W α
   | .ok a => .ok a
   | .error r => .error r
   | .ask c _ n =>
-      if computed c.expr then .ask c fun b => ofCases (n b)
+      if answered c then .ask c fun b => ofCases (n b)
       else .error { kind := .unsupported, subject := "", reason := "the check does not compute this constant" }
   | .askDType p n => .askDType p fun d => ofCases (n d)
 
 /-- A rule, and whether its result has a limit of the backend. -/
-def limited {α} (r : Rule α) : W (α × Bool) := (fun p => (p.1, p.2.isSome)) <$> ofCases (r.run none)
+def limited {α} (m : Mode) (r : Rule α) : W (α × Bool) := (fun p => (p.1, p.2.isSome)) <$> ofCases (m.cases (r.run none))
 
 /-- A rule whose result is used. -/
-def used {α} (r : Rule α) : W α := ofCases r.used
-
-instance : MonadLift Rule W := ⟨used⟩
+def used {α} (m : Mode) (r : Rule α) : W α := ofCases (m.cases r.used)
 
 variable {R : Type} [Field R] [LinearOrder R]
 
@@ -199,7 +227,8 @@ def joinIf (before a b : Slot) : Except Reject Slot :=
 
 /-- The index of a `static_range` in the body, where the name held a value of the program. -/
 private def becomesIndex : Slot → Slot → Bool
-  | .held (.py _) .., _ | .unbound, _ => false
+  -- Triton compares only values of its own around a loop. A constexpr has its old value after it.
+  | .held (.py _) .., _ | .held (.string _) .., _ | .held (.dtype _) .., _ | .held .none .., _ | .unbound, _ => false
   | .held .., .held (.py _) .. => true
   | _, _ => false
 
@@ -288,9 +317,10 @@ def P.run (v : Env R) : P → St → Except Reject St
       let a ← runs v body (s.mapSlots .clear)
       joinAll (fun x => joinLoop (s.get x) (a.get x)) (names (keys s ++ keys a))
   | .loop (some (i, w)) body, s => do
-      let a ← runs v body ((s.set i (← w.run v s)).mapSlots .clear)
-      -- Triton leaves the index without a value.
-      joinAll (fun x => if x = i then .ok .unbound else joinLoop (s.get x) (a.get x)) (names (keys s ++ keys a))
+      let c ← w.run v s
+      let a ← runs v body ((s.set i c).mapSlots .clear)
+      -- The index is a tensor after the loop too, whatever the body assigns to it. It has no value there.
+      .ok ((← joinAll (fun x => if x = i then .ok .unbound else joinLoop (s.get x) (a.get x)) (names (keys s ++ keys a))).set i c)
 def runs (v : Env R) : List P → St → Except Reject St
   | [], s => .ok s
   | p :: ps, s => do runs v ps (← p.run v s)

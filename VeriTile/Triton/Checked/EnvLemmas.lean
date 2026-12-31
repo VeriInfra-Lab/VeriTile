@@ -75,13 +75,15 @@ theorem closed_is (v : Env R) (c : Condition) (h : closed c.expr = true) : c.Is 
   | normalFloat32 e =>
       simp only [Condition.Is, (closed_eval v e h).2]
       generalize Eval.real q0 e = x
-      generalize (2 ^ 128 - 2 ^ 104 : Nat) = a
+      generalize (2 ^ 128 - 2 ^ 104 + 2 ^ 74 : Nat) = a
       generalize (2 ^ 126 : Nat) = b
       norm_cast
   | ordered e => cases e <;> simp [Condition.Is]
   | inFp8 b e =>
       simp only [Condition.Is, (closed_eval v e h).2]
-      refine exists_congr fun q => and_congr_right fun _ => ?_
+      generalize Eval.real q0 e = x
+      generalize (2 ^ 128 - 2 ^ 103 - 2 ^ 74 : Nat) = a
+      refine or_congr (exists_congr fun q => and_congr_right fun _ => ?_) (by norm_cast)
       constructor
       · intro h; exact_mod_cast h
       · intro h; exact_mod_cast h
@@ -220,6 +222,14 @@ def replaceIn (i : Lean.Name) (e : PyExpr) (c : Condition) : Condition := match 
   | .powerOfTwo a => .powerOfTwo (replace i e a)
   | .computes a => .computes (replace i e a)
 
+theorem infinite_replace (i : Lean.Name) (e : PyExpr) (hf : ∀ bits, e ≠ .float bits) (a : PyExpr) : isInfinite (replace i e a) = isInfinite a := by
+  cases a with
+  | name m k =>
+      simp only [replace]; split
+      · cases k <;> simp only [isInfinite]
+      · rfl
+  | _ => rfl
+
 theorem answer_replace (v : Env R) (i : Lean.Name) (e : PyExpr) (he : e.kind ≠ .float) (hs : e.kind ≠ .string) (c : Condition) :
     v.answer (replaceIn i e c) = (v.bind i (Eval.int v e)).answer c := by
   unfold Env.answer
@@ -229,6 +239,9 @@ theorem answer_replace (v : Env R) (i : Lean.Name) (e : PyExpr) (he : e.kind ≠
       cases a with
       | name m k => simp only [replaceIn, replace]; split <;> (try cases k) <;> simp [Condition.Is] <;> (cases e <;> simp_all [PyExpr.kind])
       | _ => simp [replaceIn, replace, Condition.Is]
+  | normalFloat32 a =>
+      obtain ⟨_, h, _⟩ := replace_eval v i e he hs a
+      simp only [replaceIn, Condition.Is, h, infinite_replace i e (fun bits h => he (by rw [h]; rfl)) a]
   | _ a =>
       obtain ⟨h1, h2, h3, h4, h5⟩ := replace_eval v i e he hs (by assumption)
       simp only [replaceIn, Condition.Is, h1, h2, h3, h4, h5]

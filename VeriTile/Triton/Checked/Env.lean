@@ -1,4 +1,5 @@
 import VeriTile.Triton.DSL.Types
+import VeriTile.Triton.Core.PythonInteger
 import Mathlib.Algebra.Order.Field.Basic
 import Mathlib.Algebra.Order.Field.Rat
 
@@ -7,9 +8,9 @@ The values of the named constants of a kernel, and what a question of the typing
 (`Condition`) means for them.
 
 The numbers of Python are computed exactly here: a float is an element of an ordered
-field `R`. `R = ℝ` is the meaning in Lean, and `R = ℚ` runs, for the comparison with
-Triton. Python rounds every result to a double, so a question about a float can differ from
-Triton's answer where a result lies next to the number that it is compared with.
+field `R`. `R = ℝ` is the meaning for real constants, and `R = ℚ` runs. Python rounds every
+result to a double. So `check` has no answer to a question about such a result (`answered`), and
+it does not accept the kernel then.
 -/
 
 namespace VeriTile.Triton.DSL.Checked
@@ -44,14 +45,18 @@ def Env.of {R} (constants : List (Const R)) (dtypes : List FloatDType := []) : E
 def Env.bind {R} (v : Env R) (name : Lean.Name) (n : Int) : Env R :=
   { v with const := fun m => if m = name then .int n else v.const m }
 
-/-- A finite double as a fraction. -/
+/-- A finite double as a fraction without a common factor. -/
 def fraction (bits : UInt64) : Int × Nat :=
   let b := bits.toNat
   let field := b / 2 ^ 52 % 2048
   let low := b % 2 ^ 52
   let m : Nat := if field = 0 then low else low + 2 ^ 52
   let sign : Int := if b / 2 ^ 63 = 1 then -1 else 1
-  if field ≥ 1075 then (sign * (m * 2 ^ (field - 1075) : Nat), 1) else (sign * m, 2 ^ (1075 - max field 1))
+  if field ≥ 1075 then (sign * (m * 2 ^ (field - 1075) : Nat), 1)
+  else
+    let den := 2 ^ (1075 - max field 1)
+    let common := Nat.gcd m den
+    (sign * (m / common : Nat), den / common)
 
 def finite (bits : UInt64) : Bool := bits.toNat / 2 ^ 52 % 2048 ≠ 2047
 
@@ -72,7 +77,10 @@ def holds {α} [LT α] [LE α] [DecidableEq α] [DecidableLT α] [DecidableLE α
   | .lt => x < y | .le => x ≤ y | .gt => y < x | .ge => y ≤ x | .eq => x = y | .ne => x ≠ y
 
 instance {α} [LT α] [LE α] [DecidableEq α] [DecidableLT α] [DecidableLE α] (op : CompareOp) (x y : α) :
-    Decidable (holds op x y) := by cases op <;> unfold holds <;> infer_instance
+    Decidable (holds op x y) := match op with
+  | .lt => inferInstanceAs (Decidable (x < y)) | .le => inferInstanceAs (Decidable (x ≤ y))
+  | .gt => inferInstanceAs (Decidable (y < x)) | .ge => inferInstanceAs (Decidable (y ≤ x))
+  | .eq => inferInstanceAs (Decidable (x = y)) | .ne => inferInstanceAs (Decidable (x ≠ y))
 
 /-- A constant as an integer, and as a float. -/
 def constInt : Const R → Int
@@ -86,7 +94,9 @@ def constReal (kind : ConstantKind) (c : Const R) : R := match kind, c with
 
 def intOp (op : BinaryOp) (x y : Int) : Int := match op with
   | .add => x + y | .sub => x - y | .mul => x * y | .floordiv => x.fdiv y | .mod => x.fmod y
-  | _ => 0
+  | .and => pythonAnd x y | .or => pythonOr x y | .xor => pythonXor x y
+  | .shl => x * 2 ^ y.toNat | .shr => x.fdiv (2 ^ y.toNat) | .pow => x ^ y.toNat
+  | .truediv => 0
 def realOp (op : BinaryOp) (x y : R) : R := match op with
   | .add => x + y | .sub => x - y | .mul => x * y | .truediv => x / y
   | _ => 0
@@ -136,18 +146,32 @@ end
 
 end Eval
 
-/-- `Eval` has the value of the expression. -/
-def computed : PyExpr → Bool
-  | .index .. => false
+/-- `Eval` has Python's value of the expression: Python rounds nothing in it. The kinds are asked first, since
+Lean's kernel does not compute the bits of a number that a rule made of others. -/
+def exact : PyExpr → Bool
+  | .index .. | .toFloat _ => false
   | .name .. | .bool _ | .int _ | .string _ => true
   | .float bits => finite bits
-  | .neg a | .invert a | .toFloat a | .not a => computed a
-  | .extremum _ a b => computed a && computed b && (a.kind == .float) == (b.kind == .float) && a.kind != .string
-  | .compare _ a b => computed a && computed b && (a.kind == .string) == (b.kind == .string)
-  | .binary op a b => computed a && computed b && a.kind != .string && b.kind != .string && match op with
-      | .add | .sub | .mul | .truediv => true
-      | .floordiv | .mod => a.kind != .float && b.kind != .float
-      | _ => false
+  | .neg a | .invert a | .not a => exact a
+  | .extremum _ a b => (a.kind == .float) == (b.kind == .float) && a.kind != .string && exact a && exact b
+  | .compare _ a b => (a.kind == .string) == (b.kind == .string) && exact a && exact b
+  | .binary op a b => op != .pow && op != .truediv && a.kind != .string && b.kind != .string && a.kind != .float && b.kind != .float &&
+      exact a && exact b
+
+/-- The number is certainly not `-0.0`: a real constant has no such value. -/
+def signless : PyExpr → Bool
+  | .neg _ => false
+  | .extremum _ a b => signless a && signless b
+  | _ => true
+
+/-- `Condition.Is` gives Python's answer to the question. What says otherwise is a number that Python rounds, or one
+that is infinite. An integer as a float is rounded too, and `Condition.Is` has that. -/
+def answered : Condition → Bool
+  | .normalFloat32 (.toFloat a) | .inFp8 _ (.toFloat a) => exact a
+  | .ordered (.toFloat _) | .normalFloat32 (.float _) => true
+  | .ordered e => signless e && exact e
+  | .inFp8 _ _ | .computes _ => false
+  | c => exact c.expr
 
 /-- The numbers of an 8-bit float type, without infinities. -/
 def fp8Numbers (e5 : Bool) : List ℚ :=
@@ -159,6 +183,11 @@ def fp8Numbers (e5 : Bool) : List ℚ :=
     some (if e = 0 then (m : ℚ) / 2 ^ low else ((m + digits : Nat) : ℚ) * 2 ^ (e - 1) / 2 ^ low)
   sizes ++ sizes.map (- ·)
 
+/-- A float of the text that is infinite or nan. -/
+def isInfinite : PyExpr → Bool
+  | .float bits => !finite bits
+  | _ => false
+
 /-- What a question says of the constants. -/
 def _root_.VeriTile.Triton.DSL.Condition.Is (v : Env R) : Condition → Prop
   | .between e low high =>
@@ -167,22 +196,36 @@ def _root_.VeriTile.Triton.DSL.Condition.Is (v : Env R) : Condition → Prop
       if e.kind = .float then Eval.real v e ≠ 0 else if e.kind = .string then Eval.string v e ≠ "" else Eval.int v e ≠ 0
   | .normalFloat32 e =>
       let x : R := Eval.real v e
-      let largest : R := ((2 ^ 128 - 2 ^ 104 : Nat) : R)
-      x = 0 ∨ (x ≤ largest ∧ -x ≤ largest ∧ (1 ≤ ((2 ^ 126 : Nat) : R) * x ∨ 1 ≤ -(((2 ^ 126 : Nat) : R) * x)))
+      -- The largest number of fp32, and half the way to the next double: an integer up to there becomes this double.
+      let largest : R := ((2 ^ 128 - 2 ^ 104 + 2 ^ 74 : Nat) : R)
+      isInfinite e = true ∨ x = 0 ∨ (x ≤ largest ∧ -x ≤ largest ∧ (1 ≤ ((2 ^ 126 : Nat) : R) * x ∨ 1 ≤ -(((2 ^ 126 : Nat) : R) * x)))
   | .ordered e => match e with
       | .float bits => bits.toNat ≠ 2 ^ 63
       | _ => True
-  | .inFp8 e5 e => ∃ q ∈ fp8Numbers e5, Eval.real v e = (q.num : R) / (q.den : R)
+  | .inFp8 e5 e =>
+      -- fp8e5 has an infinity, and fp32 has one for the integers from here on.
+      let infinite : R := ((2 ^ 128 - 2 ^ 103 - 2 ^ 74 : Nat) : R)
+      (∃ q ∈ fp8Numbers e5, Eval.real v e = (q.num : R) / (q.den : R)) ∨
+        (e5 = true ∧ (infinite ≤ Eval.real v e ∨ infinite ≤ - Eval.real v e))
   | .powerOfTwo e => Eval.int v e = (2 ^ (Eval.int v e).toNat.log2 : Nat)
   | .computes e =>
       let largest : R := ((2 ^ 1024 - 2 ^ 970 : Nat) : R)
       Eval.real v e < largest ∧ - Eval.real v e < largest
 
-instance (v : Env R) (c : Condition) : Decidable (c.Is v) := by
-  cases c with
-  | between e low high => cases low <;> cases high <;> unfold Condition.Is <;> infer_instance
-  | ordered e => unfold Condition.Is; cases e <;> infer_instance
-  | _ => unfold Condition.Is; infer_instance
+instance (v : Env R) (c : Condition) : Decidable (c.Is v) := match c with
+  | .between e low high =>
+      have : Decidable (match low with | some n => n ≤ Eval.int v e | none => True) := match low with
+        | some n => inferInstanceAs (Decidable (n ≤ Eval.int v e))
+        | none => isTrue trivial
+      have : Decidable (match high with | some n => Eval.int v e ≤ n | none => True) := match high with
+        | some n => inferInstanceAs (Decidable (Eval.int v e ≤ n))
+        | none => isTrue trivial
+      inferInstanceAs (Decidable (_ ∧ _))
+  | .ordered e => match e with
+      | .float bits => inferInstanceAs (Decidable (bits.toNat ≠ 2 ^ 63))
+      | .name .. | .index .. | .bool _ | .int _ | .string _ | .binary .. | .compare .. | .neg _ | .invert _ | .not _ | .toFloat _
+      | .extremum .. => isTrue trivial
+  | .truth e | .normalFloat32 e | .inFp8 _ e | .powerOfTwo e | .computes e => by unfold Condition.Is; infer_instance
 
 /-- An expression without a named constant. -/
 def closed : PyExpr → Bool
