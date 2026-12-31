@@ -1271,6 +1271,28 @@ def decidedPart (condition : Syntax) (envs : List Env) (own : Bool) (base env : 
     let name := (entry.1.splitOn ": ").getLastD ""
     (envs.any fun env => (undecidedConditions env name).contains condition) == own) ++ base
 
+/-- The message with which a loop asks that a variable it carries be held as
+a signed integer before the loop: the variable is a natural-number register
+there and the body assigns it a signed value of the same Triton type. -/
+def loopSignedCarryPrefix : String := "__loop_signed_carry:"
+
+/-- The message with which a loop says that its body assigns a natural-number
+register of a signed Triton type (`tl.program_id`, an index) to a variable that
+it carries as a signed integer: the assignments are then written with the
+conversion that keeps the value. -/
+def loopNaturalValuePrefix : String := "__loop_natural_value:"
+
+/-- The message of the internal exception a runtime `if` raises when one path
+assigns a signed int32 value to a variable that is a natural int32 value
+before the `if` and the other path leaves it alone. `expandStmts` converts the
+variable before the `if`; in Triton both are the same integer type. -/
+def branchSignedCarryPrefix : String := "__branch_signed_carry:"
+
+/-- The message asks that a variable be held in another register of the same Triton type. This
+is for the whole statement, also if the request comes from one value of a condition. -/
+def asksForRegister (message : String) : Bool :=
+  [loopSignedCarryPrefix, loopNaturalValuePrefix, branchSignedCarryPrefix].any fun prefix' => message.startsWith prefix'
+
 /-- What a path of a compile-time condition does not allow, where the paths of a runtime
 `if` or of a loop join. The place of the error is the condition: the statement is then
 expanded once for each value of it (`expandStmts`). -/
@@ -1282,7 +1304,7 @@ def onEachPath {α : Type} (condition : Syntax) (check : Bool → MacroM α) : M
     try check holds
     catch
       | .error at' message =>
-          if message.startsWith failureOnPathPrefix then throw (.error at' message)
+          if message.startsWith failureOnPathPrefix || asksForRegister message then throw (.error at' message)
           else throw (.error condition (failureOnPathPrefix ++ message))
       | other => throw other
   return (← path Bool.true, ← path Bool.false)

@@ -363,17 +363,21 @@ private partial def one (cases : Nat) (st : TSyntax `tritonStmt) : Follow (Array
       let isIndex (name : Name) : Bool := (SourceBinding.loopIndex? st).map (·.eraseMacroScopes) == some name
       let new ← outside st
       let before := (← get).holds
-      for name in changes do if isIndex name then setHolds name .register
+      for name in changes do
+        if isIndex name then setHolds name .register
+        -- From the second iteration on, the register has the index of the inner loop.
+        else if (bindings name st).all id then setHolds name (← holds name).unwritten
       let new ← inside new
       let after := (← get).holds
       merge changes before after fun name a b => do
         -- Triton goes back to the number from before the loop. A tensor stays one.
         if isIndex name then return .ended
-        if (bindings name st).all id then return a
+        -- The register has the index of the inner loop then.
+        if (bindings name st).all id then return a.unwritten
         -- Triton does not let a number become a tensor there.
         if a.any (· matches .number ..) && b.any (· matches .register) then lost name st
         let hasTensor (h : Holds) : Bool := h.any fun part => part matches .register | .unknown | .ended
-        return if a matches .missing || !hasTensor a && !hasTensor b then a else .unknown
+        return if a matches .missing then a else if !hasTensor a && !hasTensor b then a.unwritten else .unknown
       return #[⟨new⟩]
   | .ok view =>
       let own := (assigned view).filter fun (name, _) => tracked.contains name
@@ -440,12 +444,15 @@ private partial def branch (arms : List (Node × Body)) (otherwise : Body) (chan
       -- The lowering does not read a name after such an `if` that only this gives a value.
       if decided then return .if_ whole a.unwritten b.unwritten
       let old := (before.find? name).getD .missing
-      if old.any (· matches .number ..) && (a.any (· matches .register) || b.any (· matches .register)) then lost name test
+      -- Triton makes the number a tensor here, which the register of the name does not hold. Only a read
+      -- of the name is an error then.
+      if old.any (· matches .number ..) && (a.any (· matches .register) || b.any (· matches .register)) then return .unknown
       match old, a, b with
       -- Triton joins no numbers, and a name without a value on one path has none.
       | .missing, .register, .register => return .register
       | .missing, _, _ => return .missing
-      | old, _, _ => return if onlyNumbers name then old else .unknown
+      -- The register has the index of a loop in one of the arms then.
+      | old, _, _ => return if onlyNumbers name then old.unwritten else .unknown
     if no.isEmpty then return #[← `(tritonStmt| if $test:tritonExpr { $yes* })]
     return #[← `(tritonStmt| if $test:tritonExpr { $yes* } else { $no* })]
 where

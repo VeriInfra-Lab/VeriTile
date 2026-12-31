@@ -313,17 +313,6 @@ def atomicOperandPrefix : String := "__atomic_operand_"
 /-- The name of a variable that holds the address of a returning atomic. -/
 def atomicPointerPrefix : String := "__atomic_pointer_"
 
-/-- The message with which a loop asks that a variable it carries be held as
-a signed integer before the loop: the variable is a natural-number register
-there and the body assigns it a signed value of the same Triton type. -/
-def loopSignedCarryPrefix : String := "__loop_signed_carry:"
-
-/-- The message with which a loop says that its body assigns a natural-number
-register of a signed Triton type (`tl.program_id`, an index) to a variable that
-it carries as a signed integer: the assignments are then written with the
-conversion that keeps the value. -/
-def loopNaturalValuePrefix : String := "__loop_natural_value:"
-
 /-- The message with which a loop says that an `if` in its body assigns a block
 pointer that the loop carries: no iteration can read the carried value. -/
 def loopLostPointerPrefix : String := "__loop_lost_pointer:"
@@ -331,12 +320,6 @@ def loopLostPointerPrefix : String := "__loop_lost_pointer:"
 /-- The entry under which a lost block pointer may be read: the statement only
 copies or moves it, and the variable that it assigns is lost in turn. -/
 def lostPointerCopyKey : String := "copy of a lost block pointer"
-
-/-- The message of the internal exception a runtime `if` raises when one path
-assigns a signed int32 value to a variable that is a natural int32 value
-before the `if` and the other path leaves it alone. `expandStmts` converts the
-variable before the `if`; in Triton both are the same integer type. -/
-def branchSignedCarryPrefix : String := "__branch_signed_carry:"
 
 /-- A load through an int1 pointer, or one without a declared type, reads a Bool.
 Any other element is loaded and compared with zero. -/
@@ -1365,6 +1348,10 @@ partial def convertAssignmentsToInt32 (env : Env) (names : List String) (stmts :
       !(once && match e with
         | `(tritonExpr| tl.cast($_:tritonExpr, tl.int32)) => Bool.true
         | _ => Bool.false)
+    -- The values of `a, b, … = x, y, …`, if one of them is converted.
+    let several (targets : Array Ident) (values : Array (TSyntax `tritonExpr)) : MacroM (Option (Array (TSyntax `tritonExpr))) := do
+      unless targets.size == values.size && (targets.zip values).any (fun (i, e) => left i e) do return none
+      return some (← (targets.zip values).mapM fun (i, e) => if left i e then converted e else pure e)
     let raw ← st.raw.replaceM fun node => do
       match node with
       | `(tritonStmt| $i:ident = $e:tritonExpr) =>
@@ -1375,11 +1362,14 @@ partial def convertAssignmentsToInt32 (env : Env) (names : List String) (stmts :
           unless left i e do return none
           let e ← converted e
           return some (← `(tritonStmt| $i:ident := $e:tritonExpr)).raw
-      | `(tritonStmt| $a:ident, $b:ident = $x:tritonExpr, $y:tritonExpr) =>
-          unless left a x || left b y do return none
-          let x ← if left a x then converted x else pure x
-          let y ← if left b y then converted y else pure y
-          return some (← `(tritonStmt| $a:ident, $b:ident = $x:tritonExpr, $y:tritonExpr)).raw
+      | `(tritonStmt| $a:ident, $b:ident $[, $as:ident]* = $x:tritonExpr, $y:tritonExpr $[, $ys:tritonExpr]*) =>
+          let some values ← several (#[a, b] ++ as) (#[x, y] ++ ys) | return none
+          let (x, y, ys) := (values[0]!, values[1]!, values.extract 2)
+          return some (← `(tritonStmt| $a:ident, $b:ident $[, $as:ident]* = $x:tritonExpr, $y:tritonExpr $[, $ys:tritonExpr]*)).raw
+      | `(tritonStmt| $a:ident, $b:ident $[, $as:ident]* := $x:tritonExpr, $y:tritonExpr $[, $ys:tritonExpr]*) =>
+          let some values ← several (#[a, b] ++ as) (#[x, y] ++ ys) | return none
+          let (x, y, ys) := (values[0]!, values[1]!, values.extract 2)
+          return some (← `(tritonStmt| $a:ident, $b:ident $[, $as:ident]* := $x:tritonExpr, $y:tritonExpr $[, $ys:tritonExpr]*)).raw
       | _ => return none
     return ⟨raw⟩
 
