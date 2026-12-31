@@ -1117,4 +1117,16 @@ example (L : RegionName) (n : Nat) (b : Bool) (a : Int) : (triton (L : *i64, A :
           tl.store(L + 39, (n - 1) // 2)
     } : ComputeKernel).surfaceBody[0]? := rfl
 
+/-- The last index stands in arithmetic as the number that Python computes: `h - 1` is `1` beside the constant `n`. -/
+def computesWithLastIndex (L : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {
+  h = 7
+  for h in tl.static_range(3):
+      pass
+  if h - 1 > n:
+      tl.store(L + 5, 1)
+  if b:
+      h = 7
+  tl.store(L + 6, h)
+}
+
 end VeriTile.Tests.TypingRequired
