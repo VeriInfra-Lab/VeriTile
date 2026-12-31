@@ -126,7 +126,7 @@ private partial def readsFirst (name : Name) (statements : List Syntax) : Bool :
   return Bool.false
 
 /-- Give a term the place of the source text it stands for. -/
-private partial def placeAt (ref value : Syntax) : Syntax :=
+partial def placeAt (ref value : Syntax) : Syntax :=
   let info := SourceInfo.fromRef ref (canonical := Bool.true)
   match value with
   | .node _ kind args => .node info kind (args.map (placeAt ref))
@@ -430,6 +430,22 @@ private partial def bindCompound (outside inside : Scope) (raw : Syntax) : TermE
         | none => liftMacroM (bindConstants outside args[i]!))
   return raw.setArgs out
 end
+
+/-- Reject a loop that has the index name of a loop around it, if one of the two is a `tl.static_range`
+loop. For Triton the name is then the number of the inner loop for the rest of the iteration, and
+after it too. No real kernel does this. `around` are the indices of the loops around the statements,
+and whether each is one of a `tl.static_range` loop. -/
+partial def rejectReusedIndices (statements : List Syntax) (around : List (Name × Bool) := []) : MacroM Unit := do
+  for st in statements do
+    let head := atomText (st.getArg 0)
+    let isStatic := head == "tl.static_range" || isStaticRange st
+    let index := (if head == "tl.static_range" && (st.getArg 1).isIdent then [(st.getArg 1).getId] else (loopIndex? st).toList)
+    for name in index do
+      if around.any fun (outer, static) => outer == name && (static || isStatic) then
+        Macro.throwErrorAt st s!"this loop reuses `{name.eraseMacroScopes}`, the index name of a loop around it, and one of the two is a \
+          `tl.static_range` loop. Triton then gives `{name.eraseMacroScopes}` the number of the inner loop, also in the rest of the outer \
+          one. The DSL does not follow this; use another name for one of the indices"
+    for suite in suites st do rejectReusedIndices suite (index.map (·, isStatic) ++ around)
 
 /-- The names that end the statements as the index of a finished loop: one of a
 `range` loop, or with `static` one of a `tl.static_range` loop. -/

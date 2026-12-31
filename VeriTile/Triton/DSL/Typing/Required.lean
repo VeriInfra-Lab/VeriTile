@@ -188,10 +188,27 @@ private def lies (names : Name → Option Node) (e : PyExpr) (values : Interval.
   let whole ← rest.foldlM (fun all part => `($all ∨ $part)) first
   `(tritonExpr| $((decide ($whole) : Bool)))
 
+/-- An expression of natural numbers only. -/
+private def isNatural : PyExpr → Bool
+  | .name _ kind => kind == .natural
+  | .int n => 0 ≤ n
+  | .binary .sub .. => Bool.false
+  | .binary _ a b | .extremum _ a b => isNatural a && isNatural b
+  | _ => Bool.false
+
+/-- `&`, `|` or `^` of an integer that may be negative, which the DSL does not compute. -/
+private def hasSignedBits : PyExpr → Bool
+  | .binary op a b => (op matches .and | .or | .xor) && !(isNatural a && isNatural b) || hasSignedBits a || hasSignedBits b
+  | .compare _ a b | .extremum _ a b => hasSignedBits a || hasSignedBits b
+  | .neg a | .invert a | .not a | .toFloat a => hasSignedBits a
+  | _ => Bool.false
+
 /-- The integer `e` is in `values`. -/
 private def within (names : Name → Option Node) (e : PyExpr) (values : Interval.Set) : OptionT MacroM Node := do
   let possible := e.possible
   if Family.hasLargeEnd e values then return ← lies names e values
+  if hasSignedBits e then
+    if let some test ← OptionT.lift (lies names e values).run then return test
   let x ← expression? names e
   if let [⟨some n, some k⟩] := values.foldl Interval.Set.without [possible] then
     if n == k then

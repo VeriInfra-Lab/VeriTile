@@ -336,10 +336,10 @@ where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Co
   if let some failure := state.rejection? (errors := errors) then
     throwErrorAt failure.place "{failure.error.message}"
   let unbound := state.unboundReads errors
-  let hasIndices := !(statements.toList.flatMap staticIndices).isEmpty
+  let indices := (statements.toList.flatMap allStaticIndices).eraseDups
   let usual := state.rejectedCases errors
   let needed := usual.any (·.unstated.any id)
-  unless hasIndices || needed do return { unbound, statements := none }
+  unless !indices.isEmpty || needed do return { unbound, statements := none }
   -- The syntax of the constants.
   let forms (_ : Unit) : TermElabM (NameMap Node × NameMap Term) := do
     let mut names : NameMap Node := {}
@@ -375,7 +375,7 @@ where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Co
       added.filter (!·.parts.isEmpty)
     let (names, dtypes) ← forms ()
     let (required, excluded, excluding) ← liftMacroM (requiring visited cases (names.find? ·) (dtypes.find? ·) statements)
-    let some new ← liftMacroM (lastIndices ctx slots (names.find? ·) excluded (required.getD statements))
+    let some new ← liftMacroM (lastIndices ctx slots (names.find? ·) excluded indices (required.getD statements))
       | return { unbound, statements := required }
     -- The condition of the kernel may exclude one of the cases of a statement.
     -- A number that is not usual leads to no other part.
@@ -386,7 +386,7 @@ where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Co
   -- condition that this number fits.
   let (names, _) ← forms ()
   let excluded (name : Name) : Bool := !usual.any (·.unbound.any (·.1 == name))
-  if (← liftMacroM (lastIndices ctx slots (names.find? ·) excluded statements)).isNone then return { unbound, statements := none }
+  if (← liftMacroM (lastIndices ctx slots (names.find? ·) excluded indices statements)).isNone then return { unbound, statements := none }
   condition ()
 
 /-- Runs `lower`, the lowering of a kernel with these reads of names that have no value

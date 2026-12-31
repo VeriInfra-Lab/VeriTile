@@ -388,6 +388,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       let `(lowered_triton { $stmts:tritonStmt* }) := parsed
         | throwErrorAt raw "expected a complete Triton function body"
       let stmts := withoutTerminalReturn stmts
+      liftMacroM <| SourceBinding.rejectReusedIndices (stmts.toList.map (·.raw))
       let profile ← elabTermEnsuringType profile (mkConst ``Triton.CallSignature)
       let profile ← instantiateMVars profile
       if let some discriminator ← finitePointerDiscriminator? profile then
