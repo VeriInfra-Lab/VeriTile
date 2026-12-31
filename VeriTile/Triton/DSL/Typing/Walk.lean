@@ -39,6 +39,8 @@ structure Context where
   inLoop : Bool := Bool.false
   /-- The program may run without the statement: a condition at run time decides about it. -/
   optional : Bool := Bool.false
+  /-- A walk whose tables take more than this stops (`TypeState.work`), and says nothing of the kernel then. -/
+  largestWork : Option Nat := none
 
 /-! ## Errors -/
 
@@ -739,6 +741,15 @@ private partial def returnIn? (statements : List (TSyntax `tritonStmt)) : Option
     | .ok (.while_ _ body) | .ok (.for_ _ _ _ _ body) | .ok (.staticFor _ _ _ _ body) => returnIn? body.toList
     | _ => none
 
+/-- The names of the indices of `tl.static_range` loops. -/
+partial def staticIndices (st : TSyntax `tritonStmt) : List Name :=
+  let all (body : Body) : List Name := body.toList.flatMap staticIndices
+  match viewStmt st with
+  | .ok (.staticFor index _ _ _ body) => index :: all body
+  | .ok (.branch arms otherwise) => arms.flatMap (all ·.2) ++ all otherwise
+  | .ok (.while_ _ body) | .ok (.for_ _ _ _ _ body) => all body
+  | _ => []
+
 private def returnInLoop (place : Syntax) : Failure :=
   { error := { kind := .tritonRejects, subject := "a `return` inside a `for` or `while` loop"
                reason := "the loop has no way out before its end" }, place }
@@ -857,7 +868,7 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
       -- Two loops around each other differ in the depth, others in the place.
       let number := (place.getPos?.map (·.byteIdx)).getD 0 * 256 + ctx.depth
       s.visitStatic facts place index number (indices.run facts place) (reads := body.any (mentions index ·.raw))
-          (isInner := ctx.depth > 0) fun facts s =>
+          (isNested := ctx.depth > 0 || body.any fun st => !(staticIndices st).isEmpty) fun facts s =>
         visitAll { ctx with depth := ctx.depth + 1 } facts s body.toList
   | .staticAssert test =>
       let test := expr test
@@ -914,7 +925,8 @@ partial def branches (ctx : Context) (facts : Facts) (s : TypeState) (arms : Lis
 /-- The state after a list of statements. -/
 partial def visitAll (ctx : Context) (facts : Facts) (s : TypeState) (statements : List (TSyntax `tritonStmt)) : TypeState :=
   let isReturn (st : TSyntax `tritonStmt × Except Reject StmtView) : Bool := st.2 matches .ok (.return_ _)
-  let step (s : TypeState) (st : TSyntax `tritonStmt × Except Reject StmtView) : Id TypeState := match st with
+  let step (s : TypeState) (st : TSyntax `tritonStmt × Except Reject StmtView) : Id TypeState :=
+    if ctx.largestWork.any (· < s.work) then s else match st with
     | (st, .error error) => s.check (α := Unit) facts (.one (.error { error, place := st.raw }))
     | (st, .ok view) => visit ctx facts s st view
   Types.statements isReturn step s (statements.map fun st => (st, viewStmt st ctx.descriptors))

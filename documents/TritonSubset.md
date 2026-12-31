@@ -2764,6 +2764,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | A call of a helper function inside a `while` or a `tl.static_range` loop; in a helper function a `return` before its end or without a value, a `while` or `tl.static_range` loop, an `assert`, `//=`, the bitwise assignments (`&=`, `<<=`) and a call of another helper | A call is replaced by the statements of the function, written once in the kernel. | the statements in the kernel |
 | `j += 1` after the loop `for j in range(n)` | The index of a finished loop has no defined value in Triton. | an assignment of `j` before it |
 | `j` after a run-time `if` that uses it as the index of a `tl.static_range` loop on both paths, where `j` was a variable before | Triton gives `j` its earlier value after the `if`, not the one that its last loop leaves. | another name for the index |
+| `j` after a run-time `if` or loop with `for j in tl.static_range(n)` in it, or in the next iteration of that loop, where `j` was the index of an earlier `tl.static_range` loop and the DSL cannot follow its number, because a loop with a named count around another `for j` gives it a different one | Triton gives `j` its earlier number back, and the DSL does not know this number. | another name for one of the indices |
 | `x` after `for t in tl.static_range(m):` around `for x in tl.static_range(n):`, or in a later iteration, where `x` was a tensor, a float or a Bool before | It has its earlier value if `n` is 0, and an integer otherwise. | another name for the index |
 | A read of `t` that depends on the iterations of a `tl.static_range(n)` loop with a constexpr `n`: `t[0]` in the loop when an iteration makes `t` something other than a tuple, `t[-1]` after the loop when it gives `t` another length | The body is read once for every count. | a written count; another name; `t[1]` for `t[-1]` when the tuples share it |
 | `t[-1]` after more than about four `if`s on constexprs that each give `t` another length | The statements after such an `if` are repeated in both of its suites, and the DSL limits the copies. | another name on each path |
@@ -2858,7 +2859,8 @@ such condition. Examples with a constexpr Bool `b` and a natural number `n`:
   outside its type where it meets a tensor, each named zero that divides, and each negative
   shift count. Python computes with integers of any size, so `(q * R) % 7` needs
   nothing more. In a loop over `tl.static_range` the numbers of the first and the last
-  iteration count.
+  iteration count. A kernel with too many cases of such numbers has the condition without
+  them (see the limits below).
 
 An arm or a loop that Triton visits only for the values that fail is not in the kernel,
 so it need not have a term. `tests/lean/TypingRequired.lean` has these kernels.
@@ -2894,7 +2896,14 @@ so it need not have a term. `tests/lean/TypingRequired.lean` has these kernels.
   - An error that depends on `**` or on the length of the shape of a tensor. The condition
     then has only the cases in which the kernel fails for every value of these.
   - A number that depends on the index of a `tl.static_range` loop with a named count and lies
-    outside 64 bits. The condition has the first and the last iteration.
+    outside 64 bits. The condition has the first and the last iteration, in loops around each
+    other those of each loop.
+  - A number outside its type and a named zero that divides, in a kernel with very many cases
+    of them, such as three names that change places in nested loops. The DSL works out the
+    types for all values of the constexprs in tables. If the tables with these numbers take more
+    than 4000 entries (`largestWork` in `DSL/Typing/Check.lean`, about two seconds), the condition
+    is made without these numbers. It still has the other values for which Triton rejects the
+    kernel. A kernel that is accepted only with these numbers in its condition is rejected then.
 
 - **An operation that the backend of Triton does not have**, such as a cast of fp64 to
   an 8-bit float. Triton compiles a kernel that never uses the result, because it

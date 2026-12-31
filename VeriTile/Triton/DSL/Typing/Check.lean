@@ -305,6 +305,10 @@ private def Given.same (a b : Given) : Bool :=
 another, and each asks for the same check. -/
 private initialize lastChecked : IO.Ref (Option (Given × Checked)) ← IO.mkRef none
 
+/-- So much may the tables take that also have the numbers outside 64 bits and the zero divisors
+(`TypeState.work`): about two seconds. The condition of a larger kernel does not have these numbers. -/
+private def largestWork : Nat := 4000
+
 /-- Throws the error of the kernel, if Triton rejects it for every value of its constants. -/
 def checkKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM Checked := do
   profileitM Exception "triton typing" (← getOptions) do
@@ -346,8 +350,16 @@ where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Co
     return (names, dtypes)
   -- The kernel with its condition, which also has the numbers that are errors, but no usual ones.
   let condition (_ : Unit) : TermElabM Checked := do
-    let state := walkKernel ctx slots statements.toList (allAnswers := Bool.true) (visits := Bool.true)
-    let errors := state.firstErrors
+    let walk (ctx : Context) (allAnswers : Bool) : TypeState := walkKernel ctx slots statements.toList allAnswers (visits := Bool.true)
+    -- The tables of this walk are not smaller than those of the usual one.
+    let whole? : Option (TypeState × _) := do
+      if state.work > largestWork then none
+      let whole := walk { ctx with largestWork } Bool.true
+      return (whole, ← whole.firstErrorsWithin? (some largestWork))
+    let visited (_ : Unit) : TypeState := match whole? with
+      | some (whole, _) => whole
+      | none => walk ctx Bool.false
+    let (state, errors) := whole?.getD (state, errors)
     if let some failure := state.rejection? (errors := errors) then
       throwErrorAt failure.place "{failure.error.message}"
     let unbound := state.unboundReads errors
@@ -362,7 +374,7 @@ where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Co
     let cases := cases.map (fun rejected => { rejected with parts := rejected.parts.filter (outside more) }) ++
       added.filter (!·.parts.isEmpty)
     let (names, dtypes) ← forms ()
-    let (required, excluded, excluding) ← liftMacroM (requiring state cases (names.find? ·) (dtypes.find? ·) statements)
+    let (required, excluded, excluding) ← liftMacroM (requiring visited cases (names.find? ·) (dtypes.find? ·) statements)
     let some new ← liftMacroM (lastIndices ctx slots (names.find? ·) excluded (required.getD statements))
       | return { unbound, statements := required }
     -- The condition of the kernel may exclude one of the cases of a statement.

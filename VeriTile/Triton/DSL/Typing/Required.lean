@@ -409,11 +409,11 @@ def withoutExcluded (state : Unit → TypeState) (excluding : List (Family Bool)
   without ((state ()).visitedOutside excluding) statements
 
 /-- The kernel with the assertion that it is not one of the cases that Triton rejects, or
-nothing if the statements have these errors themselves. `state` is that of the walk that found
-`cases`. `names` and `dtype` give the syntax
+nothing if the statements have these errors themselves. `state` is the one after a walk with `visits`
+that found `cases`. `names` and `dtype` give the syntax
 of the constants. The second part says of a name that the assertion has all cases in which a read
 of it finds no value, and the third part these cases. -/
-def requiring (state : TypeState) (cases : List TypeState.Rejected) (names : Name → Option Node)
+def requiring (state : Unit → TypeState) (cases : List TypeState.Rejected) (names : Name → Option Node)
     (dtype : Name → Option Term) (statements : Array (TSyntax `tritonStmt)) : MacroM (Option (Array (TSyntax `tritonStmt)) × (Name → Bool) × List (Family Bool)) := do
   let unread (name : Name) : Bool := !cases.any (·.unbound.any (·.1 == name))
   -- The statements have the other errors themselves.
@@ -468,7 +468,7 @@ def requiring (state : TypeState) (cases : List TypeState.Rejected) (names : Nam
         let test ← rest.foldlM both first
         pure (#[← `(tritonStmt| tl.__required($test:tritonExpr))] ++ loops)
   let excluding := (cases.map (·.all)).filter (·.any id)
-  let kept ← withoutExcluded (fun _ => state) excluding statements
+  let kept ← withoutExcluded state excluding statements
   return (some (conditions ++ kept), excluded, excluding)
 
 end VeriTile.Triton.DSL.Walk

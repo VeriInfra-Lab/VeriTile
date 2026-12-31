@@ -88,22 +88,18 @@ def Course.both : Course → Course → Option Course
   | .down, .down => some .down
   | _, _ => none
 
-/-- The course of an integer over the indices of the loop `index`, if its form shows it. That of a
-shift is asked for with `shifts`. -/
-partial def course? (index : Lean.Name) (shifts : Bool) (e : PyExpr) : Option Course := do
+/-- The course of an integer over the indices of the loop `index`, if its form shows it. A shift passes
+int64 after few iterations, so its first indices are visited (`Family.asksFarIndex`). -/
+partial def course? (index : Lean.Name) (e : PyExpr) : Option Course := do
   if !e.readsIndex index then return .constant
   match e with
   | .index loop start stop (.int step) =>
       if loop != index || start.readsIndex index || stop.readsIndex index then none
       return if step > 0 then .up else .down
-  | .neg a | .invert a => return (← a.course? index shifts).neg
-  | .extremum _ a b => (← a.course? index shifts).both (← b.course? index shifts)
-  | .binary .floordiv a b => if b.nonneg && !b.readsIndex index then a.course? index shifts else none
-  | .binary .shl a b | .binary .shr a b =>
-      if !b.readsIndex index then return ← a.course? index shifts
-      if !shifts || a.readsIndex index || !a.nonneg then none
-      let c ← b.course? index shifts
-      return if e matches .binary .shl .. then c else c.neg
+  | .neg a | .invert a => return (← a.course? index).neg
+  | .extremum _ a b => (← a.course? index).both (← b.course? index)
+  | .binary .floordiv a b => if b.nonneg && !b.readsIndex index then a.course? index else none
+  | .binary .shl a b | .binary .shr a b => if b.readsIndex index then none else a.course? index
   | .binary op .. =>
       unless op matches .add | .sub | .mul do none
       -- Each product has one part that changes.
@@ -117,8 +113,8 @@ partial def course? (index : Lean.Name) (shifts : Bool) (e : PyExpr) : Option Co
       -- The sum is one part with a factor then.
       if rest.all (·.1 == own) then
         let ways := (products.map (·.2)).eraseDups
-        return turn (← own.course? index shifts) (match ways with | [way] => way | _ => .oneWay)
-      products.foldlM (init := .constant) fun all (own, way) => do all.both (turn (← own.course? index shifts) way)
+        return turn (← own.course? index) (match ways with | [way] => way | _ => .oneWay)
+      products.foldlM (init := .constant) fun all (own, way) => do all.both (turn (← own.course? index) way)
   | _ => none
 
 /-- The expression with `value` for the index `index`. -/
@@ -589,12 +585,11 @@ def asksLargeIndex (index : Lean.Name) (x : Family α) : Bool := x.nodes.any fun
 
 /-- Each question about the index `index` is about large numbers only, which the first indices do not
 answer, and the condition of the kernel can say in which iterations it counts: in a loop of its own, or, for
-a number outside int64, with the first and the last index. A shift passes int64 after few iterations. So the
-first indices do answer it, and the condition is shorter then; `shifts` leaves this out. -/
-def asksFarIndex (index : Lean.Name) (shifts : Bool) (x : Family α) : Bool := x.nodes.all fun n =>
+a number outside int64, with the first and the last index. -/
+def asksFarIndex (index : Lean.Name) (x : Family α) : Bool := x.nodes.all fun n =>
   !n.question.readsIndex index || match n.question with
     | .integer e => n.cuts.all (·.natAbs ≥ 2 ^ 15) &&
-        (!(pieces n).any (fun (values, _) => hasLargeEnd e values) || (e.course? index shifts).isSome)
+        (!(pieces n).any (fun (values, _) => hasLargeEnd e values) || (e.course? index).isSome)
     | _ => Bool.false
 
 /-- The family without the questions `open_`. A part that has one becomes the parts for its
@@ -624,6 +619,17 @@ private def both (x y : Family Bool) : Family Bool :=
 
 /-- What holds for every answer to the questions `open_`. -/
 def certain (open_ : Question → Bool) (x : Family Bool) : Family Bool := x.answerAll open_ Bool.true both id
+
+/-- The errors that the family has whatever the numbers outside int64 are that it asks for with the index
+`index`. The others are those of the first and the last index (`atLastIndex?`). -/
+def withoutLargeIndex {ε : Type} [Distinct ε] (index : Lean.Name) (x : Family (Option ε)) : Family (Option ε) :=
+  let large : List Question := x.nodes.toList.filterMap fun n =>
+    if asksLargeIndex index { x with nodes := #[n] } then some n.question else none
+  -- `none` stands for no answer.
+  let both : Option (Option ε) → Option (Option ε) → Option (Option ε)
+    | none, x | x, none => x
+    | some x, some y => some (if y.isNone then none else x)
+  (x.answerAll large.contains none (map₂ both) some).map (·.getD none)
 
 /-- The values that the family may have if the index of the loop is any of its
 indices, without repetition. -/
