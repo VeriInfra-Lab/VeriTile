@@ -2142,7 +2142,8 @@ Supported stores:
   (`tests/lean/LoopCarriedVariableTypes.lean`).
 - **After a `range` loop its index is undefined.** Triton 3.7.1 leaves the
   name `ub.poison` after the loop, whatever it held before. The DSL rejects a
-  read of it until it is assigned again. A `while` loop is different: its
+  read of it until it is assigned again. If only some values of the constexprs lead to such a
+  read, the kernel has no value for these. A `while` loop is different: its
   counter is advanced by the body and keeps its final value.
 - **A loop whose step is 0 has no value.** Triton compiles `range(a, b, 0)`
   as it stands and, when `a < b`, the loop does not terminate. Loop lemmas

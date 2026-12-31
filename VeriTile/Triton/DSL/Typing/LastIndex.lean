@@ -247,7 +247,12 @@ private partial def reads (part : Syntax) : Follow Syntax := do
       let whole ← holds name
       if whole.hasMissing && !(← read).excluded name then lost name part whole.isMixed
       match whole.present with
-      | .register | .ended => return part
+      | .register => return part
+      | .ended =>
+          -- The loop around the place has the index in its register. With an index of its own there, the
+          -- lowering finds no value for the name, and rejects the read.
+          unless (← get).full do modify fun s => { s with needed := name :: s.needed.filter (· != name) }
+          return part
       | .missing => lost name part Bool.false
       | .unknown => lost name part
       | .number e Bool.true =>

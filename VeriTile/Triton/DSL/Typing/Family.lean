@@ -71,6 +71,56 @@ def atLastIndex? (index : Lean.Name) (e : PyExpr) : Option PyExpr := do
   | .extremum op a b => return .extremum op (← a.atLastIndex? index) (← b.atLastIndex? index)
   | e => return e
 
+/-- How an integer changes from one index of a loop to the next: not at all, up, down, or in one
+of these ways that is not known. So its least and its largest number are those of the first and
+the last index. -/
+inductive Course where
+  | constant | up | down | oneWay
+  deriving DecidableEq
+
+def Course.neg : Course → Course
+  | .up => .down | .down => .up | c => c
+
+/-- That of a sum, and of the larger or the smaller one of two numbers. -/
+def Course.both : Course → Course → Option Course
+  | .constant, c | c, .constant => some c
+  | .up, .up => some .up
+  | .down, .down => some .down
+  | _, _ => none
+
+/-- The course of an integer over the indices of the loop `index`, if its form shows it. That of a
+shift is asked for with `shifts`. -/
+partial def course? (index : Lean.Name) (shifts : Bool) (e : PyExpr) : Option Course := do
+  if !e.readsIndex index then return .constant
+  match e with
+  | .index loop start stop (.int step) =>
+      if loop != index || start.readsIndex index || stop.readsIndex index then none
+      return if step > 0 then .up else .down
+  | .neg a | .invert a => return (← a.course? index shifts).neg
+  | .extremum _ a b => (← a.course? index shifts).both (← b.course? index shifts)
+  | .binary .floordiv a b => if b.nonneg && !b.readsIndex index then a.course? index shifts else none
+  | .binary .shl a b | .binary .shr a b =>
+      if !b.readsIndex index then return ← a.course? index shifts
+      if !shifts || a.readsIndex index || !a.nonneg then none
+      let c ← b.course? index shifts
+      return if e matches .binary .shl .. then c else c.neg
+  | .binary op .. =>
+      unless op matches .add | .sub | .mul do none
+      -- Each product has one part that changes.
+      let products ← (e.sum.filter (·.1.any (·.readsIndex index))).mapM fun (part, n) => do
+        let [own] := part.filter (·.readsIndex index) | none
+        if own == e then none
+        let others := part.filter (!·.readsIndex index)
+        return (own, if !others.all (·.nonneg) then Course.oneWay else if n > 0 then .up else .down)
+      let turn (c way : Course) : Course := match way with | .down => c.neg | .up => c | _ => .oneWay
+      let (own, _) :: rest := products | return .constant
+      -- The sum is one part with a factor then.
+      if rest.all (·.1 == own) then
+        let ways := (products.map (·.2)).eraseDups
+        return turn (← own.course? index shifts) (match ways with | [way] => way | _ => .oneWay)
+      products.foldlM (init := .constant) fun all (own, way) => do all.both (turn (← own.course? index shifts) way)
+  | _ => none
+
 /-- The expression with `value` for the index `index`. -/
 def replaceIndex (e : PyExpr) (index : Lean.Name) (value : PyExpr) : PyExpr := match e with
   | .index loop start stop step =>
@@ -536,6 +586,16 @@ def hasLargeEnd (e : PyExpr) (values : Interval.Set) : Bool :=
 def asksLargeIndex (index : Lean.Name) (x : Family α) : Bool := x.nodes.any fun n => match n.question with
   | .integer e => e.readsIndex index && (pieces n).any fun (values, _) => hasLargeEnd e values
   | _ => Bool.false
+
+/-- Each question about the index `index` is about large numbers only, which the first indices do not
+answer, and the condition of the kernel can say in which iterations it counts: in a loop of its own, or, for
+a number outside int64, with the first and the last index. A shift passes int64 after few iterations. So the
+first indices do answer it, and the condition is shorter then; `shifts` leaves this out. -/
+def asksFarIndex (index : Lean.Name) (shifts : Bool) (x : Family α) : Bool := x.nodes.all fun n =>
+  !n.question.readsIndex index || match n.question with
+    | .integer e => n.cuts.all (·.natAbs ≥ 2 ^ 15) &&
+        (!(pieces n).any (fun (values, _) => hasLargeEnd e values) || (e.course? index shifts).isSome)
+    | _ => Bool.false
 
 /-- The family without the questions `open_`. A part that has one becomes the parts for its
 answers, put together with `join`, which begins with `start`. -/

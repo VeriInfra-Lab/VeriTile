@@ -382,9 +382,19 @@ structure Visited where
   start : Nat
   stop : Nat
   part : Nat
-  /-- For `Visited.range`: the start, the stop and the step of the loop. -/
-  range : Option (PyExpr × PyExpr × PyExpr) := none
   deriving BEq, Hashable
+
+/-- The cases in which Triton visits a part: those of `region` in which `facts` hold. -/
+structure Visit where
+  facts : Facts
+  region : Family Bool
+  /-- For a `tl.static_assert` that the lowering may not write: the cases in which it fails. -/
+  fails : Option (Family Bool) := none
+
+instance : BEq Visit := ⟨fun a b => a.facts == b.facts && a.region.sameTable b.region && match a.fails, b.fails with
+  | some x, some y => x.sameTable y
+  | none, none => true
+  | _, _ => false⟩
 
 /-- `none` for syntax without a place. -/
 def Visited.of? (place : Lean.Syntax) (part : Nat) : Option Visited :=
@@ -394,15 +404,12 @@ def Visited.of? (place : Lean.Syntax) (part : Nat) : Option Visited :=
 def Visited.arm (truth : Bool) : Nat := if truth then 0 else 1
 def Visited.loop : Nat := 2
 def Visited.loopBody : Nat := 3
-/-- The numbers over which a `tl.static_range` loop goes. -/
-def Visited.range? (place : Lean.Syntax) (range : PyExpr × PyExpr × PyExpr) : Option Visited :=
-  (Visited.of? place 4).map ({ · with range })
 /-- A `tl.static_assert` that the condition of the kernel has, and that has no term. -/
-def Visited.implied : Nat := 5
+def Visited.implied : Nat := 4
 /-- One that stays in the kernel. -/
-def Visited.asserted : Nat := 6
+def Visited.asserted : Nat := 5
 /-- The condition of an `if` with an error. -/
-def Visited.failed : Nat := 7
+def Visited.failed : Nat := 6
 
 structure TypeState where
   /-- A name that is not here is not bound. -/
@@ -415,10 +422,8 @@ structure TypeState where
   control : Failures := .one none
   /-- A `return` was visited. -/
   returned : Bool := false
-  /-- The cases for which the kernel has no value, as an earlier visit found them. -/
-  failing : List (Family Bool) := []
-  /-- With such cases: the parts of the kernel that Triton visits in another one. -/
-  visited : Std.HashSet Visited := {}
+  /-- The parts of the kernel that Triton visits, if these are of interest. -/
+  visits : Option (Std.HashMap Visited (List Visit)) := none
 
 private def placeOf (stx : Lean.Syntax) : Nat := (stx.getPos?.map (·.byteIdx)).getD 0
 
@@ -433,13 +438,20 @@ private def keys (maps : List TypeState) : List Lean.Name :=
 
 private def writtenKeys (maps : List TypeState) : List Lean.Name := keys (maps.map fun s => { s with names := {} })
 
-/-- The two states say the same of every name. -/
+/-- The next statement begins with the same in both states, whatever errors there are before it. -/
+def sameNames (s t : TypeState) : Bool :=
+  s.returned == t.returned && s.control.same t.control && (keys [s, t]).all fun name =>
+    (s.slot name).same (t.slot name) && (s.write name).same (t.write name)
+
+/-- The errors of `s` that `before` does not have. -/
+private def newFailures (before s : TypeState) : List Failures := s.failures.filter fun x => !before.failures.any (·.sameTable x)
+
+/-- The two states say the same of every name, and have the same errors. -/
 def same (s t : TypeState) : Bool :=
-  let within (a b : List Failures) := a.all fun x => b.any (·.sameTable x) || b.any (·.same x)
-  s.returned == t.returned && s.visited.size == t.visited.size && s.visited.all (t.visited.contains ·) &&
-    s.control.same t.control && (keys [s, t]).all (fun name =>
-    (s.slot name).same (t.slot name) && (s.write name).same (t.write name)) &&
-    within s.failures t.failures && within t.failures s.failures
+  -- Two tables with different errors are different.
+  let mayBeSame (x y : Failures) : Bool := x.results.all y.results.contains && y.results.all x.results.contains
+  let within (a b : TypeState) := (newFailures b a).all fun x => b.failures.any fun y => mayBeSame x y && y.same x
+  within s t && within t s && s.sameNames t
 
 private def addFailures (s : TypeState) (failures : List Failures) : TypeState :=
   failures.foldl (init := s) fun s failure =>
@@ -447,7 +459,7 @@ private def addFailures (s : TypeState) (failures : List Failures) : TypeState :
     else { s with failures := s.failures ++ [failure] }
 
 /-- One of the tables of `failing` says that each case of `region` has no value. -/
-def excludes (s : TypeState) (facts : Facts) (region : Family Bool := .one true) : Bool :=
+private def excludes (failing : List (Family Bool)) (facts : Facts) (region : Family Bool) : Bool :=
   -- A table about other constants says nothing of the region.
   let asked := region.nodes.toList.map (·.question) ++ facts.filterMap fun
     | .condition (.between e ..) _ => some (.integer e)
@@ -456,23 +468,30 @@ def excludes (s : TypeState) (facts : Facts) (region : Family Bool := .one true)
     | .mixed _ | .allAnswers => none
   let mayHold (failing : Family Bool) : Bool :=
     failing.nodes.isEmpty || failing.nodes.any fun n => asked.any n.question.related
-  !region.any id || s.failing.any fun failing =>
+  !region.any id || failing.any fun failing =>
     mayHold failing && (Family.map₂ (fun visited fails => !visited || fails) region failing facts).all id
 
-private def see (s : TypeState) (facts : Facts) (part : Option Visited) (region : Family Bool := .one true) : TypeState :=
-  match part with
-  | none => s
-  | some part =>
-      if s.failing.isEmpty || s.visited.contains part || s.excludes facts region then s
-      else { s with visited := s.visited.insert part }
+private def see (s : TypeState) (part : Visited) (visits : List Visit) : TypeState :=
+  { s with visits := s.visits.map (·.alter part fun known => some (visits.foldl (fun known visit =>
+      if known.contains visit then known else visit :: known) (known.getD []))) }
 
 /-- Triton visits the part `part` of the statement at `place` in the cases of `region`. -/
-def visit (s : TypeState) (facts : Facts) (place : Lean.Syntax) (part : Nat) (region : Family Bool := .one true) : TypeState :=
-  s.see facts (Visited.of? place part) region
+def visit (s : TypeState) (facts : Facts) (place : Lean.Syntax) (part : Nat) (region : Family Bool := .one true)
+    (fails : Option (Family Bool) := none) : TypeState :=
+  match Visited.of? place part with
+  | some part => s.see part [{ facts, region, fails }]
+  | none => s
 
 /-- What `more` visited too. -/
-private def alsoVisited (s more : TypeState) : TypeState :=
-  if more.visited.isEmpty then s else { s with visited := more.visited.fold (·.insert ·) s.visited }
+private def alsoVisited (s more : TypeState) : TypeState := (more.visits.getD {}).fold (·.see · ·) s
+
+/-- The parts of the kernel that Triton visits outside the cases of `failing`, in which the kernel has no value. -/
+def visitedOutside (s : TypeState) (failing : List (Family Bool)) : Std.HashSet Visited :=
+  (s.visits.getD {}).fold (init := {}) fun all part visits =>
+    let visits := visits.filter fun visit => !excludes failing visit.facts visit.region
+    let (implied, others) := visits.partition fun visit => visit.fails.any (excludes failing visit.facts)
+    let all := if implied.isEmpty then all else all.insert { part with part := Visited.implied }
+    if others.isEmpty then all else all.insert part
 
 /-- The error counts where `facts` hold. -/
 def fail (s : TypeState) (facts : Facts) (failure : Failures) : TypeState := s.addFailures [failure.restrict facts]
@@ -523,7 +542,7 @@ def combine (states : Family TypeState) (facts : Facts) (place : Lean.Syntax) : 
     | [] => states.bind (facts := facts) fun facts s => (part s).restrict facts
   let failures := (all.flatMap (·.failures)).foldl (init := []) fun found (failure : Failures) =>
     if found.any (·.sameTable failure) then found else found ++ [failure]
-  let start : TypeState := { control := each (·.control), returned := all.any (·.returned), failing := (all.head?.map (·.failing)).getD [] }
+  let start : TypeState := { control := each (·.control), returned := all.any (·.returned), visits := (all.head?.map (·.visits)).getD none }
   let start := all.foldl alsoVisited start
   let start := start.addFailures <| failures.map fun failure =>
     each fun s => if s.failures.any (·.sameTable failure) then failure else .one none
@@ -559,9 +578,10 @@ def firstErrors (s : TypeState) (facts : Facts := []) : List (Family (Option (Na
         | none => (table.map fun failure => failure.map (i, ·)).restrict facts
 
 /-- Why no case of the kernel is accepted, `none` if a case is. Two tables that ask
-about different constants have a case without an error together if each has one. -/
-def rejection? (s : TypeState) (facts : Facts := []) : Option Failure :=
-  (s.firstErrors facts).findSome? fun first => do
+about different constants have a case without an error together if each has one. `errors` are
+the first errors of the kernel, which its other readers need too. -/
+def rejection? (s : TypeState) (facts : Facts := []) (errors := s.firstErrors facts) : Option Failure :=
+  errors.findSome? fun first => do
     let failures ← ((first.restrict facts).common.mapM fun (own, failure) => failure.map fun (i, f) =>
       (i, f.under (facts.and own)))
     let failures := failures.mergeSort fun a b => a.1 ≤ b.1
@@ -580,8 +600,8 @@ structure Rejected where
   /-- The reads of names without a value among them. -/
   unbound : List (Lean.Name × Family Bool)
 
-def rejectedCases (s : TypeState) : List Rejected :=
-  ((groups s.failures).zip s.firstErrors).map fun (tables, first) =>
+def rejectedCases (s : TypeState) (errors := s.firstErrors) : List Rejected :=
+  ((groups s.failures).zip errors).map fun (tables, first) =>
     let cases (counts : Failure → Bool) : Family Bool := first.map (·.any (counts ·.2))
     let isTritons (f : Failure) : Bool := f.error.kind != .unsupported
     let all := cases isTritons
@@ -603,8 +623,8 @@ def rejectedCases (s : TypeState) : List Rejected :=
 an error a name has no value either, so only the first error of a case counts. A name that
 the kernel never assigns has no value for any constant, and the result does not name it
 in `unbound`. -/
-def unboundReads (s : TypeState) : List Failure :=
-  s.firstErrors.flatMap fun first => first.common.filterMap fun (own, failure) =>
+def unboundReads (s : TypeState) (errors := s.firstErrors) : List Failure :=
+  errors.flatMap fun first => first.common.filterMap fun (own, failure) =>
     failure.bind fun (_, f) => f.unbound.map fun name =>
       if s.names.contains name then f.under own else { f with unbound := none }
 
@@ -773,17 +793,26 @@ def forget (index : Lean.Name) (place : Lean.Syntax) (last : PyExpr) (before aft
   let slot (s : Slot) : Slot := match s with
     | .held h trace => .held { h with type := h.type.replaceIndex index last } trace
     | s => s
-  let start : TypeState := { failures := before.failures, returned := after.returned, failing := after.failing, visited := after.visited
+  let start : TypeState := { failures := before.failures, returned := after.returned, visits := after.visits
                              control := before.control.forgetIndex index `control after.control }
   let state := (keys [after]).foldl (init := start) fun s name =>
     s.set name (Slot.settle { place := placeOf place, name }
         ((before.slot name).forgetIndex index (name ++ `slot) ((after.slot name).map slot)))
       ((before.write name).forgetIndex index (name ++ `write) (after.write name))
-  let names (s : TypeState) : TypeState := { s with failures := [], visited := {} }
-  if (names before).same (names state) then
-    let atLast := after.failures.filterMap fun failure => if failure.asksLargeIndex index then failure.atLastIndex? index else none
+  let new := newFailures before after
+  if new.isEmpty then state.addFailures after.failures
+  else if before.sameNames state then
+    let atLast := new.filterMap fun failure => if failure.asksLargeIndex index then failure.atLastIndex? index else none
     (state.addFailures after.failures).addFailures atLast
   else state.addFailures (after.failures.map fun failure => (Family.one none).forgetIndex index `error failure)
+
+/-- A visit for several indices left the state `after`, and the visits for the next ones find nothing
+new: every one of them begins with the same names, so it has the same errors. States without new
+errors are the same (`same`). In a loop `isInner` the visits of the first indices would multiply with
+those of the loops around it. -/
+def rests (index : Lean.Name) (isInner : Bool) (before after : TypeState) : Bool :=
+  let new := newFailures before after
+  !new.isEmpty && new.all (·.asksFarIndex index isInner) && before.sameNames after
 
 /-- The name of the last index of the loop `index`, for a statement after the loop. Between two
 visits of the body the last index is another one in each iteration. -/
@@ -791,14 +820,13 @@ def finalIndex (index : Lean.Name) : Lean.Name := .num (index ++ `last) 1
 
 /-- `for name in tl.static_range(...)` (G 1165-1173). `number` tells this loop
 from the other loops of the kernel. `body` visits the body for one index; the state
-that it takes holds the index, and `reads` says whether it reads it. -/
+that it takes holds the index, and `reads` says whether it reads it. `isInner`: the loop is in another one. -/
 def visitStatic (before : TypeState) (facts : Facts) (place : Lean.Syntax) (name : Lean.Name) (number : Nat)
-    (indices : Result StaticRange) (body : Facts → TypeState → TypeState) (reads : Bool := true) : TypeState :=
+    (indices : Result StaticRange) (body : Facts → TypeState → TypeState) (reads : Bool := true) (isInner : Bool := false) : TypeState :=
   let index := Lean.Name.num name number
   let isInt (type : TTy) (i : PyInt) : Bool := type == .py (.int i)
   let visited (before : TypeState) : Typing TypeState := do
     let range ← Typing.result indices
-    let before ← fun facts _ => .one (.ok (before.see facts (Visited.range? place (range.start.expr, range.stop.expr, range.step.expr)), none))
     let last : PyExpr := .index (.num (index ++ `last) 0) range.start.expr range.stop.expr range.step.expr
     let final : PyExpr := .index (finalIndex index) range.start.expr range.stop.expr range.step.expr
     let bind (s : TypeState) (i : PyInt) : TypeState :=
@@ -817,7 +845,7 @@ def visitStatic (before : TypeState) (facts : Facts) (place : Lean.Syntax) (name
         | .held h trace => if isInt h.type i then .held { h with type := .py (.int (.unknown last)) } trace else s
         | s => s
       .one (.ok ({ after with names := after.names.insert name slot }, none))
-    let after ← staticFor index range visit same before (forget index place last) reads
+    let after ← staticFor index range visit same before (forget index place last) reads (rests index isInner) alsoVisited
     let value : PyExpr := match range.count, range.start, range.step with
       | .known count, .known start, .known step => .int (start + (count - 1) * step)
       | _, _, _ => final

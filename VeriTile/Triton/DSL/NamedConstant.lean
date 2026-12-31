@@ -355,9 +355,11 @@ def describe : PyExpr → String
   | .toFloat a => s!"float({a.describe})"
   | .extremum largest a b => s!"{if largest then "max" else "min"}({a.describe}, {b.describe})"
 where
-  /-- An operand in parentheses, unless it is a single thing. -/
+  /-- An operand in parentheses, unless it is a single thing. The name of a constant may be a whole
+  expression, such as `q + 3`. -/
   part (e : PyExpr) (text : String) : String :=
-    if e matches .binary .. | .compare .. | .neg _ | .invert _ | .not _ then s!"({text})" else text
+    let isLong := e matches .name .. && text.contains ' '
+    if isLong || e matches .binary .. | .compare .. | .neg _ | .invert _ | .not _ then s!"({text})" else text
 
 instance : ToString PyExpr := ⟨describe⟩
 
