@@ -41,6 +41,8 @@ inductive Op where
   | component
   /-- `x.dtype` and `x.dtype.element_ty`. -/
   | dtypeOf | elementOf
+  /-- `x.dtype == e`, or `x.dtype.element_ty == e` for `element`; `!=` if not `equal`. -/
+  | isDType (element equal : Bool)
   deriving DecidableEq, Repr
 
 private def reject {α} (reason : String) : Rule α := .error { kind := .tritonRejects, subject := "", reason }
@@ -93,6 +95,13 @@ private def Op.ruleOf : Op → List TTy → Rule TTy
           others
   | .dtypeOf, [.tensor e] => .ok (.dtype e)
   | .elementOf, [.ptr e] | .elementOf, [.dtype e] => .ok (.dtype e)
+  | .isDType element equal, [t, .dtype wanted] =>
+      let same (b : Bool) : Rule TTy := .ok (.py (.bool (.known (b == equal))))
+      match t, element with
+      | .ptr e, true | .dtype e, true | .tensor e, false => same (e == wanted)
+      -- The type of a pointer or a block is another one than that of a number.
+      | .blockPtr _, _ | .ptr _, false => same false
+      | _, _ => reject "it has no such type"
   | _, _ => reject "the operands have no meaning here"
 
 /-- A Python integer or bool as an expression, also if it is known. -/

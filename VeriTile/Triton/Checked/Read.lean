@@ -143,12 +143,17 @@ private def pythonFloat (stx : Syntax) : ReadM KExpr := do
 
 private def none_ : KExpr := .value .none
 
+/-- The value of a name. -/
+private def held (n : Name) : ReadM KExpr := do
+  if let some r := (← get).unreadable.lookup n then throw s!"the name `{n}`: {r}"
+  return .name (← name n)
+
 mutual
 private partial def dtype : TypeRef → ReadM KExpr
   | .elem e => return .value (.dtype e)
-  | .named n => return .name (← name n)
-  | .ofName n => return .op .dtypeOf [.name (← name n)]
-  | .elementOf n => return .op .elementOf [.name (← name n)]
+  | .named n => held n
+  | .ofName n => return .op .dtypeOf [← held n]
+  | .elementOf n => return .op .elementOf [← held n]
   | .elementOfValue e => return .op .elementOf [← expr e]
   | .value e => expr e
   | _ => throw "this way to write a dtype"
@@ -173,9 +178,7 @@ private partial def view (v : ExprView) (e : Node) : ReadM KExpr := do
   | .tuple parts => op .tuple parts
   | .component t i => op .component [t, i]
   | .dtype t => dtype t
-  | .name n =>
-      if let some r := (← get).unreadable.lookup n then throw s!"the name `{n}`: {r}"
-      return .name (← name n)
+  | .name n => held n
   | .lean t => lean reading t
   | .pythonFloat Bool.false t => pythonFloat reading t
   | .pythonFloat Bool.true t => return .op .neg [← pythonFloat reading t]
@@ -183,7 +186,15 @@ private partial def view (v : ExprView) (e : Node) : ReadM KExpr := do
   | .compileTime parts v => return .op .compileTime ((← parts.mapM needed).flatten ++ [← view v e])
   | .binary o a b => op (.binary o) [a, b]
   | .compare o a b => op (.compare o) [a, b]
-  | .sameDType n equal t => return .op (.compare (if equal then .eq else .ne)) [.name (← name n), ← dtype t]
+  | .sameDType n equal t => do
+      let t ← dtype t
+      let compare : ReadM KExpr := return .op (.compare (if equal then .eq else .ne)) [← held n, t]
+      match n with
+      | .str (.str base "dtype") "element_ty" => return .op (.isDType Bool.true equal) [← held base, t]
+      | .str (.str _ "type") "element_ty" => throw s!"`{n}` depends on the shape"
+      | .str base "dtype" => return .op (.isDType Bool.false equal) [← held base, t]
+      | .str _ "type" => if reading.slots.any (·.1 == n) then compare else throw s!"`{n}` depends on the shape"
+      | _ => compare
   | .boolOp isAnd a rest => return .boolOp isAnd (← exprs (a :: rest))
   | .not x => op .not [x]
   | .neg x => op .neg [x]

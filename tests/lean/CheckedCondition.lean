@@ -170,6 +170,19 @@ theorem manyTypes_condition (I U L : RegionName) (n m : Nat) (k : Int) :
     ∃ (P : Prop) (_ : Decidable P), (manyTypes I U L n m k).surfaceBody.head? = some (requiresThat P) ∧
       (P ↔ (m < 2 ∨ n < 3 ∧ 1 ≤ k) ∧ n < 2 ^ 64) := ⟨_, _, rfl, by omega⟩
 
+/-- The dtype of a name is that of its value: `q` is a pointer to fp32, and the type of a pointer is that of no number. -/
+example (X L : RegionName) (n : Nat) :
+    (triton (X : *fp32, L : *i64) {
+      q = X + 4
+      if q.dtype.element_ty == tl.float32 and q.dtype != tl.float32:
+          if n > 3:
+              tl.static_assert(False)
+      if q.dtype.element_ty != tl.float32:
+          if n > 1:
+              tl.static_assert(False)
+      tl.store(L, 1)
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (n < 4)) := rfl
+
 /-- A string constexpr beside an index of the same name. -/
 example (L : RegionName) (s : String) (n : Nat) :
     (triton (L : *i64) {
@@ -235,6 +248,16 @@ def zeroOrTwo (X : RegionName) (b : Bool) : ComputeKernel := triton (X : *fp32) 
 
 example (X : RegionName) (b : Bool) :
     isMarked "the check does not compute this constant" (zeroOrTwo X b) := ⟨_, rfl⟩
+
+/-- `x.type` has the shape, which the data does not have. -/
+example (X L : RegionName) (n : Nat) :
+    isMarked "`x.type.element_ty` depends on the shape" (triton (X : *fp32, L : *i64) {
+      x = tl.load(X)
+      if x.type.element_ty == tl.float32:
+          if n > 3:
+              tl.static_assert(False)
+      tl.store(L, 1)
+    }) := ⟨_, rfl⟩
 
 /-- A mark changes nothing in the kernel. -/
 example (reason : String) (s : ComputeStmt) : conditionNotFromCheck reason s = s := rfl

@@ -617,7 +617,8 @@ partial def writeLogic (names : Names) (suites : Bool) (raw : Syntax) (truth : B
         continue
       -- Triton rejects a Python float as a condition, so the choices that give one stay.
       let truth ← if ["if", "elif", "while", "tl.if"].contains before then pure !(← mayBeFloat names ⟨args[i]!⟩)
-        else pure (truth || ["not", "tl.static_assert(", "tl.__required("].contains before)
+        else pure (truth || ["not", "tl.static_assert(", "tl.__required("].contains before ||
+          (before == "," && word args[0]! == "tl.__required_unchecked("))
       out := out.set! i (← writeLogic names suites args[i]! truth)
     return raw.setArgs out
   match e with
