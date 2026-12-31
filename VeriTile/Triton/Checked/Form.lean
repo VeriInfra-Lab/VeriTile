@@ -30,12 +30,25 @@ def has (p : Form) : Form → Bool
   | .and q r => p = q || has p r
   | q => p = q
 
+/-- `p` for the iteration `first` alone and `q` for the later ones, as one part if both say the same. -/
+def joinLoops : Form → Form → Option Form
+  | .all r count j first Bool.true p, .all r' count' j' next Bool.false q =>
+      match Nat.beq next (first + 1), Nat.beq j j' with
+      | Bool.true, Bool.true => if p = q ∧ r = r' ∧ count = count' then some (.all r count j first Bool.false p) else none
+      | _, _ => none
+  | _, _ => none
+
 /-- Both, without a part that the other one has. -/
 def mkAnd : Form → Form → Form
   | .true, q => q
   | p, .true => p
   | .false, _ | _, .false => .false
-  | p, q => if has p q then q else .and p q
+  | p, .and q r => match joinLoops p q with
+      | some p => .and p r
+      | none => if has p (.and q r) then .and q r else .and p (.and q r)
+  | p, q => match joinLoops p q with
+      | some p => p
+      | none => if has p q then q else .and p q
 
 /-! ### Intervals that lie next to each other -/
 
@@ -161,6 +174,27 @@ theorem has_ok (v : Env R) (p) : ∀ q : Form, Form.has p q = Bool.true → q.Ho
     · exact h1
     · exact ih h h2
 
+theorem joinLoops_ok (v : Env R) {p q s : Form} (h : Form.joinLoops p q = some s) : s.Holds v ↔ p.Holds v ∧ q.Holds v := by
+  unfold Form.joinLoops at h
+  split at h
+  · next r count j first p r' count' j' next q =>
+    split at h
+    · next h1 h2 =>
+      split at h
+      · next h3 =>
+        obtain ⟨rfl, rfl, rfl⟩ := h3
+        have h1 := Nat.eq_of_beq_eq_true h1
+        have h2 := Nat.eq_of_beq_eq_true h2
+        subst h1; subst h2; cases h
+        simp only [Form.Holds, forall_const, Bool.false_eq_true, false_implies]
+        refine ⟨fun h => ⟨fun k a _ c => h k a c, fun k a c => h k (by omega) c⟩, fun ⟨h1, h2⟩ k a c => ?_⟩
+        by_cases e : k = first
+        · exact h1 k a e c
+        · exact h2 k (by omega) c
+      · cases h
+    · cases h
+  · cases h
+
 theorem mkAnd_ok (v : Env R) (p q : Form) : (Form.mkAnd p q).Holds v ↔ p.Holds v ∧ q.Holds v := by
   unfold Form.mkAnd
   split
@@ -168,9 +202,12 @@ theorem mkAnd_ok (v : Env R) (p q : Form) : (Form.mkAnd p q).Holds v ↔ p.Holds
   · simp [Form.Holds]
   · simp [Form.Holds]
   · simp [Form.Holds]
-  · split
-    · next h => exact ⟨fun hq => ⟨has_ok v _ _ h hq, hq⟩, fun h => h.2⟩
-    · rfl
+  all_goals
+    split
+    · next h => simp only [Form.Holds, joinLoops_ok v h, and_assoc]
+    · split
+      · next h => exact ⟨fun hq => ⟨has_ok v _ _ h hq, hq⟩, fun h => h.2⟩
+      · rfl
 
 theorem union_ok (v : Env R) (e : PyExpr) {a b c d : Option Int} {p} (h : Form.union a b c d = some p) :
     (Condition.between e p.1 p.2).Is v ↔ (Condition.between e a b).Is v ∨ (Condition.between e c d).Is v := by
@@ -353,8 +390,9 @@ theorem check_iff {m : Mode} {k : Kernel} {φ : Form} (h : residue m k = some φ
     induction k.start with
     | nil => rfl
     | cons p s ih =>
-        simp only [List.map_cons, Tables.get, St.get]; split
-        · cases p.2 <;> rfl
+        obtain ⟨y, p⟩ := p
+        simp only [List.map_cons, Tables.get_cons, St.get]; split
+        · cases p <;> rfl
         · exact ih
   have := runs_sound v _ (known_ok hk) _ _ _ _ _ start h
   unfold check

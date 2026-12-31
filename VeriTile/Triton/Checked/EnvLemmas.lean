@@ -94,10 +94,55 @@ theorem closed_is (v : Env R) (c : Condition) (h : closed c.expr = true) : c.Is 
       generalize (2 ^ 1024 - 2 ^ 970 : Nat) = a
       norm_cast
 
+theorem member_iff (x : Nat) (xs : List Nat) : member x xs = true ↔ x ∈ xs := by
+  induction xs with
+  | nil => simp [member]
+  | cons y ys ih =>
+      unfold member
+      split
+      · next h => simp [Nat.eq_of_beq_eq_true h]
+      · next h => rw [ih, List.mem_cons]; exact ⟨.inr, fun h2 => h2.resolve_left fun e => by subst e; simp at h⟩
+
+theorem fp8_ok (e5 : Bool) (x : ℚ) : isFp8 e5 x = true ↔ (∃ q ∈ fp8Numbers e5, x = (q.num : ℚ) / (q.den : ℚ)) ∨
+    (e5 = true ∧ (((2 ^ 128 - 2 ^ 103 - 2 ^ 74 : Nat) : ℚ) ≤ x ∨ ((2 ^ 128 - 2 ^ 103 - 2 ^ 74 : Nat) : ℚ) ≤ -x)) := by
+  have hd : (0 : ℚ) < x.den := by exact_mod_cast x.den_pos
+  have hx : |x| = (x.num.natAbs : ℚ) / x.den := by
+    conv_lhs => rw [← Rat.num_div_den x]
+    rw [abs_div, abs_of_pos hd, Nat.cast_natAbs, Int.cast_abs]
+  unfold isFp8
+  simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, member_iff]
+  refine or_congr ?_ (and_congr_right fun _ => ?_)
+  · have key (n : Nat) : x.num.natAbs * 2 ^ 16 = n * x.den ↔ |x| = (n : ℚ) / 2 ^ 16 := by
+      rw [hx, div_eq_div_iff hd.ne' (by positivity)]; exact_mod_cast Iff.rfl
+    have h1 : (x.num.natAbs * 2 ^ 16 % x.den = 0 ∧ x.num.natAbs * 2 ^ 16 / x.den ∈ fp8Sizes e5) ↔ ∃ n ∈ fp8Sizes e5, |x| = (n : ℚ) / 2 ^ 16 := by
+      constructor
+      · rintro ⟨h1, h2⟩
+        exact ⟨_, h2, (key _).mp (Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero h1)).symm⟩
+      · rintro ⟨n, h1, h2⟩
+        rw [(key n).mpr h2, Nat.mul_mod_left, Nat.mul_div_cancel _ x.den_pos]
+        exact ⟨rfl, h1⟩
+    rw [h1]
+    simp only [fp8Numbers, Rat.num_div_den, List.mem_append, List.mem_map, or_and_right, exists_or]
+    constructor
+    · rintro ⟨n, h1, h2⟩
+      rcases abs_eq (by positivity) |>.mp h2 with h | h
+      · exact .inl ⟨_, ⟨n, h1, rfl⟩, h⟩
+      · exact .inr ⟨_, ⟨n, h1, rfl⟩, h⟩
+    · rintro (⟨_, ⟨n, h1, rfl⟩, h⟩ | ⟨_, ⟨n, h1, rfl⟩, h⟩)
+      · exact ⟨n, h1, by rw [h, abs_of_nonneg (by positivity)]⟩
+      · exact ⟨n, h1, by rw [h, abs_neg, abs_of_nonneg (by positivity)]⟩
+  · rw [← le_abs, hx, le_div_iff₀ hd]; exact_mod_cast Iff.rfl
+
 theorem literal_ok (v : Env R) {c : Condition} {b} (h : literalAnswer c = some b) : v.answer c = b := by
   unfold literalAnswer at h
   split at h
-  · next hc => cases h; unfold Env.answer; exact decide_eq_decide.mpr (closed_is v c hc)
+  · next hc =>
+    cases h
+    have key : v.answer c = decide (c.Is q0) := decide_eq_decide.mpr (closed_is v c hc)
+    rw [key]
+    split
+    · next e5 e => rw [Bool.eq_iff_iff, decide_eq_true_iff, fp8_ok]; rfl
+    · rfl
   · cases h
 
 end

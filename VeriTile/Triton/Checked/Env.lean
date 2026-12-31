@@ -199,15 +199,29 @@ def answered : Condition → Bool
   | .computes _ => false
   | c => exact c.expr
 
+-- `Nat.beq` is one step for Lean's kernel, `x = y` is many.
+/-- `x` is in the list. -/
+def member (x : Nat) : List Nat → Bool
+  | [] => false
+  | y :: ys => match Nat.beq x y with
+      | true => true
+      | false => member x ys
+
+/-- The numbers of an 8-bit float type that are not negative, in parts of `2 ^ 16`, without infinity. -/
+def fp8Sizes (e5 : Bool) : List Nat :=
+  let (digits, unit, count) : Nat × Nat × Nat := if e5 then (4, 1, 124) else (8, 2 ^ 7, 127)
+  (List.range count).map fun n =>
+    let (e, m) := (n / digits, n % digits)
+    (if e = 0 then m else (m + digits) * 2 ^ (e - 1)) * unit
+
 /-- The numbers of an 8-bit float type, without infinities. -/
 def fp8Numbers (e5 : Bool) : List ℚ :=
-  let (digits, low, count) : Nat × Nat × Nat := if e5 then (4, 16, 31) else (8, 9, 16)
-  let last := if e5 then 124 else 127
-  let sizes := (List.range (count * digits + digits)).filterMap fun n =>
-    if n ≥ last then none else
-    let (e, m) := (n / digits, n % digits)
-    some (if e = 0 then (m : ℚ) / 2 ^ low else ((m + digits : Nat) : ℚ) * 2 ^ (e - 1) / 2 ^ low)
-  sizes ++ sizes.map (- ·)
+  (fp8Sizes e5).map (fun n : Nat => (n : ℚ) / 2 ^ 16) ++ (fp8Sizes e5).map fun n : Nat => - ((n : ℚ) / 2 ^ 16)
+
+/-- `Condition.Is` of `inFp8` for a fraction, without a search in the fractions. -/
+def isFp8 (e5 : Bool) (x : ℚ) : Bool :=
+  let parts := x.num.natAbs * 2 ^ 16
+  (parts % x.den == 0 && member (parts / x.den) (fp8Sizes e5)) || (e5 && decide ((2 ^ 128 - 2 ^ 103 - 2 ^ 74) * x.den ≤ x.num.natAbs))
 
 /-- A float of the text that is infinite or nan. -/
 def isInfinite : PyExpr → Bool
@@ -262,7 +276,9 @@ def closed : PyExpr → Bool
 
 /-- The answer to a question about numbers of the text, which are fractions. -/
 def literalAnswer (c : Condition) : Option Bool :=
-  if closed c.expr then some (decide (c.Is (Env.of (R := ℚ) []))) else none
+  if closed c.expr then some (match c with
+    | .inFp8 e5 e => isFp8 e5 (Eval.real (Env.of []) e)
+    | c => decide (c.Is (Env.of (R := ℚ) []))) else none
 
 /-- The answer to a question. -/
 def Env.answer (v : Env R) (c : Condition) : Bool := decide (c.Is v)

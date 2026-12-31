@@ -327,20 +327,26 @@ theorem St.get_set (s : St) (x y : Var) (a : Slot) : (s.set x a).get y = if y = 
   simp only [St.set, St.get]; split
   · rfl
   · next h => exact St.get_filter s x y h
-theorem Tables.get_filter (s : Tables) (x y : Var) (h : y ≠ x) : Tables.get (s.filter (·.1 ≠ x)) y = s.get y := by
+theorem Tables.get_cons (s : Tables) (x y : Var) (t) : Tables.get ((y, t) :: s) x = if x = y then t else s.get x := by
+  simp only [Tables.get]
+  by_cases h : x = y
+  · simp [h]
+  · cases h' : Nat.beq x y with
+    | false => simp [h]
+    | true => exact absurd (Nat.eq_of_beq_eq_true h') h
+theorem Tables.get_without (s : Tables) (x y : Var) (h : y ≠ x) : (s.without x).get y = s.get y := by
   induction s with
   | nil => rfl
   | cons p s ih =>
     obtain ⟨z, a⟩ := p
-    by_cases hz : z = x
-    · subst hz; simp only [ne_eq, not_true_eq_false, decide_false, List.filter, Tables.get, h, if_false]; exact ih
-    · simp only [ne_eq, hz, not_false_eq_true, decide_true, List.filter, Tables.get]; split
-      · rfl
-      · exact ih
+    unfold Tables.without
+    split
+    · next hz => rw [ih, Tables.get_cons, if_neg (by rw [← Nat.eq_of_beq_eq_true hz]; exact h)]
+    · rw [Tables.get_cons, Tables.get_cons, ih]
 theorem Tables.get_set (s : Tables) (x y : Var) (a) : (s.set x a).get y = if y = x then a else s.get y := by
-  simp only [Tables.set, Tables.get]; split
+  simp only [Tables.set, Tables.get_cons]; split
   · rfl
-  · next h => exact Tables.get_filter s x y h
+  · next h => exact Tables.get_without s x y h
 
 theorem St.get_map (s : St) (f : Slot → Slot) (hf : f .unbound = .unbound) (y : Var) : (s.mapSlots f).get y = f (s.get y) := by
   induction s with
@@ -352,19 +358,20 @@ theorem Tables.value_map (v : Env R) (S : Tables) (f : Slot → Slot) (hf : f .u
   induction S with
   | nil => simp [Tables.mapSlots, Tables.get, hf]
   | cons p s ih =>
-      simp only [Tables.mapSlots, List.map_cons, Tables.get]; split
-      · rw [value_bind]; cases value v p.2 <;> rfl
+      obtain ⟨z, t⟩ := p
+      simp only [Tables.mapSlots, List.map_cons, Tables.get_cons]; split
+      · rw [value_bind]; cases value v t <;> rfl
       · exact ih
 
 theorem Tables.get_replace (S : Tables) (i e) (y : Var) : (S.replace i e).get y = replaceTree i e (Slot.replace i e) (S.get y) := by
   induction S with
   | nil => rfl
-  | cons p s ih => simp only [Tables.replace, List.map_cons, Tables.get]; split; rfl; exact ih
+  | cons p s ih => obtain ⟨z, t⟩ := p; simp only [Tables.replace, List.map_cons, Tables.get_cons]; split; rfl; exact ih
 
 theorem Tables.get_none (S : Tables) (y : Var) (h : y ∉ keys S) : S.get y = .ok .unbound := by
   induction S with
   | nil => rfl
-  | cons p s ih => simp only [keys, List.map_cons, List.mem_cons, not_or] at h; simp only [Tables.get, h.1, if_false]; exact ih h.2
+  | cons p s ih => obtain ⟨z, t⟩ := p; simp only [keys, List.map_cons, List.mem_cons, not_or] at h; simp only [Tables.get_cons, h.1, if_false]; exact ih h.2
 theorem St.get_none (S : St) (y : Var) (h : y ∉ keys S) : S.get y = .unbound := by
   induction S with
   | nil => rfl
@@ -374,9 +381,9 @@ theorem mem_names (xs : List Var) (x : Var) : x ∈ names xs ↔ x ∈ xs := by
   induction xs with
   | nil => simp [names]
   | cons y ys ih =>
-      have : names (y :: ys) = if (names ys).contains y then names ys else y :: names ys := rfl
+      have : names (y :: ys) = if member y (names ys) then names ys else y :: names ys := rfl
       rw [this]; split
-      · next h => have h := List.contains_iff_mem.mp h; rw [ih, List.mem_cons]; exact ⟨.inr, fun h2 => h2.elim (fun e => ih.mp (e ▸ h)) id⟩
+      · next h => have h := (member_iff ..).mp h; rw [ih, List.mem_cons]; exact ⟨.inr, fun h2 => h2.elim (fun e => ih.mp (e ▸ h)) id⟩
       · simp [ih]
 
 theorem Tables.free_ok {S : Tables} {i} (h : S.free i = true) (x : Var) : freeTree i (Slot.free i) (S.get x) = true := by
@@ -458,13 +465,13 @@ theorem joinTables_ok {v : Env R} {known : Known} (h : known.Hold v) (join : Var
       refine ⟨?_, ?_, ?_⟩
       · simp only [joinTables, hold_tree, h1, value_void, clean_ok _ h, List.mem_cons, forall_eq_or_imp]
       · intro x hx a ha
-        simp only [joinTables, Tables.get]
+        simp only [joinTables, Tables.get_cons]
         split
         · next e => subst e; exact prune_ok _ (by rw [clean_ok _ h]; exact ha)
         · next e => exact h2 x (by simpa [e] using hx) a ha
       · intro x hx
         simp only [List.mem_cons, not_or] at hx
-        simp only [joinTables, Tables.get, hx.1, if_false]; exact h3 x hx.2
+        simp only [joinTables, Tables.get_cons, hx.1, if_false]; exact h3 x hx.2
 
 theorem joinAll_ok (f : Var → Except Reject Slot) (xs : List Var) : match (joinAll f xs).toOption with
     | some s => (∀ x ∈ xs, (f x).toOption = some (s.get x)) ∧ ∀ x ∉ xs, s.get x = .unbound
@@ -545,7 +552,7 @@ theorem Tables.get_mk (f : Var → Cases Reject Slot) (xs : List Var) (x : Var) 
   induction xs with
   | nil => rfl
   | cons y ys ih =>
-      simp only [List.map_cons, Tables.get, List.mem_cons]
+      simp only [List.map_cons, Tables.get_cons, List.mem_cons]
       by_cases h : x = y
       · subst h; simp
       · simp only [h, if_false, false_or]; exact ih
@@ -744,7 +751,7 @@ theorem settle_ok {v : Env R} {known : Known} (hknown : known.Hold v) {r j x ste
         simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, decide_eq_true_eq] at same
         have h0 := steady_ok hv he (fun w => sameTree_ok w _ _ same.1) (fun w y hy => by
           by_cases hm : y ∈ names (keys A ++ keys S)
-          · exact sameTree_ok w _ _ ((same.2 y hm).resolve_left hy)
+          · exact sameTree_ok w _ _ ((same.2 y hm).resolve_left fun e => hy (Nat.eq_of_beq_eq_true e))
           · simp only [mem_names, List.mem_append, not_or] at hm; rw [A.get_none y hm.1, S.get_none y hm.2]) n k s (le_refl _) hn (hr.before ..)
         cases hs : (iterate step n k s).toOption with
         | none => rw [hs] at h0; exact fun hq => h0 fun q h1 h2 => (hold_all ..).mp hq q h1 (by simp) h2

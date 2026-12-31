@@ -47,9 +47,14 @@ def sameTypes : List TTy → List TTy → Bool
   | _, _ => false
 end
 
+def sameBool : Bool → Bool → Bool
+  | true, b => b
+  | false, true => false
+  | false, false => true
+
 def Slot.same : Slot → Slot → Bool
   | .unbound, .unbound => true
-  | .held t c w l, .held t' c' w' l' => sameType t t' && c = c' && w = w' && l = l'
+  | .held t c w l, .held t' c' w' l' => sameType t t' && sameBool c c' && sameBool w w' && sameBool l l'
   | _, _ => false
 
 /-- A test that is certain where it is true. -/
@@ -85,8 +90,9 @@ end
 instance : Same Slot where
   same := Slot.same
   eq a b h := by
-    cases a <;> cases b <;> simp_all [Slot.same]
-    exact sameType_eq _ _ h.1.1.1
+    have bool (a b : Bool) (h : sameBool a b = true) : a = b := by revert h; cases a <;> cases b <;> decide
+    cases a <;> cases b <;> simp only [Slot.same, Bool.and_eq_true, Bool.false_eq_true] at h ⊢
+    rw [sameType_eq _ _ h.1.1.1, bool _ _ h.1.1.2, bool _ _ h.1.2, bool _ _ h.2]
 
 /-! ## Facts -/
 
@@ -251,11 +257,20 @@ end
 
 abbrev Tables := List (Var × Cases Reject Slot)
 
+-- `Nat.beq` is one step for Lean's kernel, `x = y` is many.
 def Tables.get : Tables → Var → Cases Reject Slot
   | [], _ => .ok .unbound
-  | (y, t) :: s, x => if x = y then t else Tables.get s x
+  | (y, t) :: s, x => match Nat.beq x y with
+      | true => t
+      | false => Tables.get s x
 
-def Tables.set (S : Tables) (x : Var) (t : Cases Reject Slot) : Tables := (x, t) :: S.filter (·.1 ≠ x)
+def Tables.without : Tables → Var → Tables
+  | [], _ => []
+  | (y, t) :: s, x => match Nat.beq x y with
+      | true => Tables.without s x
+      | false => (y, t) :: Tables.without s x
+
+def Tables.set (S : Tables) (x : Var) (t : Cases Reject Slot) : Tables := (x, t) :: S.without x
 
 def Tables.mapSlots (S : Tables) (f : Slot → Slot) : Tables := S.map fun p => (p.1, p.2.bind fun a => .ok (f a))
 
@@ -338,7 +353,7 @@ def steady (known : Known) (r : StaticRange) (j : Nat) (x : Var) (k : Nat) (S : 
     Option (List Need × Tables) → Option (List Need × Tables)
   | some (needs, A) =>
       if sameTree (indexed r j x A) (indexed r j x S) &&
-        (names (keys A ++ keys S)).all fun y => y = x || sameTree (A.get y) (S.get y) then
+        (names (keys A ++ keys S)).all fun y => Nat.beq y x || sameTree (A.get y) (S.get y) then
         some (needAll r j k false needs, after known r k (A.last r j) (S.last r j))
       else none
   | none => none

@@ -274,7 +274,7 @@ def iterate {σ} (step : Nat → σ → Except Reject σ) : Nat → Nat → σ �
 def keys {α} (s : List (Var × α)) : List Var := s.map (·.1)
 
 /-- Every name of the lists once. -/
-def names (xs : List Var) : List Var := xs.foldr (fun x all => if all.contains x then all else x :: all) []
+def names (xs : List Var) : List Var := xs.foldr (fun x all => if member x all then all else x :: all) []
 
 def joinAll (join : Var → Except Reject Slot) : List Var → Except Reject St
   | [] => .ok []
