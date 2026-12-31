@@ -957,4 +957,124 @@ def twoWidths (L I : RegionName) (n R : Nat) : ComputeKernel := triton (L : *i64
 example (L I : RegionName) (s : BlockState) : exec (twoWidths L I 1 2147483648).toAlgKernel s = none := by
   simp [twoWidths, exec, stepStmts, stepStmt, evalOp]
 
+/-! ## The condition has a value for all constants -/
+
+/-- `n - m - 1` is negative where the statement is not compiled. The condition has a value there too. -/
+def shiftUnderIf (L : RegionName) (n m R : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {
+  if b:
+      x = 1
+  if n > m:
+      tl.store(L, (R >> (n - m - 1)) * 2)
+  tl.store(L + 1, x)
+}
+
+def shiftCondition (n m R : Nat) (b : Bool) : Op .bool [] :=
+  .boolAnd .nil (.boolOr .nil (.ge .int .nil (.sub .int .nil (.castNatToInt (.constNat m)) (.castNatToInt (.constNat n))) (.constInt 0))
+    (.le .nat .nil (.shiftRight .nil (.constNat R) (.castIntToNat (.sub .int .nil
+      (.sub .int .nil (.castNatToInt (.constNat n)) (.castNatToInt (.constNat m))) (.constInt 1)))) (.constNat 9223372036854775807)))
+    (.constBool b)
+
+example (L : RegionName) (n m R : Nat) (b : Bool) :
+    (shiftUnderIf L n m R b).surfaceBody.head? = some (requires (shiftCondition n m R b)) := rfl
+
+example (L : RegionName) (R : Nat) (s : BlockState) :
+    (exec (shiftUnderIf L 0 0 R Bool.true).toAlgKernel s).isSome = Bool.true := by
+  simp [shiftUnderIf, exec, stepStmts, stepStmt, evalOp, NumericDType.sub]
+
+/-- So it is for the last index of a loop without an iteration. -/
+def shiftInLoop (L : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {
+  if b:
+      x = 1
+  for h in tl.static_range(n):
+      tl.store(L + h, (1 << h) * 2)
+  tl.store(L + 20, x)
+}
+
+example (L : RegionName) (s : BlockState) : (exec (shiftInLoop L 0 Bool.true).toAlgKernel s).isSome = Bool.true := by
+  simp [shiftInLoop, exec, stepStmts, stepStmt, evalOp]
+
+/-- And for a divisor that is zero where the statement is not compiled. -/
+def divisorUnderIf (L : RegionName) (n m R : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {
+  if b:
+      x = 1
+  if min(n, m) > 0:
+      tl.store(L, R // min(n, m))
+  tl.store(L + 1, x)
+}
+
+example (L : RegionName) (R : Nat) (s : BlockState) :
+    (exec (divisorUnderIf L 0 3 R Bool.true).toAlgKernel s).isSome = Bool.true := by
+  simp [divisorUnderIf, exec, stepStmts, stepStmt, evalOp]
+
+/-! ## An index name with another value, whose number is not followed -/
+
+/-- The name is a number before the loop. The loops of the name share its register then too. -/
+example (L : RegionName) (m : Nat) :
+    (triton (L : *i64) {
+      h = 7
+      for h in tl.static_range(3):
+          for j in tl.static_range(m):
+              if h > 0:
+                  for h in tl.static_range(5):
+                      pass
+          tl.store(L + h, 1)
+    } : ComputeKernel).surfaceBody.getLast? = (sharedIndex L m).surfaceBody.head? := rfl
+
+example (L : RegionName) (m : Nat) (a : Int) :
+    (triton (L : *i64, A : i32 := a) {
+      h = A
+      for h in tl.static_range(3):
+          for j in tl.static_range(m):
+              if h > 0:
+                  for h in tl.static_range(5):
+                      pass
+          tl.store(L + h, 1)
+    } : ComputeKernel).surfaceBody.getLast? = (sharedIndex L m).surfaceBody.head? := rfl
+
+/-- The loop is written out, because the name is used after it. The test of the `if` reads the index, and
+the store in the second iteration has the number from the register, which the inner loop may have written. -/
+example (L : RegionName) (m : Nat) :
+    (triton (L : *i64) {
+      for h in tl.static_range(3):
+          for j in tl.static_range(m):
+              if h > 0:
+                  for h in tl.static_range(5):
+                      pass
+          tl.store(L + h, 1)
+      h = 7
+      tl.store(L + 14, h)
+    } : ComputeKernel).surfaceBody.any (fun
+      | .store _ _ (.region _ (.ref .nat [] name)) .. => name == "h"
+      | _ => Bool.false) = Bool.true := rfl
+
+/-! If the loop has no iteration, `h` is an int32 tensor after it, and else a Python integer. -/
+/--
+error: `h` is the index of a `tl.static_range` loop and has another value too. Here it may be the last index of the loop, which is a Python integer, or the other value, and the DSL does not tell them apart at this place; use another name for the index
+-/
+#guard_msgs in
+example (L : RegionName) (n m : Nat) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  h = A
+  for h in tl.static_range(n):
+      for j in tl.static_range(m):
+          if h > 0:
+              for h in tl.static_range(5):
+                  pass
+  tl.store(L, h * 2147483647)
+}
+
+/-! The inner loop is written out in the loop over `j`, and its last number is a tensor for the lowering. -/
+/--
+error: `h` is the index of a `tl.static_range` loop and has another value too. Here it may be the last index of the loop, which is a Python integer, or the other value, and the DSL does not tell them apart at this place; use another name for the index
+-/
+#guard_msgs in
+example (L : RegionName) (m : Nat) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  h = A
+  for h in tl.static_range(3):
+      for j in tl.static_range(m):
+          if h > 0:
+              for h in tl.static_range(1, 4):
+                  pass
+      tl.store(L, h * 2147483647)
+}
+
 end VeriTile.Tests.TypingRequired
