@@ -397,10 +397,13 @@ statement. `DSL/Typing/Check.lean` reads the types of the names of the Lean cont
 and throws the error at its place. `Expansion/Main.lean` calls it before the
 expansion, for `triton` and for every call form, so a kernel that Triton rejects for
 all values of its constants is rejected there and nowhere else. Where Triton rejects
-the kernel for some values only, `DSL/Typing/Required.lean` writes the other values as
-the test of a `tl.__required` in front of the kernel. A second walk with these
-cases finds the arms and loops that no other case visits, and they are left out. If a case is a
-question about the index of a loop, the `tl.__required` stands in a loop with the same range.
+the kernel for some values only, the kernel begins with a `tl.__required`, whose test holds for the other
+values. The test comes from `check` (`Checked/`, see below). `DSL/Typing/Required.lean` finds that a
+kernel needs one, and a second walk with these cases finds the arms and loops that no other case visits;
+they are left out. It also writes a condition from the cases of the walk, for the kernels that `check` does not
+answer: `tl.__required_unchecked("reason", …)`, which gives the same statement under the name
+`conditionNotFromCheck "reason"`. If such a case is a
+question about the index of a loop, the statement stands in a loop with the same range.
 `DSL/Typing/LastIndex.lean` follows what the index of a `tl.static_range` loop is after the loop: a
 number, a tensor, or one of them for some constants and the other for the rest. It writes the number in the
 place of the reads and a constexpr `if` where the two cases differ, and gives the index of the
@@ -434,6 +437,42 @@ says for which.
 verifies it. It needs no GPU. `tests/lean/TypingRulesNamed.lean` puts named
 constants into the rules: for each of many values, the case that the value selects
 must give what the rule gives for the value itself.
+
+#### The check of a kernel for given constants
+
+`Checked/` has the same rules on a kernel that is data, for constants with a value. `Checked/Kernel.lean`
+has the kernel as data (`Kernel`) and `check mode kernel constants`, which runs the
+rules of `DSL/Types` as Triton does, one statement after the other. `Accepts` says that it finds no
+error in the types that Triton computes. `Lowers` says so for the lowered kernel, where a name of
+a constexpr has one type for all values. `check` computes no doubles and sees no shapes, so neither says that Triton
+compiles the kernel.
+
+- `Checked/Env.lean` has the values of the constants and the answers to the questions of the rules;
+  `Checked/Program.lean` how a run goes through statements and loops.
+- `Checked/Table.lean` runs the same program for all values, with a table for each result. `Checked/Form.lean`
+  reads off a formula, and `Checked/Sound.lean` proves that both agree with `check` for every
+  value. `Checked/Short.lean` has the formula in short (`condition`, `accepts_iff`).
+- `Checked/Read.lean` makes the data from the syntax of a kernel, `Checked/Quote.lean` a Lean term of it.
+  `typed_kernel foo …` (`Checked/Command.lean`) defines a kernel and its data `foo.typed`, and the tactics
+  in `Checked/Tactic.lean` work on these.
+
+`DSL/Typing/Condition.lean` makes the condition of a kernel. It reads the formula of the data, writes it
+with the operations of Lean (`n < 6 ∧ b = false`) and proves
+`formula ↔ Accepts data constants ∧ Lowers data constants`. The proof is a theorem of its own in the
+environment. The test of the kernel is `typesAccepted P` (`DSL/Typing/Accepted.lean`): it is `decide P`, and
+it carries `check` and the proof, so no short condition is assumed. There are four results:
+
+| Result | Kernel |
+|---|---|
+| The formula holds for all values | no condition |
+| It holds for none | the DSL rejects the kernel |
+| There is a formula | the condition is the formula, proved |
+| The table does not settle, for example with three names that change places in nested loops | the condition is `check` itself |
+
+`check` has no answer where a test needs the value of a double computed from constants (`n * 0.5 > 1.5`) or a part
+of the kernel has no data. Only then the marked condition of the walk is used. `set_option trace.triton.condition true`
+shows the reason. A kernel that Triton compiles for all values does not come here, and its term has no
+trace of the check. `tests/lean/CheckedKernels.lean`, `CheckedExamples.lean` and `CheckedCondition.lean` test this part.
 
 ### Dependency direction
 

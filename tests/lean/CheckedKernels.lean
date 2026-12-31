@@ -19,13 +19,10 @@ typed_kernel k2 (L : RegionName) (n : Nat) := triton (L : *i64) {
       y = 1
   tl.store(L, y)
 }
+-- Python rounds `n * 0.5`, which `check` does not do. So it has no answer here.
 typed_kernel k3 (L : RegionName) (n : Nat) := triton (L : *i64) {
   a = tl.load(L)
   tl.atomic_add(L, 1, mask=n * 0.5 > 1.5 or a > 0)
-}
-typed_kernel k3and (L : RegionName) (n : Nat) := triton (L : *i64) {
-  a = tl.load(L)
-  tl.atomic_add(L, 1, mask=n * 0.5 > 1.5 and a > 0)
 }
 typed_kernel k4 (L : RegionName) (n m : Nat) (r : ℝ) := triton (L : *i64) {
   for q in tl.static_range(n):
@@ -62,7 +59,7 @@ typed_kernel k8 (L : RegionName) (n : Nat) := triton (L : *i64) {
   tl.static_assert(n > 2)
   tl.store(L, 2)
 }
-/-- info: `k9` has data only. The DSL has no term for it: .to(d): the DSL does not support a dtype in the variable `d`; write the dtype itself -/
+/-- error: .to(d): the DSL does not support a dtype in the variable `d`; write the dtype itself -/
 #guard_msgs in
 typed_kernel k9 (d : FloatDType) (X : Region d.toTileDType) (n : Nat) := triton {
   x = tl.load(X)
@@ -79,26 +76,7 @@ typed_kernel k10 (X : RegionName) (n m : Nat) := triton (X : *fp32) {
 }
 theorem k1_ok (L n) : Accepts k1.typed (k1.consts L n) ↔ n ≤ 5 := by triton_check
 theorem k2_ok (L n) : Accepts k2.typed (k2.consts L n) ↔ 4 ≤ n := by triton_check
-theorem k3_ok (L n) : Accepts k3.typed (k3.consts L n) ↔ n ≤ 3 := by
-  triton_formula
-  constructor
-  · rintro ⟨-, h⟩
-    have : (n : ℝ) ≤ 3 := by linarith
-    exact_mod_cast this
-  · intro h
-    have : (n : ℝ) ≤ 3 := by exact_mod_cast h
-    exact ⟨by omega, by linarith⟩
-set_option exponentiation.threshold 1100 in
-theorem k3and_ok (L n) : Accepts k3and.typed (k3and.consts L n) ↔ 4 ≤ n ∧ n < 2 ^ 1024 - 2 ^ 970 := by
-  triton_formula
-  constructor
-  · rintro ⟨h1, h⟩
-    have : (3 : ℝ) < n := by linarith
-    have : 3 < n := by exact_mod_cast this
-    omega
-  · intro ⟨h, h1⟩
-    have : (4 : ℝ) ≤ n := by exact_mod_cast h
-    exact ⟨by omega, by linarith⟩
+theorem k3_unknown (L n) : ¬ Accepts k3.typed (k3.consts L n) := by triton_check
 theorem k4_ok (L n m r) : Accepts k4.typed (k4.consts L n m r) ↔ n ≤ m := by triton_check
 theorem k4b_ok (L n m r) : Accepts k4b.typed (k4b.consts L n m r) := by triton_check
 theorem k5_ok (L n m) : Accepts k5.typed (k5.consts L n m) ↔ n ≤ m := by triton_check
@@ -119,22 +97,14 @@ theorem k7n_ok (L n R) : Accepts k7n.typed (k7n.consts L n R) ↔ (n - 1) * R < 
     omega
 theorem k8_ok (L n) : Accepts k8.typed (k8.consts L n) ↔ 2 < n := by triton_check
 theorem k9b_ok (d) (X : Region d.toTileDType) : Accepts k9b.typed (k9b.consts d X) ↔ d = .real ∨ d = .fp32 := by triton_check
-theorem k9_ok (d) (X : Region d.toTileDType) (n : ℕ) : Accepts k9.typed (k9.consts d X n) ↔ n < 2 ^ 64 ∧ (d = .f8e4 ∨ d = .f8e5 → n = 1) := by
-  triton_formula
-  have one (b : Bool) : ∃ q ∈ fp8Numbers b, (1 : ℝ) = q.num / q.den := ⟨1, by cases b <;> decide +kernel, by norm_num⟩
-  constructor
-  · rintro ⟨h1, h2, h3, h4, h5, h6⟩
-    cases d <;> simp_all <;> omega
-  · rintro ⟨h, h'⟩
-    cases d <;> simp_all <;> omega
 theorem k10_ok (X n m) : Accepts k10.typed (k10.consts X n m) ↔ m ≠ 0 := by triton_check
 /-! Programs whose reading depends on what a name holds at that place. -/
 
 /-- The constants `ns` pass the check. -/
-def passes (k : VeriTile.Triton.DSL.Checked.Kernel) (ns : List Int) : Bool := (check k (Env.of (R := ℚ) (ns.map .int))) matches .ok _
+def passes (k : VeriTile.Triton.DSL.Checked.Kernel) (ns : List Int) : Bool := (check .triton k (Env.of (R := ℚ) (ns.map .int))) matches .ok _
 
 -- A loop at run time cannot turn the argument `A` into an index.
-/-- info: `argumentAsIndex` has data only. The DSL has no term for it: Triton rejects the change of `A` in this loop: it is int32 before the loop and becomes the Python integer 2 -/
+/-- error: Triton rejects the change of `A` in this loop: it is int32 before the loop and becomes the Python integer 2 -/
 #guard_msgs in
 typed_kernel argumentAsIndex (L : RegionName) (A : Int) := triton (L : *i64, A : i32 := A) {
   for j in range(3):
@@ -142,7 +112,6 @@ typed_kernel argumentAsIndex (L : RegionName) (A : Int) := triton (L : *i64, A :
       pass
   tl.store(L, A)
 }
-#guard !passes argumentAsIndex.typed [0]
 
 /-- `m` is the parameter if the outer loop does nothing, else the last index. -/
 typed_kernel parameterAsIndex (L : RegionName) (n m : Nat) := triton (L : *i64) {
