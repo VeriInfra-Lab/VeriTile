@@ -1,0 +1,203 @@
+import VeriTile.Triton.DSL.Types
+import Mathlib.Algebra.Order.Field.Basic
+import Mathlib.Algebra.Order.Field.Rat
+
+/-
+The values of the named constants of a kernel, and what a question of the typing rules
+(`Condition`) means for them.
+
+The numbers of Python are computed exactly here: a float is an element of an ordered
+field `R`. `R = ℝ` is the meaning in Lean, and `R = ℚ` runs, for the comparison with
+Triton. Python rounds every result to a double, so a question about a float can differ from
+Triton's answer where a result lies next to the number that it is compared with.
+-/
+
+namespace VeriTile.Triton.DSL.Checked
+open Types
+
+/-- The value of a named constant. -/
+inductive Const (R : Type) where
+  | int (value : Int)
+  | bool (value : Bool)
+  | real (value : R)
+  | string (value : String)
+
+/-- A kernel has numbers for its constants: `constant i` is the constant `i` of the kernel. -/
+def constant (i : Nat) (kind : ConstantKind) : PyExpr := .name (.num .anonymous i) kind
+
+/-- The name of the constant that stands for the index of the loop `j`. -/
+def indexName (j : Nat) : Lean.Name := .num (.num .anonymous 0) j
+
+structure Env (R : Type) where
+  const : Lean.Name → Const R
+  dtype : Lean.Name → FloatDType
+
+/-- The constants `0, 1, …` of a kernel, and its dtype parameters. -/
+def Env.of {R} (constants : List (Const R)) (dtypes : List FloatDType := []) : Env R where
+  const
+    | .num .anonymous i => constants.getD i (.int 0)
+    | _ => .int 0
+  dtype
+    | .num .anonymous i => dtypes.getD i .fp32
+    | _ => .fp32
+
+def Env.bind {R} (v : Env R) (name : Lean.Name) (n : Int) : Env R :=
+  { v with const := fun m => if m = name then .int n else v.const m }
+
+/-- A finite double as a fraction. -/
+def fraction (bits : UInt64) : Int × Nat :=
+  let b := bits.toNat
+  let field := b / 2 ^ 52 % 2048
+  let low := b % 2 ^ 52
+  let m : Nat := if field = 0 then low else low + 2 ^ 52
+  let sign : Int := if b / 2 ^ 63 = 1 then -1 else 1
+  if field ≥ 1075 then (sign * (m * 2 ^ (field - 1075) : Nat), 1) else (sign * m, 2 ^ (1075 - max field 1))
+
+def finite (bits : UInt64) : Bool := bits.toNat / 2 ^ 52 % 2048 ≠ 2047
+
+section
+variable {R : Type} [Field R] [LinearOrder R]
+
+def ofBits (bits : UInt64) : R := ((fraction bits).1 : R) / ((fraction bits).2 : R)
+
+namespace Eval
+
+def string (v : Env R) : PyExpr → String
+  | .name n .string => match v.const n with | .string s => s | _ => ""
+  | .string s => s
+  | _ => ""
+
+def holds {α} [LT α] [LE α] [DecidableEq α] [DecidableLT α] [DecidableLE α] (op : CompareOp) (x y : α) : Prop :=
+  match op with
+  | .lt => x < y | .le => x ≤ y | .gt => y < x | .ge => y ≤ x | .eq => x = y | .ne => x ≠ y
+
+instance {α} [LT α] [LE α] [DecidableEq α] [DecidableLT α] [DecidableLE α] (op : CompareOp) (x y : α) :
+    Decidable (holds op x y) := by cases op <;> unfold holds <;> infer_instance
+
+/-- A constant as an integer, and as a float. -/
+def constInt : Const R → Int
+  | .int n => n
+  | .bool b => if b then 1 else 0
+  | _ => 0
+def constReal (kind : ConstantKind) (c : Const R) : R := match kind, c with
+  | .float, .real r => r
+  | .string, _ => 0
+  | _, c => (constInt c : R)
+
+def intOp (op : BinaryOp) (x y : Int) : Int := match op with
+  | .add => x + y | .sub => x - y | .mul => x * y | .floordiv => x.fdiv y | .mod => x.fmod y
+  | _ => 0
+def realOp (op : BinaryOp) (x y : R) : R := match op with
+  | .add => x + y | .sub => x - y | .mul => x * y | .truediv => x / y
+  | _ => 0
+
+/-- `not a`, by the values of `a` as an integer, a float and a string. -/
+def notOf (kind : ConstantKind) (n : Int) (r : R) (s : String) : Int :=
+  if kind = .float then (if r = 0 then 1 else 0) else if kind = .string then (if s = "" then 1 else 0) else if n = 0 then 1 else 0
+
+def compareOf (op : CompareOp) (kind kind' : ConstantKind) (n m : Int) (r q : R) (s t : String) : Int :=
+  if kind = .string then (if holds op s t then 1 else 0)
+  else if kind = .float ∨ kind' = .float then (if holds op r q then 1 else 0)
+  else if holds op n m then 1 else 0
+
+mutual
+/-- The value of an integer or a bool, where `True` is 1. -/
+def int (v : Env R) : PyExpr → Int
+  | .name n k => if k = .string then 0 else constInt (v.const n)
+  | .int n => n
+  | .bool b => if b then 1 else 0
+  | .neg a => - int v a
+  | .invert a => - int v a - 1
+  | .not a => notOf a.kind (int v a) (real v a) (string v a)
+  | .extremum largest a b => if largest then max (int v a) (int v b) else min (int v a) (int v b)
+  | .compare op a b => compareOf op a.kind b.kind (int v a) (int v b) (real v a) (real v b) (string v a) (string v b)
+  | .binary op a b => intOp op (int v a) (int v b)
+  | .toFloat a => int v a
+  | .float _ | .string _ | .index .. => 0
+/-- The value of any number as a float. -/
+def real (v : Env R) : PyExpr → R
+  | .name n k => constReal k (v.const n)
+  | .float bits => ofBits bits
+  | .toFloat a => (int v a : R)
+  | .int n => (n : R)
+  | .bool b => ((if b then 1 else 0 : Int) : R)
+  | .invert a => ((- int v a - 1 : Int) : R)
+  | .neg a => if a.kind = .float then - real v a else ((- int v a : Int) : R)
+  | .extremum largest a b =>
+      if a.kind = .float then (if largest then max (real v a) (real v b) else min (real v a) (real v b))
+      else ((if largest then max (int v a) (int v b) else min (int v a) (int v b) : Int) : R)
+  | .binary op a b =>
+      if op = .truediv ∨ a.kind = .float ∨ b.kind = .float then realOp op (real v a) (real v b)
+      else (intOp op (int v a) (int v b) : R)
+  | .not a => (notOf a.kind (int v a) (real v a) (string v a) : R)
+  | .compare op a b => (compareOf op a.kind b.kind (int v a) (int v b) (real v a) (real v b) (string v a) (string v b) : R)
+  | .string _ | .index .. => 0
+end
+
+end Eval
+
+/-- `Eval` has the value of the expression. -/
+def computed : PyExpr → Bool
+  | .index .. => false
+  | .name .. | .bool _ | .int _ | .string _ => true
+  | .float bits => finite bits
+  | .neg a | .invert a | .toFloat a | .not a => computed a
+  | .extremum _ a b => computed a && computed b && (a.kind == .float) == (b.kind == .float) && a.kind != .string
+  | .compare _ a b => computed a && computed b && (a.kind == .string) == (b.kind == .string)
+  | .binary op a b => computed a && computed b && a.kind != .string && b.kind != .string && match op with
+      | .add | .sub | .mul | .truediv => true
+      | .floordiv | .mod => a.kind != .float && b.kind != .float
+      | _ => false
+
+/-- The numbers of an 8-bit float type, without infinities. -/
+def fp8Numbers (e5 : Bool) : List ℚ :=
+  let (digits, low, count) : Nat × Nat × Nat := if e5 then (4, 16, 31) else (8, 10, 15)
+  let last := if e5 then 124 else 119
+  let sizes := (List.range (count * digits + digits)).filterMap fun n =>
+    if n ≥ last then none else
+    let (e, m) := (n / digits, n % digits)
+    some (if e = 0 then (m : ℚ) / 2 ^ low else ((m + digits : Nat) : ℚ) * 2 ^ (e - 1) / 2 ^ low)
+  sizes ++ sizes.map (- ·)
+
+/-- What a question says of the constants. -/
+def _root_.VeriTile.Triton.DSL.Condition.Is (v : Env R) : Condition → Prop
+  | .between e low high =>
+      (match low with | some n => n ≤ Eval.int v e | none => True) ∧ (match high with | some n => Eval.int v e ≤ n | none => True)
+  | .truth e =>
+      if e.kind = .float then Eval.real v e ≠ 0 else if e.kind = .string then Eval.string v e ≠ "" else Eval.int v e ≠ 0
+  | .normalFloat32 e =>
+      let x : R := Eval.real v e
+      let largest : R := ((2 ^ 128 - 2 ^ 104 : Nat) : R)
+      x = 0 ∨ (x ≤ largest ∧ -x ≤ largest ∧ (1 ≤ ((2 ^ 126 : Nat) : R) * x ∨ 1 ≤ -(((2 ^ 126 : Nat) : R) * x)))
+  | .ordered e => match e with
+      | .float bits => bits.toNat ≠ 2 ^ 63
+      | _ => True
+  | .inFp8 e5 e => ∃ q ∈ fp8Numbers e5, Eval.real v e = (q.num : R) / (q.den : R)
+  | .powerOfTwo e => Eval.int v e = (2 ^ (Eval.int v e).toNat.log2 : Nat)
+  | .computes e =>
+      let largest : R := ((2 ^ 1024 - 2 ^ 970 : Nat) : R)
+      Eval.real v e < largest ∧ - Eval.real v e < largest
+
+instance (v : Env R) (c : Condition) : Decidable (c.Is v) := by
+  cases c with
+  | between e low high => cases low <;> cases high <;> unfold Condition.Is <;> infer_instance
+  | ordered e => unfold Condition.Is; cases e <;> infer_instance
+  | _ => unfold Condition.Is; infer_instance
+
+/-- An expression without a named constant. -/
+def closed : PyExpr → Bool
+  | .name .. | .index .. => false
+  | .bool _ | .int _ | .float _ | .string _ => true
+  | .neg a | .invert a | .not a | .toFloat a => closed a
+  | .binary _ a b | .compare _ a b | .extremum _ a b => closed a && closed b
+
+/-- The answer to a question about numbers of the text, which are fractions. -/
+def literalAnswer (c : Condition) : Option Bool :=
+  if closed c.expr then some (decide (c.Is (Env.of (R := ℚ) []))) else none
+
+/-- The answer to a question. -/
+def Env.answer (v : Env R) (c : Condition) : Bool := decide (c.Is v)
+
+end
+
+end VeriTile.Triton.DSL.Checked
