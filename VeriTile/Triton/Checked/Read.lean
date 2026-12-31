@@ -91,14 +91,22 @@ private def given (slot : Family VeriTile.Triton.DSL.Slot) : ReadM Start := do
 
 variable (reading : Reading)
 
-/-- A divisor that is not a number of the text. Triton rejects the kernel if it is zero, which
-the number that a pass computed no longer shows. -/
-private partial def hasDivisor (stx : Syntax) : Bool :=
-  let zero := match stx with
-    | .node _ _ #[_, .atom _ op, b] => (op == "/" || op == "%") && b.isNatLit?.all (· == 0)
-    | .node _ ``Lean.Parser.Term.app _ => Bool.true
-    | _ => Bool.false
-  zero || stx.getArgs.any hasDivisor
+/-- A number of the text, also in brackets or with its type: `(4 : Nat)`. -/
+private partial def literal? (stx : Syntax) : Option Nat :=
+  if stx.isOfKind ``Lean.Parser.Term.paren || stx.isOfKind ``Lean.Parser.Term.typeAscription || stx.getKind == choiceKind || stx.isOfKind nullKind then
+    stx.getArgs.findSome? literal?
+  else stx.isNatLit?
+
+/-- The first part of a number that a pass computed, for which Triton may reject the kernel although the number has a value:
+a division by zero. A divisor that the text has as a number is known. -/
+private partial def division? (stx : Syntax) : Option String :=
+  let here := match stx with
+    | .node _ _ #[_, .atom _ op, b] => if (op == "/" || op == "%") && (literal? b).all (· == 0) then some "the division" else none
+    | .node _ ``Lean.Parser.Term.app args =>
+        let f := args[0]?.getD Syntax.missing
+        if f.isIdent && [`min, `max].contains f.getId.eraseMacroScopes then none else some "the function"
+    | _ => none
+  here.or (stx.getArgs.findSome? division?)
 
 private partial def idents (stx : Syntax) : List Name :=
   if stx.isIdent then [stx.getId.eraseMacroScopes] else stx.getArgs.toList.flatMap idents
@@ -108,7 +116,7 @@ private def term (kind : ConstantKind) (stx : Syntax) (text : String) : ReadM KE
   if stx.isIdent then
     let n := stx.getId.eraseMacroScopes
     if (← get).names.contains n then return .name (← name n)
-  else if hasDivisor stx then throw s!"the division in `{text}`, a number that Triton computes"
+  else if let some part := division? stx then throw s!"{part} in `{text}`, a number that Triton computes"
   else modify fun s => { s with inNumbers := idents stx ++ s.inNumbers }
   match reading.terms.get? text with
   | none =>
@@ -182,6 +190,10 @@ private partial def view (v : ExprView) (e : Node) : ReadM KExpr := do
   | .component t i => op .component [t, i]
   | .dtype t => dtype t
   | .name n => held n
+  | .member base field =>
+      -- A field of a Lean structure is a constant of its own.
+      if reading.slots.any (·.1 == .str base field) then held (.str base field)
+      else throw s!"the data has no form for `{ErrorText.shown e.raw}`"
   | .lean t => lean reading t
   | .pythonFloat Bool.false t => pythonFloat reading t
   | .pythonFloat Bool.true t => return .op .neg [← pythonFloat reading t]
@@ -314,6 +326,31 @@ private partial def targets (body : List KStmt) : List Var := body.flatMap fun
   | .forRange x _ _ _ a | .staticFor x _ _ _ _ a => x :: targets a
   | _ => []
 
+private partial def writeValue (value : Var → Option TTy) : KExpr → KExpr
+  | .name x => ((value x).map KExpr.value).getD (.name x)
+  | .value t => .value t
+  | .op o args => .op o (args.map (writeValue value))
+  | .boolOp isAnd args => .boolOp isAnd (args.map (writeValue value))
+  | .conditional c a b => .conditional (writeValue value c) (writeValue value a) (writeValue value b)
+
+private partial def writeValues (value : Var → Option TTy) (st : KStmt) : KStmt :=
+  let expr := writeValue value
+  let body (ss : List KStmt) := ss.map (writeValues value)
+  match st with
+  | .assign x e => .assign x (expr e)
+  | .assignTuple whole xs e => .assignTuple whole xs (expr e)
+  | .constexpr x e => .constexpr x (expr e)
+  | .index x e => .index x (expr e)
+  | .eval e => .eval (expr e)
+  | .store p x m => .store (expr p) (expr x) (expr m)
+  | .staticAssert e => .staticAssert (expr e)
+  | .leftOut b => .leftOut (body b)
+  | .branch t yes no => .branch (expr t) (body yes) (body no)
+  | .while_ t b => .while_ (expr t) (body b)
+  | .forRange x a b c s => .forRange x (expr a) (expr b) (expr c) (body s)
+  | .staticFor x j a b c s => .staticFor x j (expr a) (expr b) (expr c) (body s)
+  | .ret => .ret
+
 /-- The kernel as data. -/
 def kernel : ReadM Kernel := do
   let (types, body) ← argumentTypes reading (Walk.parameters reading.statements.toList)
@@ -327,10 +364,16 @@ def kernel : ReadM Kernel := do
       return none
   let body ← stmts reading Bool.false body
   let s ← get
-  let assigned := (targets body).filterMap (s.names[·]?)
+  let targets := targets body
+  let assigned := targets.filterMap (s.names[·]?)
   if let some n := s.inNumbers.find? assigned.contains then
     throw s!"a number that Triton computes from `{ErrorText.nameText n}`, which the kernel assigns"
-  return { names := s.names.toList.map toString, constants := s.constants.toList.map (·.2), start := types.reverse ++ start, body }
+  -- A name that the kernel does not assign has its value in the place of each read.
+  let (fixed, start) := (types.reverse ++ start).partition fun (x, s) => s matches .value _ && !targets.contains x
+  let value (x : Var) : Option TTy := (fixed.lookup x).bind fun | .value t => some t | _ => none
+  -- A call signature makes a new name for the dtype of a pointer in each try.
+  let shown (n : Name) : String := if "veritile_storage_".isPrefixOf n.toString then "dtype" else n.toString
+  return { names := s.names.toList.map shown, constants := s.constants.toList.map (·.2), start, body := body.map (writeValues value) }
 
 /-! ## The constants -/
 

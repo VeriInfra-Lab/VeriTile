@@ -257,6 +257,8 @@ theorem same (a x : Int) : (a ≤ x ∧ x ≤ a) ↔ x = a := by omega
 theorem same_nat (a x : Nat) : (a ≤ x ∧ x ≤ a) ↔ x = a := by omega
 theorem below_one (n : Nat) : n < 1 ↔ n = 0 := by omega
 theorem lt_sub (k n m : Nat) : (k : Int) < (n : Int) - m ↔ k < n - m := by omega
+theorem sub_lt_one (n m : Nat) : (n : Int) - m < 1 ↔ n ≤ m := by omega
+theorem neg_one_lt_sub (n m : Nat) : -1 < (n : Int) - m ↔ m ≤ n := by omega
 theorem add_mul_neg_one (a b : Int) : a + b * -1 = a - b := by omega
 theorem one_le (n : Nat) : 1 ≤ n ↔ 0 < n := by omega
 
@@ -290,12 +292,14 @@ theorem mul (a b : Nat) : (a : Int) * (b : Int) = ((a * b : Nat) : Int) := by pu
 theorem fdiv_cast (a b : Nat) : (a : Int).fdiv b = ((a / b : Nat) : Int) := by rw [Int.fdiv_eq_ediv_of_nonneg _ (Int.natCast_nonneg b)]; rfl
 theorem fmod_cast (a b : Nat) : (a : Int).fmod b = ((a % b : Nat) : Int) := by rw [Int.fmod_eq_emod_of_nonneg _ (Int.natCast_nonneg b)]; rfl
 
-/-- The block sizes that Triton takes. -/
-theorem powerOfTwo (n : Nat) : ((n : Int) = ((2 ^ (n : Int).toNat.log2 : Nat) : Int)) ↔ n.isPowerOfTwo := by
-  rw [Int.toNat_natCast, Nat.cast_inj]
+/-- The block sizes that Triton takes. The other rules bring the statement of `Condition.Is` to this form. -/
+theorem powerOfTwo (n : Nat) : n = 2 ^ n.log2 ↔ n.isPowerOfTwo := by
   constructor
   · intro h; exact ⟨n.log2, h⟩
   · rintro ⟨k, rfl⟩; rw [Nat.log2_two_pow]
+theorem pos_powerOfTwo (n : Nat) : 0 < n ∧ n.isPowerOfTwo ↔ n.isPowerOfTwo := and_iff_right_of_imp Nat.pos_of_isPowerOfTwo
+theorem pos_powerOfTwo_and (n : Nat) (p : Prop) : 0 < n ∧ n.isPowerOfTwo ∧ p ↔ n.isPowerOfTwo ∧ p :=
+  and_iff_right_of_imp fun h => Nat.pos_of_isPowerOfTwo h.1
 
 /-- A loop for one iteration, for all of them, and for a statement that does not depend on it. -/
 theorem all_once {first : Nat} {n : Int} {p : Nat → Prop} :
@@ -309,11 +313,11 @@ theorem all_same {n : Nat} {p : Prop} : (∀ k : Nat, k < n → p) ↔ (0 < n �
 end Simps
 
 attribute [condition_simps ↓] Simps.all_once Simps.all_from
-attribute [condition_simps ↓] Simps.truth Simps.falsity Simps.powerOfTwo
+attribute [condition_simps ↓] Simps.truth Simps.falsity
 
-attribute [condition_simps] Simps.isOne Simps.same Simps.same_nat Simps.below_one Simps.one_le Simps.fdiv Simps.fmod Simps.fdiv_cast Simps.fmod_cast Simps.ofNat_mul Simps.mul_ofNat
+attribute [condition_simps] Simps.powerOfTwo Simps.pos_powerOfTwo Simps.pos_powerOfTwo_and Simps.isOne Simps.same Simps.same_nat Simps.below_one Simps.one_le Simps.fdiv Simps.fmod Simps.fdiv_cast Simps.fmod_cast Simps.ofNat_mul Simps.mul_ofNat
   Simps.ofNat_add Simps.add_ofNat Simps.div_ofNat Simps.mod_ofNat Simps.ofNat_pow
-  Simps.eq_ofNat Simps.ofNat_eq Simps.le_ofNat Simps.ofNat_le Simps.lt_ofNat Simps.ofNat_lt Simps.neg_le Simps.one_add Simps.add_one Simps.add Simps.mul Simps.all_same Simps.lt_sub Simps.add_mul_neg_one
+  Simps.eq_ofNat Simps.ofNat_eq Simps.le_ofNat Simps.ofNat_le Simps.lt_ofNat Simps.ofNat_lt Simps.neg_le Simps.one_add Simps.add_one Simps.add Simps.mul Simps.all_same Simps.lt_sub Simps.sub_lt_one Simps.neg_one_lt_sub Simps.add_mul_neg_one
 
 /-! The other rules are lemmas of Lean and Mathlib. They have names of their own here: Lean notes in each file that uses
 a lemma which attributes the lemma got elsewhere, and so files without a condition would change. -/
@@ -480,11 +484,25 @@ structure KernelTest where
   test : Expr
   deriving Inhabited
 
-/-- The test as a term. Lean's kernel checks the theorem here, once for each environment. -/
+/-- The last theorem that Lean's kernel accepted, and its name. -/
+private initialize lastTheorem : IO.Ref (Option (Expr × Name)) ← IO.mkRef none
+
+/-- Lean's kernel checks the theorem, but not again in each try of the elaborators for one kernel. A try that fails takes
+the theorem away. -/
+def KernelTest.check (t : KernelTest) : MetaM Unit := do
+  let some (statement, proof) := t.theorem? | return
+  if (← lastTheorem.get).any (·.1 == statement) then return
+  let name ← withOptions (Elab.async.set · Bool.false) (mkAuxLemma [] statement proof)
+  lastTheorem.set (some (statement, name))
+
+/-- The test as a term. If a try took the theorem away, its proof stands in the term, and Lean checks it once with
+the declaration. -/
 def KernelTest.term (t : KernelTest) : MetaM Expr := do
   let some (statement, proof) := t.theorem? | return t.test
-  let name ← withOptions (Elab.async.set · Bool.false) (mkAuxLemma [] statement proof)
-  return t.test.beta #[mkConst name]
+  t.check
+  let environment ← getEnv
+  let there := (← lastTheorem.get).filter fun (_, name) => (environment.find? name).any (·.type == statement)
+  return t.test.beta #[(there.map (mkConst ·.2)).getD proof]
 
 inductive KernelCondition where
   /-- The types are accepted for all constants. -/
@@ -517,9 +535,9 @@ private def allFit (numbers : Expr) : List (ConstantKind × Expr) → MetaM Expr
       let below ← allFit numbers rest
       if kind == .natural then mkAppM ``And.intro #[← mkAppM ``Int.natCast_nonneg #[x], below] else return below
 
-/-- The test for the formula `φ`, or whether it holds for all constants or for none. The constants are variables here,
-so their values do not matter. -/
-private def proved (k : Kernel) (φ : Form) (values : Values) : MetaM (Bool ⊕ KernelTest) := do
+/-- The test for the formula `φ`, and the statement that it asks: `True` if the types are accepted for all constants,
+`False` if for none. The constants are variables here, so their values do not matter. -/
+private def proved (k : Kernel) (φ : Form) (values : Values) : MetaM (Expr × KernelTest) := do
   let numbers := values.numbers
   let types ← (values.constants.map (·.2) ++ values.dtypes).mapM (inferType ·)
   withLocalDeclsD (types.toArray.zipIdx.map fun (type, i) => (Name.mkSimple s!"c{i}", fun _ => pure type)) fun xs => do
@@ -533,8 +551,6 @@ private def proved (k : Kernel) (φ : Form) (values : Values) : MetaM (Bool ⊕ 
       return if kind == .integer && isNat then (.natural, x) else (kind, x)
     let whole ← statement { numbers, constants := constants.toArray, dtypes := own.dtypes.toArray } φ
     let result ← shorten whole
-    if result.expr.isTrue then return .inl Bool.true
-    if result.expr.isFalse then return .inl Bool.false
     let accepted ← acceptedTerm numbers kernel env
     let hasFormula ← evaluated (← mkEq (mkApp (mkConst ``condition) kernel) (← mkAppM ``some #[toExpr φ]))
     let holds ← mkAppOptM ``Form.Holds #[numbers, none, none, env, toExpr φ]
@@ -549,7 +565,7 @@ private def proved (k : Kernel) (φ : Form) (values : Values) : MetaM (Bool ⊕ 
     let test ← withLocalDeclD `h statement fun h => do
       let test ← mkLambdaFVars xs (testTerm accepted result.expr decidable (mkAppN h xs))
       mkLambdaFVars #[h] (test.beta (values.constants.map (·.2) ++ values.dtypes).toArray)
-    return .inr { theorem? := some (statement, proof), test := ← instantiateMVars test }
+    return (result.expr, { theorem? := some (statement, proof), test := ← instantiateMVars test })
 
 /-- The condition is `check` itself. -/
 private def itself (k : Kernel) (values : Values) : MetaM KernelTest := do
@@ -562,26 +578,33 @@ def conditionOf (reading : Reading) (questions : List Question) : MetaM KernelCo
   let (k, s) ← match (kernel reading).run {} with
     | .ok found => pure found
     | .error reason => return .uncovered reason
-  let before ← saveState
-  try
-    let values ← values reading s
-    let tables (m : Mode) : Option (List Need) := (runTables k.known (KStmt.programs m k.body) k.tables).map (·.1)
-    match tables .triton, tables .lowered with
-    | some needs, some lowered =>
-        if let some reason := (unanswered needs).or (unanswered lowered) then return .uncovered reason
-        let byTriton := (forms needs).under k.known
-        match ← proved k (.under k.known (.both (forms lowered) (forms needs))) values with
-        | .inl Bool.true => return .always
-        | .inl Bool.false => return .never (byTriton matches .false)
-        | .inr test => discard test.term; return .on test
-    | _, _ =>
-        if let some question := questions.find? (!isAnswered ·) then
-          return .uncovered s!"`check` does not compute {(question.expr?.map (·.describe)).getD "it"}"
-        return .on (← itself k values)
-  catch error =>
-    -- This is no error of the kernel. Lean leaves a theorem that it does not accept as an axiom.
-    before.restore
-    trace[triton.condition] "no condition from `check`: {error.toMessageData}"
-    return .uncovered "Lean does not accept the proof"
+  let values? ← try Except.ok <$> values reading s catch error => pure (.error (← error.toMessageData.toString))
+  let values ← match values? with
+    | .ok values => pure values
+    | .error reason => return .uncovered reason
+  let tables (m : Mode) : Option (List Need) := (runTables k.known (KStmt.programs m k.body) k.tables).map (·.1)
+  match tables .triton, tables .lowered with
+  | some needs, some lowered =>
+      if let some reason := (unanswered needs).or (unanswered lowered) then return .uncovered reason
+      let φ := Form.short k.known (.both (forms lowered) (forms needs))
+      let before ← saveState
+      try
+        let (statement, test) ← proved k φ values
+        test.check
+        if statement.isTrue then
+          before.restore
+          trace[triton.condition] "the types are accepted for all values of the constants, which is proved"
+          return .always
+        if statement.isFalse then before.restore; return .never (((forms needs).short k.known) matches .false)
+        return .on test
+      catch error =>
+        -- This is no error of the kernel. Lean leaves a theorem that it does not accept as an axiom.
+        before.restore
+        trace[triton.condition] "the proof for the condition fails: {error.toMessageData}"
+        return .uncovered "Lean does not accept the proof"
+  | _, _ =>
+      if let some question := questions.find? (!isAnswered ·) then
+        return .uncovered s!"`check` does not compute {(question.expr?.map (·.describe)).getD "it"}"
+      return .on (← itself k values)
 
 end VeriTile.Triton.DSL.Checked

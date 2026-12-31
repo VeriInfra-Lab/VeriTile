@@ -455,26 +455,34 @@ compiles the kernel.
   reads off a formula, and `Checked/Sound.lean` proves that both agree with `check` for every
   value. `Checked/Short.lean` has the formula in short (`condition`, `accepts_iff`).
 - `Checked/Read.lean` makes the data from the syntax of a kernel, `Checked/Quote.lean` a Lean term of it.
-  `typed_kernel foo …` (`Checked/Command.lean`) defines a kernel and its data `foo.typed`, and the tactics
-  in `Checked/Tactic.lean` work on these.
+- `typed_kernel foo …` (`Checked/Command.lean`) defines a kernel and its data `foo.typed`, and the tactics
+  in `Checked/Tactic.lean` prove `Accepts foo.typed … ↔ P`. No kernel needs them today: only the tests use
+  them, to compare a condition that a person wrote with `check`. They stay for statements that name `check`
+  themselves.
 
 `DSL/Typing/Condition.lean` makes the condition of a kernel. It reads the formula of the data, writes it
 with the operations of Lean (`n < 6 ∧ b = false`) and proves
 `formula ↔ Accepts data constants ∧ Lowers data constants`. The proof is a theorem of its own in the
-environment. The test of the kernel is `typesAccepted P` (`DSL/Typing/Accepted.lean`): it is `decide P`, and
+environment. If an elaborator that tries a kernel in vain takes this theorem away, the proof stands in
+the kernel itself. The test of the kernel is `typesAccepted P` (`DSL/Typing/Accepted.lean`): it is `decide P`, and
 it carries `check` and the proof, so no short condition is assumed. There are four results:
 
 | Result | Kernel |
 |---|---|
-| The formula holds for all values | no condition |
-| It holds for none | the DSL rejects the kernel |
+| The formula is `True`, proved | no condition |
+| It is `False`, proved | the DSL rejects the kernel |
 | There is a formula | the condition is the formula, proved |
-| The table does not settle, for example with three names that change places in nested loops, or a name depends on more than 216 cases (a chain of casts to four dtype parameters) | the condition is `check` itself |
+| The table does not settle, for example with three names that change places in nested loops or with a name that gets its first value under `if q == 5:` for the index `q` of a static loop, or a name depends on more than 216 cases (a chain of casts to four dtype parameters) | the condition is `check` itself |
 
-`check` has no answer where a test needs the value of a double computed from constants (`n * 0.5 > 1.5`) or a part
-of the kernel has no data. Only then the marked condition of the walk is used. `set_option trace.triton.condition true`
-shows the reason. A kernel that Triton compiles for all values does not come here, and its term has no
-trace of the check. `tests/lean/CheckedKernels.lean`, `CheckedExamples.lean` and `CheckedCondition.lean` test this part.
+In the last case the condition is right too, but it is long, and `decide +kernel` decides it only for given constants.
+
+`check` has no answer where a test needs the value of a double computed from constants (`n * 0.5 > 1.5`), where a
+number that Triton computes divides by a constant (`range(n // m)`; `n // 2` is no such case), or where a part
+of the kernel has no data. Then the condition is the marked one of the walk, and the mark has the reason. The same happens if
+Lean does not accept the proof; `set_option trace.triton.condition true` shows the message then.
+
+A kernel comes here only if the walk finds an error for some values. The walk does not see each of them, so
+the first row can occur too. A kernel in which the walk finds no error has no trace of the check in its term. `tests/lean/CheckedKernels.lean`, `CheckedExamples.lean` and `CheckedCondition.lean` test this part.
 
 ### Dependency direction
 

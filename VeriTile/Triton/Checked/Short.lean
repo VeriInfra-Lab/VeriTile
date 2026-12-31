@@ -45,6 +45,13 @@ def under (known : Known) : Form → Form
       | p, q => mkOr p q
   | p => p
 
+/-- The parts of a conjunction, each where the later ones are known: `n < 9 ∧ n < 5` is `n < 5`. -/
+def before (known : Known) : Form → Form
+  | .and p q =>
+      let q := before known q
+      mkAnd (under (known.learn Bool.true q) p) q
+  | p => p
+
 end Form
 
 /-- Both, where `p` is a conjunction. -/
@@ -52,12 +59,15 @@ def Form.both : Form → Form → Form
   | .and p q, r => .mkAnd p (both q r)
   | p, r => .mkAnd p r
 
+/-- `φ` in short, where the facts are known. -/
+def Form.short (known : Known) (φ : Form) : Form := .before known (.under known φ)
+
 /-- What `check m` needs, `none` if a loop does not come to rest, or if a table gets too large. -/
-def formula (m : Mode) (k : Kernel) : Option Form := (residue m k).map (.under k.known)
+def formula (m : Mode) (k : Kernel) : Option Form := (residue m k).map (.short k.known)
 
 /-- What the types of Triton and those of the lowered kernel need. -/
 def condition (k : Kernel) : Option Form := match residue .triton k, residue .lowered k with
-  | some p, some q => some (.under k.known (.both q p))
+  | some p, some q => some (.short k.known (.both q p))
   | _, _ => none
 
 section
@@ -129,6 +139,18 @@ theorem under_ok {v : Env R} : ∀ (p : Form) {known : Known}, known.Hold v → 
       split <;> simp [Form.Holds, mkOr_ok]
   | .true, _, _ | .false, _, _ | .dtypeIn .., _, _ | .dtypes .., _, _ | .all .., _, _ => Iff.rfl
 
+theorem before_ok {v : Env R} : ∀ (p : Form) {known : Known}, known.Hold v → ((Form.before known p).Holds v ↔ p.Holds v)
+  | .and p q, known, hk => by
+      have hq := before_ok q hk
+      simp only [Form.before, mkAnd_ok]
+      by_cases h : (Form.before known q).Holds v
+      · rw [under_ok p (Known.learn_ok Bool.true _ hk h), hq]; rfl
+      · exact ⟨fun h' => absurd h'.2 h, fun h' => absurd (hq.mpr h'.2) h⟩
+  | .is .., _, _ | .or .., _, _ | .true, _, _ | .false, _, _ | .dtypeIn .., _, _ | .dtypes .., _, _ | .all .., _, _ => Iff.rfl
+
+theorem short_ok {v : Env R} (p : Form) {known : Known} (hk : known.Hold v) : (Form.short known p).Holds v ↔ p.Holds v :=
+  (before_ok _ hk).trans (under_ok p hk)
+
 omit [IsStrictOrderedRing R] in
 theorem both_ok (v : Env R) (p q : Form) : (Form.both p q).Holds v ↔ p.Holds v ∧ q.Holds v := by
   fun_induction Form.both p q <;> simp_all [mkAnd_ok, Form.Holds, and_assoc]
@@ -138,7 +160,7 @@ theorem formula_ok {m : Mode} {k : Kernel} {φ : Form} (h : formula m k = some �
   unfold formula at h
   rw [Option.map_eq_some_iff] at h
   obtain ⟨ψ, h, rfl⟩ := h
-  rw [under_ok ψ (known_ok hk), check_iff h hk]
+  rw [short_ok ψ (known_ok hk), check_iff h hk]
 
 theorem accepts_iff {k : Kernel} {φ : Form} (h : formula .triton k = some φ) {v : Env R} (hk : k.Fits v) :
     Accepts k v ↔ φ.Holds v := formula_ok h hk
@@ -150,7 +172,7 @@ theorem condition_ok {k : Kernel} {φ : Form} (h : condition k = some φ) {v : E
   split at h
   · next p q h1 h2 =>
     cases h
-    rw [under_ok _ (known_ok hk), both_ok, ← check_iff h2 hk, ← check_iff h1 hk]
+    rw [short_ok _ (known_ok hk), both_ok, ← check_iff h2 hk, ← check_iff h1 hk]
     exact and_comm
   · cases h
 

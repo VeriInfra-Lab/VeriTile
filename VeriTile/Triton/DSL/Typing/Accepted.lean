@@ -12,9 +12,6 @@ and `h` proves it. Only `P` is computed. -/
 
 @[simp ↓] theorem typesAccepted_eq (accepted P : Prop) [Decidable P] (h : accepted ↔ P) : typesAccepted accepted P h = decide P := rfl
 
-theorem typesAccepted_iff {accepted P : Prop} [Decidable P] {h : accepted ↔ P} : typesAccepted accepted P h = Bool.true ↔ accepted := by
-  simp [h]
-
 /-- The data of the kernel is long: only what it says is shown. -/
 @[app_unexpander typesAccepted] def unexpandTypesAccepted : PrettyPrinter.Unexpander
   | `($f $_ $P $_) => `($f $P)

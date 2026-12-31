@@ -112,6 +112,7 @@ macro "triton_check" : tactic => `(tactic| (
         | (instances_of_loops; omega)
         | (rename_i k hk; interval_cases k <;> omega))
     | (intros; instances_of_loops; omega)
+    | (intros; have := Nat.pos_of_isPowerOfTwo ‹_›; omega)
     | grind [Nat.pos_of_isPowerOfTwo]))
 
 end VeriTile.Triton.DSL.Checked

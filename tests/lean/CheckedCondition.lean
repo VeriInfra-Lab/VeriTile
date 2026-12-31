@@ -1,4 +1,5 @@
 import VeriTile.Triton
+import VeriTile.Triton.Float.Rounded.KernelRun
 import VeriTile.Triton.DSL.CallSignature
 import VeriTile.Triton.DSL.StatementJitFunctions
 
@@ -18,6 +19,11 @@ abbrev requiresThat (P : Prop) [Decidable P] : ComputeStmt :=
 /-- The first statement of a kernel has a condition that `check` does not answer. -/
 def isMarked (reason : String) (k : ComputeKernel) : Prop :=
   ∃ s, k.surfaceBody.head? = some (conditionNotFromCheck reason s)
+
+/-- The condition with which a kernel begins, for given constants. -/
+def firstCondition (k : ComputeKernel) : Option Bool := match k.surfaceBody.head? with
+  | some (.ifThen (.lt _ _ (.natRequire (.constBool b) _) _) _) => some b
+  | _ => none
 
 /-! ## Where the kernel stands -/
 
@@ -197,6 +203,81 @@ example (L : RegionName) (s : String) (n : Nat) :
       tl.store(L + 2, 1)
     } : ComputeKernel).surfaceBody.head? = some (requiresThat (n < 4)) := rfl
 
+/-- A block size is a power of two up to 1048576. -/
+example (L : RegionName) (n k : Nat) :
+    (triton (L : *i64) {
+      if k > 5:
+          tl.static_assert(False)
+      x = tl.arange(0, n)
+      tl.store(L, 1)
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (k < 6 ∧ n.isPowerOfTwo ∧ n ≤ 1048576)) := rfl
+
+example (L : RegionName) (n k : Nat) :
+    (triton (L : *i64) {
+      if k > 5:
+          tl.static_assert(False)
+      x = tl.arange(0, n // 2)
+      tl.store(L, 1)
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (k < 6 ∧ 2 ≤ n ∧ (n / 2).isPowerOfTwo ∧ n ≤ 2097153)) := rfl
+
+/-- The first iteration and the later ones of a loop need the same, which the formula says once. -/
+example (L : RegionName) (n m R : Nat) (b : Bool) :
+    (triton (L : *i64) {
+      z = m
+      for p in tl.static_range(n):
+          for q in tl.static_range(m):
+              for w in tl.static_range(n):
+                  for v in tl.static_range(m):
+                      z = R
+      tl.store(L, z)
+      if b:
+          tl.static_assert(False)
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat
+      (m ≤ 18446744073709551615 ∧ (0 < n → 0 < m → 0 < n → 0 < m → R ≤ 18446744073709551615) ∧ b = Bool.false)) := rfl
+
+/-- A division by a number of the text needs no answer from Triton, and `max` and `%` are no other numbers. -/
+example (L : RegionName) (n m : Nat) :
+    (triton (L : *i64) {
+      for q in tl.static_range(n // 2):
+          pass
+      for q in tl.static_range(n % 4):
+          pass
+      for q in tl.static_range(tl.cdiv(n, 4)):
+          pass
+      for q in tl.static_range(max(n, m)):
+          pass
+      if n > 5:
+          tl.static_assert(False)
+      tl.store(L, 1)
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (n < 6)) := rfl
+
+/-- A field of a structure is a constant. -/
+structure Sizes where
+  wide : Bool
+  rows : Nat
+
+example (L : RegionName) (c : Sizes) (n : Nat) :
+    (triton (L : *i64) {
+      if c.wide:
+          if c.rows > n:
+              tl.static_assert(False)
+      tl.store(L, 1)
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (c.wide = Bool.false ∨ c.rows ≤ n)) := rfl
+
+/-- Several elaborators try a kernel with a call signature. The proof is in the term or a theorem, and no axiom is new. -/
+def withCall (Y : RegionName) (dtype : FloatDType) : ComputeKernel :=
+  with_triton_signature ({ floatingPointers := [("Y", dtype)] } : CallSignature) in triton {
+    x = tl.load(Y) * 1.5 + 0.1
+    tl.store(Y, x)
+  }
+
+example (Y : RegionName) (dtype : FloatDType) :
+    (withCall Y dtype).surfaceBody.head? = some (requiresThat (dtype ∈ [FloatDType.real, .fp32, .fp16, .bf16])) := rfl
+
+/-- info: 'VeriTile.Tests.CheckedCondition.withCall' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms withCall
+
 /-! ## No short formula -/
 
 /-- For this loop there is no formula, so the condition is `check` itself. -/
@@ -208,11 +289,6 @@ def noFormula (X L : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton 
       tl.store(L, 1.5 & 1)
   tl.store(L + 9, 1)
 }
-
-/-- The condition with which a kernel begins, for given constants. -/
-def firstCondition (k : ComputeKernel) : Option Bool := match k.surfaceBody.head? with
-  | some (.ifThen (.lt _ _ (.natRequire (.constBool b) _) _) _) => some b
-  | _ => none
 
 #guard firstCondition (noFormula "X" "L" 7 Bool.false) == some Bool.true
 #guard firstCondition (noFormula "X" "L" 7 Bool.true) == some Bool.false
@@ -312,8 +388,33 @@ example (X L : RegionName) (n : Nat) :
       tl.store(L, 1)
     }) := ⟨_, rfl⟩
 
+/-- For `m = 0` the bound has a value in Lean and none in Triton. -/
+example (L : RegionName) (n m : Nat) :
+    isMarked "the division in `n / m`, a number that Triton computes" (triton (L : *i64) {
+      for q in tl.static_range(n // m):
+          pass
+      if n > 5:
+          tl.static_assert(False)
+      tl.store(L, 1)
+    }) := ⟨_, rfl⟩
+
 /-- A mark changes nothing in the kernel. -/
 example (reason : String) (s : ComputeStmt) : conditionNotFromCheck reason s = s := rfl
+
+/-! ## Proofs about a kernel with a condition -/
+
+section NoOverflow
+open FP.Structural VeriTile.Bench VeriTile.Bench.RoundedExt VeriTile.Bench.RoundedKernelPair
+
+def copies (X Y : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
+  if n > 5:
+      tl.static_assert(False)
+  tl.store(Y, tl.load(X))
+}
+
+example (M : Algebra Ext) (n : Nat) (h : n < 6) (s : State Ext) : NoOverflow M (copies "x" "y" n) s := by
+  structural_no_overflow [copies, h]
+end NoOverflow
 
 /-! ## No value -/
 

@@ -2843,7 +2843,10 @@ that answer. It is about types only. It does not say that Triton compiles the ke
 - The shapes of tensors are not in it. The expansion checks them as before.
 - `check` computes no doubles. If a test needs one that is computed from constants, such as `n * 0.5 > 1.5`,
   the condition is the one that the DSL finds on its walk through the kernel. No theorem connects it
-  with `check`, and it has the mark `conditionNotFromCheck` with the reason.
+  with `check`, and it has the mark `conditionNotFromCheck` with the reason. So does a count that divides by a
+  constant, `tl.static_range(n // m)`.
+- A name that gets its first value under `if q == 5:` or `if q % 2 == 0:`, for the index `q` of a `tl.static_range` loop, has no short
+  condition. It is `check` itself then: right, but long.
 - A condition that compares a real constant (`r > 0.5` for `r : ℝ`) has no code. The definition of such a kernel needs
   `noncomputable`.
 
@@ -2908,7 +2911,8 @@ so it need not have a term. `tests/lean/TypingRequired.lean` and
   - `7 // n` for `n = 0`, also in `K: tl.constexpr = 7 // n`, if nothing else in the kernel
     fails for some constexprs only. A kernel to which the DSL gives a condition for another
     reason has these cases in it too. A `tl.static_assert` that the kernel itself has is no such
-    condition. A named integer that does not fit the tensor beside it is the first point of this list.
+    condition. A named integer that does not fit the tensor beside it is the first point of this list. The same
+    holds for each number computed from constexprs that is outside 64 bits: `x = n` for `n = 2 ** 64`.
   - Cases of a kernel with the mark `conditionNotFromCheck` only. The walk finds this condition, and it leaves out:
     an error that depends on `**` or on the length of the shape of a tensor, unless the kernel fails for
     every value of these; a zero divisor in the count of a `tl.static_range` loop; a number that is outside 64 bits neither in the first nor in the last iteration of a

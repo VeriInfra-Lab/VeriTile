@@ -901,32 +901,20 @@ def productInLoops (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *
           tl.store(L + 7, h * m + j)
 }
 
-/-- The first index `h` of the condition is written apart. -/
 theorem productInLoops_condition (L : RegionName) (n m : Nat) : (productInLoops L n m).surfaceBody.head? = some (requiresThat
-    (n < 6 ∧ (0 < n → ∀ j < m, j ≤ 18446744073709551615) ∧
-      ∀ h < n, 0 < h → ∀ j < m, m * h + j ≤ 18446744073709551615)) := rfl
+    (n < 6 ∧ ∀ h < n, ∀ j < m, m * h + j ≤ 18446744073709551615)) := rfl
 
 /-- So the kernel has a value if `n * m - 1` has 64 bits. -/
-example (n m : Nat) : (n < 6 ∧ (0 < n → ∀ j < m, j ≤ 18446744073709551615) ∧
-      ∀ h < n, 0 < h → ∀ j < m, m * h + j ≤ 18446744073709551615) ↔ n < 6 ∧ n * m ≤ 18446744073709551616 := by
-  constructor
-  · rintro ⟨h1, h2, h3⟩
-    refine ⟨h1, ?_⟩
-    rcases Nat.eq_zero_or_pos m with rfl | hm
+example (n m : Nat) : (n < 6 ∧ ∀ h < n, ∀ j < m, m * h + j ≤ 18446744073709551615) ↔
+    n < 6 ∧ n * m ≤ 18446744073709551616 := by
+  refine and_congr_right fun h1 => ⟨fun h2 => ?_, fun h2 h hn j hj => ?_⟩
+  · rcases Nat.eq_zero_or_pos m with rfl | hm
     · simp
-    · have hj : m - 1 < m := by omega
-      interval_cases n
+    · rcases Nat.eq_zero_or_pos n with rfl | hn
       · simp
-      · have := h2 (by omega) _ hj; omega
-      all_goals first
-        | have := h3 1 (by omega) (by omega) _ hj; omega
-        | have := h3 2 (by omega) (by omega) _ hj; omega
-        | have := h3 3 (by omega) (by omega) _ hj; omega
-        | have := h3 4 (by omega) (by omega) _ hj; omega
-  · rintro ⟨h1, h2⟩
-    refine ⟨h1, fun hn j hj => ?_, fun h hn _ j hj => ?_⟩
-    · interval_cases n <;> omega
-    · interval_cases n <;> interval_cases h <;> omega
+      · have := h2 (n - 1) (by omega) (m - 1) (by omega)
+        interval_cases n <;> omega
+  · interval_cases n <;> interval_cases h <;> omega
 
 /-- The middle of three iterations has the largest number. It is not written with the first and the last. -/
 def largestInMiddle (L : RegionName) (n R : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {
@@ -978,7 +966,7 @@ def shiftUnderIf (L : RegionName) (n m R : Nat) (b : Bool) : ComputeKernel := tr
 
 example (L : RegionName) (n m R : Nat) (b : Bool) :
     (shiftUnderIf L n m R b).surfaceBody.head? = some (requiresThat
-      (((n : Int) - m < 1 ∨ R / 2 ^ ((n : Int) - m - 1).toNat ≤ 9223372036854775807) ∧ b = Bool.true)) := rfl
+      ((n ≤ m ∨ R / 2 ^ ((n : Int) - m - 1).toNat ≤ 9223372036854775807) ∧ b = Bool.true)) := rfl
 
 example (L : RegionName) (R : Nat) (s : BlockState) :
     (exec (shiftUnderIf L 0 0 R Bool.true).toAlgKernel s).isSome = Bool.true := by
