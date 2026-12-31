@@ -1,4 +1,6 @@
-import VeriTile.Triton.Checked.Read
+import VeriTile.Triton.Checked.Command
+import VeriTile.Triton.Checked.Short
+import VeriTile.Triton.DSL
 import Mathlib.Tactic.IntervalCases
 
 /-
@@ -47,6 +49,16 @@ theorem eq_two_pow_log2 (n : ℕ) : ((n : ℤ) = 2 ^ n.log2) ↔ n.isPowerOfTwo 
   · intro h; exact ⟨n.log2, by exact_mod_cast h⟩
   · rintro ⟨k, rfl⟩; rw [Nat.log2_two_pow]; push_cast; rfl
 
+private unsafe def formulaUnsafe (k : Expr) : TermElabM (Option Form) :=
+  evalExpr (Option Form) (mkApp (mkConst ``Option [.zero]) (mkConst ``Form)) (mkApp2 (mkConst ``formula) (mkConst ``Mode.triton) k)
+@[implemented_by formulaUnsafe] private opaque formulaOf (k : Expr) : TermElabM (Option Form)
+
+/-- The formula of the kernel, as a term without `k`. -/
+elab "formula% " k:term : term => do
+  let k ← instantiateMVars (← Term.elabTermEnsuringType k (mkConst ``Kernel))
+  let some φ ← formulaOf k | throwError "the loops of the kernel do not come to rest"
+  return toExpr φ
+
 /-- The kernel and the constants of the first `Accepts` in the goal. -/
 private def accepts? (goal : Expr) : Option (Expr × Expr) :=
   (goal.find? fun e => e.isAppOfArity ``Accepts 5).map fun e => (e.getAppArgs[3]!, e.getAppArgs[4]!)
@@ -61,7 +73,7 @@ elab_rules : tactic
         return some (mkCIdent n)
       let unfolds : Array Term := unfolds.toArray.map fun (n : Ident) => ⟨n.raw⟩
       let k ← Term.exprToSyntax k
-      evalTactic (← `(tactic| rw [accepts_iff (k := $k) (φ := residue% $k) (by decide +kernel) (by
+      evalTactic (← `(tactic| rw [accepts_iff (k := $k) (φ := formula% $k) (by decide +kernel) (by
         simp [Kernel.Fits, List.zipIdx, Eval.constInt, Env.const_of, $[$unfolds:term],*])]))
       evalTactic (← `(tactic| simp [Form.Holds, Condition.Is, Eval.int, Eval.real, Eval.string, Eval.constInt, Eval.constReal,
         Eval.intOp, Eval.realOp, Eval.notOf, Eval.compareOf, Eval.holds, PyExpr.kind, PyInt.expr, Types.StaticRange.count,

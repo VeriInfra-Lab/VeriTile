@@ -1,99 +1,28 @@
-import VeriTile.Triton.Checked.Form
-import VeriTile.Triton.DSL
-import VeriTile.Triton.DSL.CallSignature
+import VeriTile.Triton.Checked.Kernel
+import VeriTile.Triton.DSL.Typing.Walk
+import VeriTile.Triton.DSL.SourceBinding
+import Mathlib.Data.Real.Basic
 
 /-
 The data of a kernel, from the text that `triton` elaborates.
 
-`typed_kernel foo (n : Nat) := triton { … }` defines `foo` as `def` does. It also gives
-`foo.typed : Kernel`, the data, and `foo.consts n : Env ℝ`, the constants. If the DSL has no
-term for the kernel, only `foo` is missing. Both come from the views and the constants that the
-walk reads (`Walk.reader`), so there is no second reading of the text.
+The views of the statements and the constants are those of the walk, so there is no second
+reading of the text. An error is the reason why the data has no form for the kernel.
 -/
 
-open Lean Meta Elab Term Command
+open Lean Meta
 
 namespace VeriTile.Triton.DSL.Checked
 open Types View Walk
 
-/-! ## Data as terms -/
-
-deriving instance ToExpr for ConstantKind
-deriving instance ToExpr for BinaryOp
-deriving instance ToExpr for CompareOp
-deriving instance ToExpr for PyExpr
-deriving instance ToExpr for PyValue
-deriving instance ToExpr for FloatDType
-deriving instance ToExpr for Width
-deriving instance ToExpr for Elem
-deriving instance ToExpr for MathFunction
-deriving instance ToExpr for Reduction
-deriving instance ToExpr for AtomicOp
-deriving instance ToExpr for Op
-deriving instance ToExpr for Condition
-deriving instance ToExpr for StaticRange
-deriving instance ToExpr for Form
-
-private def floatBits : PyValue Float → PyExpr
-  | .known x => .float x.toBits
-  | .unknown e => e
-
-private def numExpr : PyNum → Expr
-  | .bool b => mkApp (mkConst ``PyNum.bool) (toExpr b)
-  | .int n => mkApp (mkConst ``PyNum.int) (toExpr n)
-  | .float x => mkApp (mkConst ``PyNum.float) (mkApp2 (mkConst ``PyValue.unknown) (mkConst ``Float) (toExpr (floatBits x)))
-
-partial def typeExpr : TTy → Expr
-  | .tensor e => mkApp (mkConst ``TTy.tensor) (toExpr e)
-  | .ptr e => mkApp (mkConst ``TTy.ptr) (toExpr e)
-  | .blockPtr e => mkApp (mkConst ``TTy.blockPtr) (toExpr e)
-  | .descriptor e => mkApp (mkConst ``TTy.descriptor) (toExpr e)
-  | .dtype e => mkApp (mkConst ``TTy.dtype) (toExpr e)
-  | .py n => mkApp (mkConst ``TTy.py) (numExpr n)
-  | .none => mkConst ``TTy.none
-  | .string s => mkApp (mkConst ``TTy.string) (toExpr s)
-  | .tuple ts => mkApp (mkConst ``TTy.tuple) (list (ts.map typeExpr))
-where
-  list (xs : List Expr) : Expr :=
-    xs.foldr (fun x all => mkApp3 (mkConst ``List.cons [.zero]) (mkConst ``TTy) x all) (mkApp (mkConst ``List.nil [.zero]) (mkConst ``TTy))
-
-private def listExpr (type : Name) (xs : List Expr) : Expr :=
-  xs.foldr (fun x all => mkApp3 (mkConst ``List.cons [.zero]) (mkConst type) x all) (mkApp (mkConst ``List.nil [.zero]) (mkConst type))
-
-partial def exprExpr : KExpr → Expr
-  | .value t => mkApp (mkConst ``KExpr.value) (typeExpr t)
-  | .name x => mkApp (mkConst ``KExpr.name) (toExpr x)
-  | .op o args => mkApp2 (mkConst ``KExpr.op) (toExpr o) (listExpr ``KExpr (args.map exprExpr))
-  | .boolOp b args => mkApp2 (mkConst ``KExpr.boolOp) (toExpr b) (listExpr ``KExpr (args.map exprExpr))
-  | .conditional c a b => mkApp3 (mkConst ``KExpr.conditional) (exprExpr c) (exprExpr a) (exprExpr b)
-
-partial def stmtExpr : KStmt → Expr
-  | .assign x e => mkApp2 (mkConst ``KStmt.assign) (toExpr x) (exprExpr e)
-  | .assignTuple w xs e => mkApp3 (mkConst ``KStmt.assignTuple) (toExpr w) (toExpr xs) (exprExpr e)
-  | .constexpr x e => mkApp2 (mkConst ``KStmt.constexpr) (toExpr x) (exprExpr e)
-  | .index x e => mkApp2 (mkConst ``KStmt.index) (toExpr x) (exprExpr e)
-  | .eval e => mkApp (mkConst ``KStmt.eval) (exprExpr e)
-  | .store p x m => mkApp3 (mkConst ``KStmt.store) (exprExpr p) (exprExpr x) (exprExpr m)
-  | .staticAssert e => mkApp (mkConst ``KStmt.staticAssert) (exprExpr e)
-  | .branch t yes no => mkApp3 (mkConst ``KStmt.branch) (exprExpr t) (body yes) (body no)
-  | .while_ t b => mkApp2 (mkConst ``KStmt.while_) (exprExpr t) (body b)
-  | .forRange x a b c s => mkApp5 (mkConst ``KStmt.forRange) (toExpr x) (exprExpr a) (exprExpr b) (exprExpr c) (body s)
-  | .staticFor x j a b c s => mkApp6 (mkConst ``KStmt.staticFor) (toExpr x) (toExpr j) (exprExpr a) (exprExpr b) (exprExpr c) (body s)
-  | .ret => mkConst ``KStmt.ret
-where body (ss : List KStmt) : Expr := listExpr ``KStmt (ss.map stmtExpr)
-
-private def kernelExpr (k : Kernel) : MetaM Expr := do
-  let start ← k.start.mapM fun (x, s) => do
-    let s := match s with 
-      | .value t => mkApp (mkConst ``Start.value) (typeExpr t)
-      | .dtype p => mkApp (mkConst ``Start.dtype) (toExpr p)
-      | .ptr p => mkApp (mkConst ``Start.ptr) (toExpr p)
-    mkAppM ``Prod.mk #[toExpr x, s]
-  let pair ← mkAppM ``Prod #[mkConst ``Nat, mkConst ``Start]
-  let start ← mkListLit pair start
-  return mkApp4 (mkConst ``Kernel.mk) (toExpr k.names) (toExpr k.constants) start (listExpr ``KStmt (k.body.map stmtExpr))
-
-/-! ## The text -/
+/-- What the walk reads of a kernel. -/
+structure Reading where
+  slots : List (Name × Family VeriTile.Triton.DSL.Slot)
+  terms : Std.HashMap String (Except String (Family VeriTile.Triton.DSL.Slot))
+  constants : NameMap Expr
+  statements : Array (TSyntax `tritonStmt)
+  /-- The parts of the kernel that Triton visits for the constants for which it does not reject the kernel. -/
+  visited : Std.HashSet Visited := {}
 
 /-- What the reader has given numbers to. -/
 structure Numbers where
@@ -105,6 +34,8 @@ structure Numbers where
   tuples : Nat := 0
   /-- The names in a number that a pass computed from constants. -/
   inNumbers : List Name := []
+  /-- Names with a value that the data cannot hold, and why. -/
+  unreadable : List (Name × String) := []
 
 abbrev ReadM := StateT Numbers (Except String)
 
@@ -239,8 +170,12 @@ private partial def view (v : ExprView) (e : Node) : ReadM KExpr := do
   | .number n => return .value (← type (.py n))
   | .string s => return .value (.string (.known s))
   | .none => return none_
+  | .tuple parts => op .tuple parts
+  | .component t i => op .component [t, i]
   | .dtype t => dtype t
-  | .name n => return .name (← name n)
+  | .name n =>
+      if let some r := (← get).unreadable.lookup n then throw s!"the name `{n}`: {r}"
+      return .name (← name n)
   | .lean t => lean reading t
   | .pythonFloat Bool.false t => pythonFloat reading t
   | .pythonFloat Bool.true t => return .op .neg [← pythonFloat reading t]
@@ -282,6 +217,7 @@ end
 private partial def stmts (inLoop : Bool) (body : List (TSyntax `tritonStmt)) : ReadM (List KStmt) :=
   return (← body.mapM stmt).flatten
 where
+  leftOut (gone : Bool) (body : List KStmt) : List KStmt := if gone && !body.isEmpty then [.leftOut body] else body
   bound (e : Option Node) (usual : Int) : ReadM KExpr := match e with
     | none => return .value (.py (.int (.known usual)))
     | some e => expr reading e
@@ -309,7 +245,9 @@ where
       | .store p x m => return [.store (← expr p) (← expr x) (← option reading m)]
       | .branch arms otherwise => do
           let no ← stmts inLoop otherwise.toList
-          arms.foldrM (init := no) fun (t, yes) no => return [.branch (← expr t) (← stmts inLoop yes.toList) no]
+          arms.foldrM (init := no) fun (t, yes) no => do
+            let arm (truth : Bool) (body : List KStmt) : List KStmt := leftOut (Visited.leavesArm reading.visited t truth) body
+            return [.branch (← expr t) (arm Bool.true (← stmts inLoop yes.toList)) (arm Bool.false no)]
       | .while_ t body => return [.while_ (← expr t) (← stmts Bool.true body.toList)]
       | .for_ i a b c body => do
           let (a, b, c) := (← bound a 0, ← bound b 0, ← bound c 1)
@@ -317,7 +255,7 @@ where
       | .staticFor i a b c body => do
           let (a, b, c) := (← bound a 0, ← bound b 0, ← bound c 1)
           let j ← modifyGet fun s => (s.loops, { s with loops := s.loops + 1 })
-          return [.staticFor (← name i) j a b c (← stmts inLoop body.toList)]
+          return [.staticFor (← name i) j a b c (leftOut (Visited.leavesBody reading.visited st.raw) (← stmts inLoop body.toList))]
       | .staticAssert e => return [.staticAssert (← expr e)]
       | .return_ [] => if inLoop then throw "a `return` in a loop" else return [.ret]
       | _ => throw s!"the data has no form for `{ErrorText.shown st.raw}`"
@@ -354,18 +292,21 @@ private partial def targets (body : List KStmt) : List Var := body.flatMap fun
   | .assign x _ | .constexpr x _ | .index x _ => [x]
   | .assignTuple x xs _ => x :: xs
   | .branch _ a b => targets a ++ targets b
-  | .while_ _ a => targets a
+  | .while_ _ a | .leftOut a => targets a
   | .forRange x _ _ _ a | .staticFor x _ _ _ _ a => x :: targets a
   | _ => []
 
-private def kernel : ReadM Kernel := do
-  let (types, body) ← argumentTypes reading reading.statements.toList
+/-- The kernel as data. -/
+def kernel : ReadM Kernel := do
+  let (types, body) ← argumentTypes reading (Walk.parameters reading.statements.toList)
   let body := body.filter (!isParameter ·)
   let start ← reading.slots.filterMapM fun (n, slot) => do
     let x ← name n
     if types.any (·.1 == x) then return none
     -- A name that cannot be read is a problem only where the kernel reads it.
-    try return some (x, ← given slot) catch _ => return none
+    try return some (x, ← given slot) catch e =>
+      modify fun s => { s with unreadable := (n, e) :: s.unreadable }
+      return none
   let body ← stmts reading Bool.false body
   let s ← get
   let assigned := (targets body).filterMap (s.names[·]?)
@@ -373,78 +314,34 @@ private def kernel : ReadM Kernel := do
     throw s!"a number that Triton computes from `{ErrorText.nameText n}`, which the kernel assigns"
   return { names := s.names.toList.map toString, constants := s.constants.toList.map (·.2), start := types.reverse ++ start, body }
 
-/-! ## The command -/
+/-! ## The constants -/
 
-structure Data where
-  kernel : Expr
-  constants : Expr
+/-- The Lean values of the constants of a kernel, and those of its dtype parameters. -/
+structure Values where
+  constants : List (ConstantKind × Expr)
+  dtypes : List Expr
 
-/-- `Env.of [.int n, …] [d, …]`, over the variables of the definition. -/
-private def constantsExpr (s : Numbers) : TermElabM Expr := do
-  let real := Lean.mkConst ``Real
-  let constants ← s.constants.toList.mapM fun (n, k) => do
+def values (s : Numbers) : MetaM Values := do
+  let value (n : Name) : MetaM Expr := do
     let some e := reading.constants.find? n | throwError "the constant `{n}` has no Lean value"
-    let con (c : Name) (e : Expr) : Expr := mkApp2 (mkConst c) real e
+    instantiateMVars e
+  return { constants := ← s.constants.toList.mapM fun (n, k) => return (k, ← value n), dtypes := ← s.dtypes.toList.mapM value }
+
+/-- The type of the numbers. Only real constants need the real numbers, and the rational ones run. -/
+def Values.numbers (values : Values) : Expr := mkConst (if values.constants.any (·.1 == .float) then ``Real else ``Rat)
+
+/-- `Env.of [.int n, …] [d, …]`. -/
+def Values.env (values : Values) : MetaM Expr := do
+  let numbers := values.numbers
+  let constants ← values.constants.mapM fun (k, e) => do
+    let con (c : Name) (e : Expr) : Expr := mkApp2 (mkConst c) numbers e
     match k with
-    | .natural => return con ``Const.int (← mkAppOptM ``Nat.cast #[mkConst ``Int, none, e])
-    | .integer => return con ``Const.int (← if (← whnfR (← inferType e)).isConstOf ``Nat then mkAppOptM ``Nat.cast #[mkConst ``Int, none, e] else pure e)
+    | .natural | .integer =>
+        let isNat := (← whnfR (← inferType e)).isConstOf ``Nat
+        return con ``Const.int (← if isNat then mkAppOptM ``Nat.cast #[mkConst ``Int, none, e] else pure e)
     | .bool => return con ``Const.bool e
     | .float => return con ``Const.real e
     | .string => return con ``Const.string e
-  let dtypes ← s.dtypes.toList.mapM fun n => do
-    let some e := reading.constants.find? n | throwError "the dtype `{n}` has no Lean value"
-    return e
-  let env := mkApp3 (mkConst ``Env.of) real (← mkListLit (mkApp (mkConst ``Const) real) constants) (← mkListLit (mkConst ``FloatDType) dtypes)
-  let parameters := (← getLCtx).decls.toList.filterMap fun
-    | some d => if d.isAuxDecl || d.isImplementationDetail || d.isLet then none else some d.toExpr
-    | none => none
-  instantiateMVars (← mkLambdaFVars parameters.toArray (← zetaReduce env))
-
-private def read (found : IO.Ref (Option (Except String Data))) (reading : Reading) : TermElabM Unit := do
-  match (kernel reading).run {} with
-  | .error e => found.set (some (.error e))
-  | .ok (k, s) => found.set (some (.ok { kernel := ← kernelExpr k, constants := ← constantsExpr reading s }))
-
-syntax (name := typedKernel) (docComment)? "typed_kernel " ident bracketedBinder* " := " term : command
-
-@[command_elab typedKernel] def elabTypedKernel : CommandElab
-  | `($[$doc:docComment]? typed_kernel $id:ident $bs:bracketedBinder* := $body) => do
-      let found ← IO.mkRef none
-      let before := (← get).messages
-      modify ({ · with messages := {} })
-      Walk.reader.set (some (read found))
-      try
-        withScope (fun s => { s with opts := Elab.async.set s.opts Bool.false }) do
-          elabCommand (← `($[$doc:docComment]? def $id $bs* : ComputeKernel := $body))
-      finally Walk.reader.set none
-      let messages := (← get).messages
-      let errors := messages.toList.filter (·.severity == .error)
-      match ← found.get with
-      | none => modify ({ · with messages := before ++ messages }); throwErrorAt id "no kernel was read"
-      | some (.error e) => modify ({ · with messages := before ++ messages }); throwErrorAt id "no data: {e}"
-      | some (.ok data) =>
-          modify ({ · with messages := before ++ if errors.isEmpty then messages else {} })
-          unless errors.isEmpty do
-            logInfoAt id m!"`{id.getId}` has data only. The DSL has no term for it: {MessageData.joinSep (errors.map (·.data)) "; "}"
-          let base := (← getCurrNamespace) ++ id.getId
-          liftTermElabM do
-            for (part, value) in [(`typed, data.kernel), (`consts, data.constants)] do
-              let type ← inferType value
-              let decl := { name := base ++ part, levelParams := [], type, value, hints := .abbrev, safety := .safe }
-              if part == `typed then addAndCompile (.defnDecl decl) else addDecl (.defnDecl decl)
-              enableRealizationsForConst (base ++ part)
-  | _ => throwUnsupportedSyntax
-
-/-! ## The formula of a kernel -/
-
-private unsafe def residueUnsafe (k : Expr) : TermElabM (Option Form) :=
-  evalExpr (Option Form) (mkApp (mkConst ``Option [.zero]) (mkConst ``Form)) (mkApp (mkConst ``residue) k)
-@[implemented_by residueUnsafe] private opaque residueOf (k : Expr) : TermElabM (Option Form)
-
-/-- The formula of `residue k`, as a term without `k`. -/
-elab "residue% " k:term : term => do
-  let k ← instantiateMVars (← elabTermEnsuringType k (mkConst ``Kernel))
-  let some φ ← residueOf k | throwError "the loops of the kernel do not come to rest"
-  return toExpr φ
+  return mkApp3 (mkConst ``Env.of) numbers (← mkListLit (mkApp (mkConst ``Const) numbers) constants) (← mkListLit (mkConst ``FloatDType) values.dtypes)
 
 end VeriTile.Triton.DSL.Checked
