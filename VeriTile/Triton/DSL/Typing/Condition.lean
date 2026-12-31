@@ -52,23 +52,131 @@ private def unanswered : List Need → Option String
   | n :: rest => n.unanswered.or (unanswered rest)
 end
 
-/-- The index of a loop has a value in each iteration. -/
-private def withoutIndex : PyExpr → PyExpr
-  | .index n .. => .name n .integer
-  | .neg a => .neg (withoutIndex a)
-  | .invert a => .invert (withoutIndex a)
-  | .not a => .not (withoutIndex a)
-  | .toFloat a => .toFloat (withoutIndex a)
-  | .binary o a b => .binary o (withoutIndex a) (withoutIndex b)
-  | .compare o a b => .compare o (withoutIndex a) (withoutIndex b)
-  | .extremum l a b => .extremum l (withoutIndex a) (withoutIndex b)
-  | e => e
+/-! ### Without tables
 
-/-- `check` has an answer to this question of the walk. -/
-private def isAnswered : Question → Bool
-  | .integer e => exact (withoutIndex e)
-  | .condition c => answered (c.about (withoutIndex c.expr))
-  | .dtype _ => Bool.true
+Where the tables do not settle, the condition of the kernel is `check` itself, and that is right only if no run of
+`check` ends without an answer. `runsWithoutAnswer` goes through the program with all slots that a name may have in any
+run, whatever the constants are. It finds each reason that a run may meet, and maybe one that none meets. -/
+
+/-- All slots that a name may have. -/
+private abbrev Slots := List (Var × List Slot)
+
+private def Slots.get (S : Slots) (x : Var) : List Slot := (List.lookup x S).getD [.unbound]
+private def Slots.set (S : Slots) (x : Var) (a : List Slot) : Slots := (x, a) :: S.filter (·.1 != x)
+
+private def distinct {α} [Same α] (xs : List α) : List α :=
+  (xs.foldl (fun all x => if all.any (Same.same x) then all else x :: all) []).reverse
+
+private def Slots.mapSlots (S : Slots) (f : Slot → Slot) : Slots := List.map (fun (x, a) => (x, distinct (a.map f))) S
+
+/-- A search that ends with the reason. The state is the number of results that it may still look at. -/
+private abbrev Search := StateT Nat (Except String)
+
+private def Search.spend : Search Unit := do
+  match ← get with
+  | 0 => throw "the types of a name have too many cases"
+  | n + 1 => set n
+
+/-- The result, or none where Triton rejects the kernel. -/
+private def outcome {α} : Except Reject α → Search (List α)
+  | .ok a => do Search.spend; return [a]
+  | .error r => do
+      Search.spend
+      if r.kind matches .unsupported then throw r.reason else return []
+
+private def outcomes {α} (S : Slots) : W α → Search (List α)
+  | .ok a => outcome (.ok a)
+  | .error r => outcome (.error r)
+  | .ask _ n => return (← outcomes S (n Bool.true)) ++ (← outcomes S (n Bool.false))
+  | .askDType _ n => return (← allDTypes.mapM fun d => outcomes S (n d)).flatten
+  | .read x n => return (← (S.get x).mapM fun a => outcomes S (n a)).flatten
+
+private def joined (names : List Var) (join : Var → Search (List Slot)) : Search Slots :=
+  names.mapM fun x => return (x, distinct (← join x))
+
+private def union (S T : Slots) : Slots := (names (keys S ++ keys T)).map fun x => (x, distinct (S.get x ++ T.get x))
+
+/-- So many rounds of a loop are looked at. Each round adds a slot to a name. -/
+private def largestRounds : Nat := 32
+
+mutual
+/-- The slots after this part, or none if no run comes to its end. -/
+private partial def P.slots : P → Slots → Search (Option Slots)
+  | .set x w, S => do match distinct (← outcomes S w) with
+      | [] => return none
+      | a => return some (S.set x a)
+  | .check w, S => return if (← outcomes S w).isEmpty then none else some S
+  | .branch t yes no, S => do
+      let tests := distinct (← outcomes S t)
+      let arm (truth : Bool) (body : List P) : Search (Option Slots) :=
+        if tests.any fun t => t = .runtime || t = .known truth then slotsAfter body (S.mapSlots .clear) else pure none
+      let (A?, B?) := (← arm Bool.true yes, ← arm Bool.false no)
+      let mut ends : List Slots := []
+      for t in tests do
+        match t, A?, B? with
+        | .known Bool.true, some A, _ | .known Bool.false, _, some A =>
+            ends := (← joined (keys A) fun x => return (S.get x).flatMap fun s => (A.get x).map s.restore) :: ends
+        | .runtime, some A, some B =>
+            ends := (← joined (names (keys S ++ keys A ++ keys B)) fun x => do
+              let mut found := []
+              for s in S.get x do for a in A.get x do for b in B.get x do found := (← outcome (joinIf s a b)) ++ found
+              return found) :: ends
+        | _, _, _ => pure ()
+      return match ends with
+        | [] => none
+        | first :: rest => some (rest.foldl union first)
+  | .staticFor x j r body, S => do
+      let mut ends : Option Slots := none
+      for r in distinct (← outcomes S r) do
+        let (i, i') := (indexName (2 * j), indexName (2 * j + 1))
+        let mut all := S
+        let mut rounds := largestRounds
+        repeat
+          let some A ← slotsAfter body (all.set x (distinct ((all.get x).map (indexSlot r j)))) | break
+          unless A.all (·.2.all (·.free i')) do throw "a value of an earlier iteration of tl.static_range"
+          let more := union all (A.mapSlots (.replace i (indexExpr r i')))
+          if (more.map (·.2.length)).sum = (all.map (·.2.length)).sum then break
+          if rounds = 0 then throw "the types of a loop do not come to rest"
+          all := more
+          rounds := rounds - 1
+        let last := all.mapSlots (.replace i' (lastIndex r))
+        ends := some (match ends with | some S => union S last | none => last)
+      return ends
+  | .loop index body, S => do
+      let some (S0, last) ← (match index with
+        | none => return some (S, id)
+        | some (i, w) => do match distinct (← outcomes S w) with
+            | [] => return none
+            | a => return some (S.set i a, fun S' : Slots => S'.set i a) : Search (Option (Slots × (Slots → Slots)))) | return none
+      let some A ← slotsAfter body (S0.mapSlots .clear) | return none
+      let isIndex (y : Var) : Bool := index.any (·.1 == y)
+      let after ← joined (names (keys S ++ keys A)) fun y => do
+        if isIndex y then return [.unbound]
+        let mut found := []
+        for s in S.get y do for a in A.get y do found := (← outcome (joinLoop s a)) ++ found
+        return found
+      return if after.any (·.2.isEmpty) then none else some (last after)
+private partial def slotsAfter : List P → Slots → Search (Option Slots)
+  | [], S => return some S
+  | p :: ps, S => do match ← P.slots p S with
+      | some S => slotsAfter ps S
+      | none => return none
+end
+
+/-- Why some run of `check` may end without an answer, if one may. -/
+private def runsWithoutAnswer (k : Kernel) : Option String :=
+  let run : Search Unit := do
+    let start ← k.start.mapM fun p => return (p.1, distinct (← outcomes [] (ofTree p.2.cases)))
+    for m in [Mode.triton, Mode.lowered] do discard <| slotsAfter (KStmt.programs m k.body) start
+  match run.run 100000 with
+  | .ok _ => none
+  | .error reason => some reason
+where
+  ofTree : Cases Reject Slot → W Slot
+    | .ok a => .ok a
+    | .error r => .error r
+    | .ask c _ n => .ask c fun b => ofTree (n b)
+    | .askDType p n => .askDType p fun d => ofTree (n d)
 
 /-! ## A formula in the operations of Lean -/
 
@@ -573,8 +681,8 @@ private def itself (k : Kernel) (values : Values) : MetaM KernelTest := do
   let accepted ← acceptedTerm values.numbers kernel env
   return { test := testTerm accepted accepted (← synthInstance (mkApp (mkConst ``Decidable) accepted)) (mkApp (mkConst ``Iff.refl) accepted) }
 
-/-- The condition of a kernel. `questions` are those that the walk asks where Triton rejects the kernel. -/
-def conditionOf (reading : Reading) (questions : List Question) : MetaM KernelCondition := do
+/-- The condition of a kernel. -/
+def conditionOf (reading : Reading) : MetaM KernelCondition := do
   let (k, s) ← match (kernel reading).run {} with
     | .ok found => pure found
     | .error reason => return .uncovered reason
@@ -603,8 +711,7 @@ def conditionOf (reading : Reading) (questions : List Question) : MetaM KernelCo
         trace[triton.condition] "the proof for the condition fails: {error.toMessageData}"
         return .uncovered "Lean does not accept the proof"
   | _, _ =>
-      if let some question := questions.find? (!isAnswered ·) then
-        return .uncovered s!"`check` does not compute {(question.expr?.map (·.describe)).getD "it"}"
+      if let some reason := runsWithoutAnswer k then return .uncovered reason
       return .on (← itself k values)
 
 end VeriTile.Triton.DSL.Checked

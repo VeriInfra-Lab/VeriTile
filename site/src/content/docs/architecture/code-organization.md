@@ -481,7 +481,9 @@ In the last case the condition is right too, but it is long, and `decide +kernel
 
 `check` has no answer where a test needs the value of a double computed from constants (`n * 0.5 > 1.5`), where a
 number that Triton computes divides by a constant (`range(n // m)`; `n // 2` is no such case), or where a part
-of the kernel has no data. Then the condition is the marked one of the walk, and the mark has the reason. The same happens if
+of the kernel has no data. Then the condition is the marked one of the walk, and the mark has the reason. Where the
+condition would be `check` itself, `runsWithoutAnswer` looks for such a place in every run of `check`, because its answer
+there is no error of Triton. It may name a place that no run reaches; the condition is marked then too. The same happens if
 Lean does not accept the proof; `set_option trace.triton.condition true` shows the message then.
 
 A kernel comes here only if the walk finds an error for some values. The walk does not see each of them, so

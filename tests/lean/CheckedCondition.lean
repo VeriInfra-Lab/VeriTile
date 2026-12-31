@@ -378,6 +378,20 @@ def zeroOrTwo (X : RegionName) (b : Bool) : ComputeKernel := triton (X : *fp32) 
 example (X : RegionName) (b : Bool) :
     isMarked "the check does not compute this constant" (zeroOrTwo X b) := ⟨_, rfl⟩
 
+/-- The loops have no formula, and `check` meets a double that it does not compute. Its answer would be no for all
+constants, and Triton compiles this kernel for `n = m = 2`. -/
+def floatInLoops (X L : RegionName) (n m : Nat) : ComputeKernel := triton (X : *fp32, L : *i64) {
+  tl.store(X + 3, m * 0.5)
+  for i in tl.static_range(n):
+      for k in tl.static_range(m):
+          if k > i:
+              w = k
+  tl.store(L, i)
+}
+
+example (X L : RegionName) (n m : Nat) :
+    isMarked "the check does not compute this constant" (floatInLoops X L n m) := ⟨_, rfl⟩
+
 /-- `x.type` has the shape, which the data does not have. -/
 example (X L : RegionName) (n : Nat) :
     isMarked "`x.type.element_ty` depends on the shape" (triton (X : *fp32, L : *i64) {

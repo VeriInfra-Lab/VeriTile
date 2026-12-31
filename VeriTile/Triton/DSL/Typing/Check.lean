@@ -326,7 +326,7 @@ private def largestWork : Nat := 4000
 private def conditionStatements (ctx : Context) (slots : List (Name × Family Slot)) (constants : Constants) (statements : Array (TSyntax `tritonStmt))
     (requirement : Requirement) : TermElabM (Array (TSyntax `tritonStmt) × Option Checked.KernelTest) := do
   let reading : Checked.Reading := { slots, terms := ctx.terms, constants := ← constants.get, statements, visited := requirement.visited }
-  match ← Checked.conditionOf reading requirement.questions with
+  match ← Checked.conditionOf reading with
   | .always => return (#[], none)
   | .never byTriton =>
       if byTriton then throwError "Triton rejects this kernel for every value of its constexprs"

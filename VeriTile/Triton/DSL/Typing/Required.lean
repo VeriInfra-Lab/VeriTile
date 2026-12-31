@@ -431,8 +431,6 @@ structure Requirement where
   statements : Array (TSyntax `tritonStmt)
   /-- What is left of the kernel (`Visited.leavesArm`). -/
   visited : Std.HashSet Visited
-  /-- The questions that decide. -/
-  questions : List Question
   /-- The condition as the walk knows it, for the reason that `check` has none. -/
   conditions : String → MacroM (Array (TSyntax `tritonStmt))
 
@@ -461,7 +459,6 @@ def requiring (state : Unit → TypeState) (cases : List TypeState.Rejected) (na
   for rejected in cases do
     for n in (rejected.all :: rejected.parts).flatMap (·.nodes.toList) do
       if (← (tests names dtype n).run).isNone || !(loopIndicesOf [n.question]).all known.contains then formless := n.question :: formless
-  let questions := (cases.flatMap fun rejected => (rejected.all :: rejected.parts).flatMap (·.nodes.toList.map (·.question))).eraseDups
   let certain (x : Family Bool) : Family Bool := x.certain (formless.contains ·)
   -- The indices that are read without a value only in cases that the test has.
   let reads := cases.flatMap fun rejected => rejected.unbound.map fun (name, fails) =>
@@ -500,6 +497,6 @@ def requiring (state : Unit → TypeState) (cases : List TypeState.Rejected) (na
         return (#[← `(tritonStmt| tl.__required_unchecked($mark:str, $test:tritonExpr))] ++ loops)
   let excluding := (cases.map (·.all)).filter (·.any id)
   let (kept, visited) ← withoutExcluded state excluding statements
-  return (some { statements := kept, visited, questions, conditions }, excluded, excluding)
+  return (some { statements := kept, visited, conditions }, excluded, excluding)
 
 end VeriTile.Triton.DSL.Walk
