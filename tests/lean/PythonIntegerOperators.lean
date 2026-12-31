@@ -308,7 +308,7 @@ def namedCountIndexInBranch (L : RegionName) (a : Int) (n : Nat) : ComputeKernel
 }
 
 example (L : RegionName) (a : Int) (n : Nat) : (namedCountIndexInBranch L a n).surfaceBody[0]? = some
-    (.ifThen (.lt .nat .nil (.natRequire (.eq .nat .nil (.constNat n) (.constNat 0)) (.constNat 1)) (.constNat 0)) []) := rfl
+    (.ifThen (.lt .nat .nil (.natRequire (.constBool (decide (n = 0 ∧ ∀ k < n, k ≤ 18446744073709551615))) (.constNat 1)) (.constNat 0)) []) := rfl
 
 /-! ## A number held by a variable is a tensor -/
 
@@ -417,7 +417,7 @@ def floatForSomeNames (L : RegionName) (n : Nat) : ComputeKernel := triton (L : 
 }
 
 example (L : RegionName) (n : Nat) : (floatForSomeNames L n).body =
-    [.ifThen (.lt .nat .nil (.natRequire (.le .nat .nil (.constNat n) (.constNat 5)) (.constNat 1)) (.constNat 0)) []] := rfl
+    [.ifThen (.lt .nat .nil (.natRequire (.constBool (decide (n < 6))) (.constNat 1)) (.constNat 0)) []] := rfl
 
 /-! ## A name after the index of a loop -/
 

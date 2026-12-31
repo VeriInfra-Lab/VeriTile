@@ -54,7 +54,7 @@ def branch_rebinding (N : Int) (BLOCK : Nat) (FLAG : Bool) : ComputeKernel :=
   }
 
 example (N : Int) (BLOCK : Nat) (FLAG : Bool) : (branch_rebinding N BLOCK FLAG).surfaceBody[0]? = some
-    (.ifThen (.lt .nat .nil (.natRequire (.boolNot (.constBool FLAG)) (.constNat 1)) (.constNat 0)) []) := rfl
+    (.ifThen (.lt .nat .nil (.natRequire (.constBool (decide (FLAG = Bool.false))) (.constNat 1)) (.constNat 0)) []) := rfl
 
 #axiomsClean complete_program
 #axiomsClean natural_program

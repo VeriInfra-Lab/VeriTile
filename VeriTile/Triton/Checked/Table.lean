@@ -174,15 +174,42 @@ def clean [Same α] (known : Known) : Cases Reject α → Cases Reject α
           if sameTree a b && sameTree b c && sameTree c d && sameTree d e && sameTree e f then a
           else .askDType p (pick a b c d e f)
 
-/-- The tree for a kernel that has passed this place: a case with an error is none. -/
-def prune : Cases Reject α → Cases Reject α
+/-- One tree for both, if they have the same result wherever none of them has an error. -/
+def merge [Same α] : Cases Reject α → Cases Reject α → Option (Cases Reject α)
+  | .error _, t => some t
+  | t, .error _ => some t
+  | .ok a, .ok b => if Same.same a b then some (.ok a) else none
+  | .ask c r f, .ask d _ g => if c = d then
+      match merge (f true) (g true), merge (f false) (g false) with
+      | some yes, some no => some (.ask c r fun b => if b then yes else no)
+      | _, _ => none
+    else none
+  | .askDType p f, .askDType q g => if p = q then
+      match merge (f .real) (g .real), merge (f .fp32) (g .fp32), merge (f .fp16) (g .fp16), merge (f .bf16) (g .bf16),
+        merge (f .f8e4) (g .f8e4), merge (f .f8e5) (g .f8e5) with
+      | some a, some b, some c, some d, some e, some f => some (.askDType p (pick a b c d e f))
+      | _, _, _, _, _, _ => none
+    else none
+  | _, _ => none
+
+/-- The tree for a kernel that has passed this place: a case with an error is none. So a dtype that decides only where
+an error is does not stay in the table. -/
+def prune [Same α] : Cases Reject α → Cases Reject α
   | .ok a => .ok a
   | .error r => .error r
-  | .ask c r n => match prune (n true), prune (n false) with
-      | .error _, no => no
-      | yes, .error _ => yes
-      | yes, no => .ask c r fun b => if b then yes else no
-  | .askDType p n => .askDType p fun d => prune (n d)
+  | .ask c r n =>
+      let (yes, no) := (prune (n true), prune (n false))
+      (merge yes no).getD (.ask c r fun b => if b then yes else no)
+  | .askDType p n =>
+      let (a, b, c, d, e, f) := (prune (n .real), prune (n .fp32), prune (n .fp16), prune (n .bf16), prune (n .f8e4), prune (n .f8e5))
+      let all := ((((merge a b).bind (merge · c)).bind (merge · d)).bind (merge · e)).bind (merge · f)
+      all.getD (.askDType p (pick a b c d e f))
+
+/-- The number of results. -/
+def leaves : Cases Reject α → Nat
+  | .ok _ | .error _ => 1
+  | .ask _ _ n => leaves (n true) + leaves (n false)
+  | .askDType _ n => leaves (n .real) + leaves (n .fp32) + leaves (n .fp16) + leaves (n .bf16) + leaves (n .f8e4) + leaves (n .f8e5)
 
 def void (t : Cases Reject α) : Cases Reject Unit := t.bind fun _ => .ok ()
 
@@ -235,6 +262,10 @@ def Tables.mapSlots (S : Tables) (f : Slot → Slot) : Tables := S.map fun p => 
 def Tables.replace (S : Tables) (i : Lean.Name) (e : PyExpr) : Tables := S.map fun p => (p.1, replaceTree i e (Slot.replace i e) p.2)
 
 def Tables.free (S : Tables) (i : Lean.Name) : Bool := (keys S).all fun x => freeTree i (Slot.free i) (S.get x)
+
+/-- A value can depend on more and more constants, as in a chain of casts to dtype parameters. A formula would be
+longer than `check` then. The bound is the number of cases of three dtypes. -/
+def Tables.small (S : Tables) : Bool := S.all fun p => leaves p.2 ≤ 216
 
 /-- The reads of an expression, from the tables. -/
 def W.on {α} (S : Tables) : W α → Cases Reject α
@@ -333,7 +364,7 @@ def settle (known : Known) (r : StaticRange) (j : Nat) (x : Var)
           | none => alone known r j k S (settle known r j x visit fuel (k + 1)) (visit (indexFacts r j k true) S)
 
 mutual
-/-- `none` if the loops of the program do not come to rest. -/
+/-- `none` if the loops of the program do not come to rest, or if a table gets too large. -/
 def P.tables (known : Known) : P → Tables → Option (List Need × Tables)
   | .set x w, S =>
       let t := clean known (w.on S)
@@ -386,7 +417,7 @@ def P.tables (known : Known) : P → Tables → Option (List Need × Tables)
 def runTables (known : Known) : List P → Tables → Option (List Need × Tables)
   | [], S => some ([], S)
   | p :: ps, S => match p.tables known S with
-      | some (f, S) => match runTables known ps S with
+      | some (f, S) => if !S.small then none else match runTables known ps S with
           | some (g, S) => some (f ++ g, S)
           | none => none
       | none => none

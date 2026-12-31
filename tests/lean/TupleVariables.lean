@@ -212,7 +212,7 @@ def third (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
 }
 
 example (L : RegionName) (n : Nat) : (third L n).surfaceBody = [
-    requires (.ge .nat .nil (.constNat n) (.constNat 10)),
+    requires (.constBool (decide (10 ≤ n))),
     components [("__tuple_x_0", 4), ("__tuple_x_1", 2)],
     components [("__tuple_x_0", 5), ("__tuple_x_1", 2), ("__tuple_x_2", 3)],
     storeName L "__tuple_x_2"] := rfl
@@ -231,7 +231,7 @@ abbrev storeThree (L : RegionName) : ComputeStmt :=
   .store .int [] (.region (Region.cast L) (.constNat 0)) (.alg (.castNatToInt (.constNat 3))) .none
 
 example (L : RegionName) (n : Nat) : (conflictInside L n).surfaceBody = [
-    requires (.le .nat .nil (.constNat n) (.constNat 3)),
+    requires (.constBool (decide (n < 4))),
     .assign .nat [] "p" (.alg (.programId 0)),
     components [("__tuple_x_0", 4), ("__tuple_x_1", 2)],
     .ifThen (.gt .nat .nil (.ref .nat [] "p") (.constNat 0)) [],

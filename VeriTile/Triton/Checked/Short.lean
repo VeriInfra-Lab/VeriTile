@@ -52,7 +52,7 @@ def Form.both : Form → Form → Form
   | .and p q, r => .mkAnd p (both q r)
   | p, r => .mkAnd p r
 
-/-- What `check m` needs, `none` if a loop does not come to rest. -/
+/-- What `check m` needs, `none` if a loop does not come to rest, or if a table gets too large. -/
 def formula (m : Mode) (k : Kernel) : Option Form := (residue m k).map (.under k.known)
 
 /-- What the types of Triton and those of the lowered kernel need. -/

@@ -1,4 +1,5 @@
 import VeriTile.Triton
+import VeriTile.Triton.DSL.CallSignature
 import VeriTile.Triton.DSL.StatementJitFunctions
 
 /-! The condition of a kernel that Triton rejects for some values of its constexprs is the answer
@@ -229,6 +230,58 @@ noncomputable example (L : RegionName) (r : ℝ) : ComputeKernel := triton (L : 
   if r > 0.5:
       tl.store(L, 1.5 & 1)
 }
+
+/-! ## dtype parameters -/
+
+/-- The floats that Triton cuts to 8 bits are rounded to fp32 first. -/
+def samples : List Float :=
+  let near := [1.0, 1.5, 0.1, 448.0, 449.0, 57344.0, 0.0009765625, 0.001953125, 0.0000152587890625, 3.0e-5, 1.0e-45, 7.0e-46, 1.0e-300, 3.4e38, 3.5e38, 1.0e300]
+  let steps : List UInt64 := [0, 1, 0x0fffffff, 0x10000000, 0x10000001, 0x20000000, 0x30000000]
+  near.flatMap fun x => steps.flatMap fun d => [.ofBits (x.toBits + d), .ofBits (x.toBits - d), - .ofBits (x.toBits + d)]
+
+#guard samples.all fun x => [Bool.true, Bool.false].all fun e5 =>
+  let c := DSL.Condition.inFp8 e5 (.float x.toBits)
+  DSL.Checked.answered c &&
+    DSL.Checked.literalAnswer (DSL.Checked.asked c) == some (DSL.Types.writeConstant.inFp8 e5 x)
+
+/-- The numbers of fp8e4nv and fp8e5 for which Triton compiles `tl.full([2], x, dtype=…)`. -/
+example : ([448, 256, 240, 224, 1/64, 1/512, 7/512, 9/8].all (· ∈ DSL.Checked.fp8Numbers Bool.false) &&
+    [480, 464, 1/1024, 3/1024, 17/16].all (· ∉ DSL.Checked.fp8Numbers Bool.false) &&
+    [57344, 49152, 1/16384, 1/65536, 3/65536, 5/4].all (· ∈ DSL.Checked.fp8Numbers Bool.true) &&
+    [65536, 1/131072, 9/8].all (· ∉ DSL.Checked.fp8Numbers Bool.true)) = Bool.true := by decide +kernel
+
+/-- `1.1` is no number of an 8-bit float type. -/
+example (X : RegionName) (dtype : FloatDType) :
+    (triton (X : *DTYPE) {
+      tl.store(X + tl.arange(0, 2), tl.full([2], 1.1, dtype=X.dtype.element_ty))
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (dtype ∈ [FloatDType.real, .fp32, .fp16, .bf16])) := rfl
+
+/-- `448.00001` becomes 448 in fp32, the largest number of fp8e4nv. fp8e5 has it too. The dtypes of two pointers
+decide each by itself. -/
+example (X Y : RegionName) (dtype out_dtype : FloatDType) :
+    (triton (X : *DTYPE, Y : *OUT_DTYPE) {
+      tl.store(X + tl.arange(0, 2), tl.full([2], 448.00001, dtype=X.dtype.element_ty))
+      tl.store(Y, tl.load(Y) + 1.0)
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (out_dtype ∈ [FloatDType.real, .fp32, .fp16, .bf16])) := rfl
+
+def dtypes (a b c d : FloatDType) : CallSignature where
+  pointers := [("Z", .fp32)]
+  floatingPointers := [("A", a), ("B", b), ("C", c), ("D", d)]
+
+/-- A chain of casts has a case for each choice of the dtypes. The condition is `check` itself then. -/
+def chain (Z A B C D : RegionName) (a b c d : FloatDType) : ComputeKernel := with_triton_signature (dtypes a b c d) in triton {
+  x = tl.load(Z)
+  x = x.to(A.dtype.element_ty)
+  x = x.to(B.dtype.element_ty)
+  x = x.to(C.dtype.element_ty)
+  x = x.to(D.dtype.element_ty)
+  tl.store(Z, x.to(tl.float32))
+}
+
+example (Z A B C D : RegionName) (a b c d : FloatDType) :
+    ∃ k v, ∃ _ : Decidable (DSL.Checked.Accepts (R := ℚ) k v ∧ DSL.Checked.Lowers k v),
+      (chain Z A B C D a b c d).surfaceBody.head? = some (requiresThat (DSL.Checked.Accepts k v ∧ DSL.Checked.Lowers k v)) :=
+  ⟨_, _, _, rfl⟩
 
 /-! ## Marked conditions -/
 

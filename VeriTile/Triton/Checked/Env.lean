@@ -164,19 +164,45 @@ def signless : PyExpr → Bool
   | .extremum _ a b => signless a && signless b
   | _ => true
 
+/-- The double that has the value of the nearest fp32, for a finite one. Where fp32 is infinite, it is a double from
+`2 ^ 128` on. The spacing of the smallest numbers of fp32 is left out: no 8-bit float lies there. -/
+def nearestFloat32 (bits : UInt64) : UInt64 :=
+  let (sign, size) := (bits.toNat / 2 ^ 63 * 2 ^ 63, bits.toNat % 2 ^ 63)
+  let (kept, lost) := (size / 2 ^ 29, size % 2 ^ 29)
+  let up := decide (lost > 2 ^ 28) || decide (lost = 2 ^ 28) && kept % 2 == 1
+  -- Up to `2 ^ -150` the nearest fp32 is zero.
+  .ofNat (sign + if size ≤ 873 * 2 ^ 52 then 0 else (if up then kept + 1 else kept) * 2 ^ 29)
+
+/-- A finite float of the text, or its negative. -/
+def signedLiteral : PyExpr → Bool
+  | .float bits => finite bits
+  | .neg a => signedLiteral a
+  | _ => false
+
+/-- The question as `check` asks it. Triton writes a float in fp32 before it cuts it to 8 bits. -/
+def asked : Condition → Condition
+  | .inFp8 e5 e => .inFp8 e5 (rounded e)
+  | c => c
+where
+  rounded : PyExpr → PyExpr
+    | .float bits => .float (nearestFloat32 bits)
+    | .neg a => .neg (rounded a)
+    | e => e
+
 /-- `Condition.Is` gives Python's answer to the question. What says otherwise is a number that Python rounds, or one
 that is infinite. An integer as a float is rounded too, and `Condition.Is` has that. -/
 def answered : Condition → Bool
   | .normalFloat32 (.toFloat a) | .inFp8 _ (.toFloat a) => exact a
   | .ordered (.toFloat _) | .normalFloat32 (.float _) => true
   | .ordered e => signless e && exact e
-  | .inFp8 _ _ | .computes _ => false
+  | .inFp8 _ e => signedLiteral e
+  | .computes _ => false
   | c => exact c.expr
 
 /-- The numbers of an 8-bit float type, without infinities. -/
 def fp8Numbers (e5 : Bool) : List ℚ :=
-  let (digits, low, count) : Nat × Nat × Nat := if e5 then (4, 16, 31) else (8, 10, 15)
-  let last := if e5 then 124 else 119
+  let (digits, low, count) : Nat × Nat × Nat := if e5 then (4, 16, 31) else (8, 9, 16)
+  let last := if e5 then 124 else 127
   let sizes := (List.range (count * digits + digits)).filterMap fun n =>
     if n ≥ last then none else
     let (e, m) := (n / digits, n % digits)

@@ -151,7 +151,7 @@ def ofCases {α} : Cases Reject α → W α
   | .ok a => .ok a
   | .error r => .error r
   | .ask c _ n =>
-      if answered c then .ask c fun b => ofCases (n b)
+      if answered c then .ask (asked c) fun b => ofCases (n b)
       else .error { kind := .unsupported, subject := "", reason := "the check does not compute this constant" }
   | .askDType p n => .askDType p fun d => ofCases (n d)
 

@@ -156,7 +156,10 @@ private partial def dtype : TypeRef → ReadM KExpr
   | .elementOf n => return .op .elementOf [← held n]
   | .elementOfValue e => return .op .elementOf [← expr e]
   | .value e => expr e
-  | _ => throw "this way to write a dtype"
+  | .elementOfType n => throw s!"`{n}.type.element_ty` depends on the shape"
+  | .typeOf n => throw s!"`{n}.type` depends on the shape"
+  | .ofValue e => return .op .dtypeOf [← expr e]
+  | .naturalView => return .value (.dtype .int32)
 private partial def exprs (es : List Node) : ReadM (List KExpr) := es.mapM expr
 private partial def option (e : Option Node) : ReadM KExpr := match e with
   | none => return none_
@@ -275,19 +278,23 @@ where
 private def argumentTypes (body : List (TSyntax `tritonStmt)) : ReadM (List (Var × Start) × List (TSyntax `tritonStmt)) := do
   let mut found := []
   let mut rest := []
-  let start (t : TypeRef) (f : Elem → TTy) : ReadM Start := do match t with
-    | .elem e => return .value (f e)
-    | .named n => match (reading.slots.lookup n).map given with
-        | some s => match ← s with
-            | .dtype p => return .ptr p
-            | .value (.dtype e) => return .value (f e)
-            | _ => throw "this way to write a dtype"
-        | none => throw s!"the dtype `{n}`"
-    | _ => throw "this way to write a dtype"
+  let start (t : TypeRef) (isPointer : Bool) : ReadM Start := do
+    let of (e : Elem) : Start := .value (if isPointer then .ptr e else .tensor e)
+    -- What `storage_dtype` gives for a dtype is the dtype.
+    let named (n : Name) : ReadM Start := do
+      let some slot := reading.slots.lookup n | throw s!"the dtype `{n}`"
+      match ← given slot with
+      | .value (.dtype e) => return of e
+      | .dtype p => if isPointer then return .ptr p else throw s!"an argument of the dtype `{n}`"
+      | _ => throw s!"the dtype `{n}`"
+    match t with
+    | .elem e => return of e
+    | .named n | .elementOf n => named n
+    | _ => throw "the dtype of an argument"
   for st in body do
     match viewStmt st with
-    | .ok (.pointers types) => for (n, t) in types do found := (← name n, ← start t .ptr) :: found
-    | .ok (.argument n t) => found := (← name n, ← start t .tensor) :: found
+    | .ok (.pointers types) => for (n, t) in types do found := (← name n, ← start t Bool.true) :: found
+    | .ok (.argument n t) => found := (← name n, ← start t Bool.false) :: found
     | _ => rest := st :: rest
   return (found, rest.reverse)
 

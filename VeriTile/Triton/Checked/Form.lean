@@ -135,7 +135,7 @@ def Kernel.known (k : Kernel) : Known :=
 
 def Kernel.tables (k : Kernel) : Tables := k.start.map fun p => (p.1, p.2.cases)
 
-/-- What `check m` needs. `none` if a loop does not come to rest. -/
+/-- What `check m` needs. `none` if a loop does not come to rest, or if a table gets too large. -/
 def residue (m : Mode) (k : Kernel) : Option Form := (runTables k.known (KStmt.programs m k.body) k.tables).map fun p => forms p.1
 
 /-! ## The formula says when Triton compiles the kernel -/

@@ -19,8 +19,8 @@ statement about the constants, such as `n ≤ 5`, together with a proof that thi
   the proof is `Iff.rfl`.
 - The rewrites `condition_simps` make the statement shorter.
 
-If the loops of a kernel do not come to rest, there is no formula, and the condition is `check`
-itself. Where `check` has no answer, which is mostly about a float that Python rounds, the kernel
+If the loops of a kernel do not come to rest, or a value depends on too many cases, there is no
+formula, and the condition is `check` itself. Where `check` has no answer, which is mostly about a float that Python rounds, the kernel
 keeps the condition of `Typing/Required.lean`, which has no proof. `conditionNotFromCheck` marks it.
 
 The condition is about types. Shapes are not checked.

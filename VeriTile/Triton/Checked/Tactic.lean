@@ -56,7 +56,7 @@ private unsafe def formulaUnsafe (k : Expr) : TermElabM (Option Form) :=
 /-- The formula of the kernel, as a term without `k`. -/
 elab "formula% " k:term : term => do
   let k ← instantiateMVars (← Term.elabTermEnsuringType k (mkConst ``Kernel))
-  let some φ ← formulaOf k | throwError "the loops of the kernel do not come to rest"
+  let some φ ← formulaOf k | throwError "the loops of the kernel do not come to rest, or its tables get too large"
   return toExpr φ
 
 /-- The kernel and the constants of the first `Accepts` in the goal. -/

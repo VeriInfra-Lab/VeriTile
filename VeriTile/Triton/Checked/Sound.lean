@@ -181,7 +181,31 @@ theorem clean_ok [Same α] {v : Env R} (t : Cases Reject α) : ∀ {known : Know
         · rw [value_askDType, value_askDType, pick_ok (fun d => clean (known.addDType p d) (n d))]
           exact key _ rfl
 
-theorem prune_ok {v : Env R} (t : Cases Reject α) : ∀ {a}, value v t = some a → value v (prune t) = some a := by
+theorem merge_ok [Same α] (v : Env R) (s t : Cases Reject α) : ∀ {m}, merge s t = some m →
+    ∀ {a}, value v s = some a ∨ value v t = some a → value v m = some a := by
+  fun_induction merge s t with
+  | case1 r t => intro m h a ha; cases h; simpa using ha
+  | case2 t r => intro m h a ha; cases h; simpa using ha
+  | case3 x y hs => intro m h a ha; cases h; have := Same.eq x y hs; subst this; simpa using ha
+  | case5 r f c q g yes no h1 h2 ih1 ih2 =>
+      intro m h a ha; cases h
+      simp only [value_ask] at ha ⊢
+      cases hc : v.answer c <;> simp only [hc] at ha
+      · exact ih2 (by assumption) ha
+      · exact ih1 (by assumption) ha
+  | case8 f p g a b c d e k h1 h2 h3 h4 h5 h6 i1 i2 i3 i4 i5 i6 =>
+      intro m h x hx; cases h
+      simp only [value_askDType] at hx ⊢
+      cases hc : v.dtype p <;> simp only [hc] at hx
+      · exact i1 (by assumption) hx
+      · exact i2 (by assumption) hx
+      · exact i3 (by assumption) hx
+      · exact i4 (by assumption) hx
+      · exact i5 (by assumption) hx
+      · exact i6 (by assumption) hx
+  | _ => intro m h; simp_all
+
+theorem prune_ok [Same α] {v : Env R} (t : Cases Reject α) : ∀ {a}, value v t = some a → value v (prune t) = some a := by
   induction t with
   | ok | error => intro _ h; exact h
   | ask c r n ih =>
@@ -189,11 +213,41 @@ theorem prune_ok {v : Env R} (t : Cases Reject α) : ∀ {a}, value v t = some a
       rw [value_ask] at h
       have h := ih _ h
       simp only [prune]
-      split
-      · next e hy => cases hc : v.answer c <;> rw [hc] at h; exact h; rw [hy] at h; cases h
-      · next e hn _ => cases hc : v.answer c <;> rw [hc] at h; rw [hn] at h; cases h; exact h
-      · rw [value_ask]; cases hc : v.answer c <;> rw [hc] at h <;> simpa using h
-  | askDType p n ih => intro a h; exact ih _ h
+      cases hm : merge (prune (n true)) (prune (n false)) with
+      | some m =>
+          refine merge_ok v _ _ hm ?_
+          cases hc : v.answer c <;> rw [hc] at h
+          · exact .inr h
+          · exact .inl h
+      | none =>
+          simp only [Option.getD_none, value_ask]
+          cases hc : v.answer c <;> rw [hc] at h <;> simpa using h
+  | askDType p n ih =>
+      intro x h
+      rw [value_askDType] at h
+      have h := ih _ h
+      simp only [prune]
+      generalize hm : Option.bind _ _ = m
+      cases m with
+      | none =>
+          simp only [Option.getD_none, value_askDType]
+          rw [pick_ok (fun d => prune (n d))]; exact h
+      | some m =>
+          simp only [Option.bind_eq_some_iff] at hm
+          obtain ⟨m4, ⟨m3, ⟨m2, ⟨m1, h1, h2⟩, h3⟩, h4⟩, h5⟩ := hm
+          have k5 := merge_ok v _ _ h5 (a := x)
+          have k4 := merge_ok v _ _ h4 (a := x)
+          have k3 := merge_ok v _ _ h3 (a := x)
+          have k2 := merge_ok v _ _ h2 (a := x)
+          have k1 := merge_ok v _ _ h1 (a := x)
+          simp only [Option.getD_some]
+          cases hc : v.dtype p <;> rw [hc] at h
+          · exact k5 (.inl (k4 (.inl (k3 (.inl (k2 (.inl (k1 (.inl h)))))))))
+          · exact k5 (.inl (k4 (.inl (k3 (.inl (k2 (.inl (k1 (.inr h)))))))))
+          · exact k5 (.inl (k4 (.inl (k3 (.inl (k2 (.inr h)))))))
+          · exact k5 (.inl (k4 (.inl (k3 (.inr h)))))
+          · exact k5 (.inl (k4 (.inr h)))
+          · exact k5 (.inr h)
 
 theorem paths_ok {v : Env R} (wanted : α → Bool) (t : Cases Reject α) : ∀ {a}, value v t = some a → wanted a = true →
     ∃ path ∈ paths wanted t, path.Hold v := by
@@ -1079,6 +1133,8 @@ theorem runs_sound (v : Env R) (known : Known) (hknown : known.Hold v) : ∀ (ps
       simp only [runTables] at h
       split at h
       · next f S1 h1 =>
+        split at h
+        · cases h
         split at h
         · next g S2 h2 =>
           cases h

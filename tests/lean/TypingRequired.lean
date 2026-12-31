@@ -81,8 +81,8 @@ example (d : FloatDType) (X Z : RegionName) :
       x = x.to(tl.float64)
       x = x.to(X.dtype.element_ty)
       tl.store(X, x)
-    } : ComputeKernel).surfaceBody.head? = some (requires
-      (.constBool ([FloatDType.real, .fp32, .fp16, .bf16].contains d))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat
+      (d ∈ [FloatDType.real, .fp32, .fp16, .bf16])) := rfl
 
 /-! ## Values that fail only together -/
 

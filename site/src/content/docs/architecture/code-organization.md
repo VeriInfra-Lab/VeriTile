@@ -469,7 +469,7 @@ it carries `check` and the proof, so no short condition is assumed. There are fo
 | The formula holds for all values | no condition |
 | It holds for none | the DSL rejects the kernel |
 | There is a formula | the condition is the formula, proved |
-| The table does not settle, for example with three names that change places in nested loops | the condition is `check` itself |
+| The table does not settle, for example with three names that change places in nested loops, or a name depends on more than 216 cases (a chain of casts to four dtype parameters) | the condition is `check` itself |
 
 `check` has no answer where a test needs the value of a double computed from constants (`n * 0.5 > 1.5`) or a part
 of the kernel has no data. Only then the marked condition of the walk is used. `set_option trace.triton.condition true`

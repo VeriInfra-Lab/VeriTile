@@ -368,8 +368,8 @@ example (d0 d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 : FloatDType) (X0 X1 X2 X3 X4 X5 
   tl.store(X11, tl.load(X11) + 1.0)
 }
 
--- Triton rejects this one for some pairs of dtypes that follow each other, and the test in front
--- of it names the pairs.
+-- Triton rejects this one for some pairs of dtypes that follow each other. A formula would have a
+-- case for each choice of the dtypes, so the condition is `check` itself.
 set_option maxHeartbeats 400000 in
 example (d0 d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 : FloatDType) (X0 X1 X2 X3 X4 X5 X6 X7 X8 X9 X10 X11 Z : RegionName) : ComputeKernel :=
   with_triton_signature ({

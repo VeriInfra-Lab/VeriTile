@@ -160,7 +160,7 @@ example (L : RegionName) (b : Bool) (n : Nat) :
       if (n if b else 1.5):
           tl.store(L, 1)
     } : ComputeKernel).body =
-      [requires (.constBool b), .ifThenElse (.constBool b)
+      [requires (.constBool (decide (b = Bool.true))), .ifThenElse (.constBool b)
         [.ifThen (.ne .nat .nil (.constNat n) (.constNat 0))
           [.store .int [] (.region (Region.cast L) (.constNat 0)) (.castNatToInt (.constNat 1)) .none]]
         [noExecution]] := rfl
@@ -172,16 +172,16 @@ example (L : RegionName) (n : Nat) :
       for i in tl.static_range(n):
           if i or 1.5:
               tl.store(L, 1)
-    } : ComputeKernel).body = [requires (.eq .nat .nil (.constNat n) (.constNat 0))] := rfl
+    } : ComputeKernel).body = [requires (.constBool (decide (n = 0 ∧ ∀ k < n, ¬k = 0)))] := rfl
 
 /-- The same for the condition of a choice. -/
 example (L : RegionName) (b : Bool) :
     (triton (L : *i64) { tl.store(L, 1 if b and 1.5 else 2) } : ComputeKernel).body =
-      [requires (.boolNot (.constBool b)), .ifThenElse (.constBool b) [noExecution]
+      [requires (.constBool (decide (b = Bool.false))), .ifThenElse (.constBool b) [noExecution]
         [.store .int [] (.region (Region.cast L) (.constNat 0))
           (.castNatToInt (.ite (.constBool Bool.false) (.constNat 1) (.constNat 2))) .none]] := rfl
 
-example (X : RegionName) (r : ℝ) (n : Nat) : ComputeKernel := triton (X : *fp32) {
+noncomputable example (X : RegionName) (r : ℝ) (n : Nat) : ComputeKernel := triton (X : *fp32) {
   tl.store(X, 1 if r and n else 3)
   if 1 if r and (n or 2.5) else 3:
       tl.store(X + 1, 1.0)
@@ -200,7 +200,7 @@ example (X : RegionName) (a : Int) (n : Nat) : (triton (X : *fp32, A : i32 := a)
       if not (A and n):
           tl.store(X, 1.0)
     } : ComputeKernel).surfaceBody =
-    ComputeStmt.ifThen (.lt .nat .nil (.natRequire (.eq .nat .nil (.constNat n) (.constNat 0)) (.constNat 1)) (.constNat 0)) [] :: (triton (X : *fp32, A : i32 := a) {
+    ComputeStmt.ifThen (.lt .nat .nil (.natRequire (.constBool (decide (n = 0))) (.constNat 1)) (.constNat 0)) [] :: (triton (X : *fp32, A : i32 := a) {
       tl.store(X, 1.0)
     } : ComputeKernel).surfaceBody := rfl
 
