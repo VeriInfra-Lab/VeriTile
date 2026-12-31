@@ -268,8 +268,8 @@ def bothUnknown (L : RegionName) : ComputeKernel := triton (L : *i64) {
   tl.store(L, 3)
 }
 
-/-- The inner loop leaves `s = 0`, so the second `if s > 0` is another condition
-than the first one. It is the number 0 there, and the index of the inner loop has its own name. -/
+/-- error: this loop reuses `s`, the index name of a loop around it, and one of the two is a `tl.static_range` loop. Triton then gives `s` the number of the inner loop, also in the rest of the outer one. The DSL does not follow this; use another name for one of the indices -/
+#guard_msgs (error) in
 def indexAgain (L : RegionName) : ComputeKernel := triton (L : *i64) {
   for s in tl.static_range(2):
     x = (4, 2)
@@ -277,18 +277,8 @@ def indexAgain (L : RegionName) : ComputeKernel := triton (L : *i64) {
       x = (4, 2, 3)
     for s in tl.static_range(1):
       pass
-    if s > 0:
-      tl.store(L + 1, 7)
     tl.store(L, x[-1])
 }
-
-example (L : RegionName) : (indexAgain L).surfaceBody = [
-    .forLoop "s" 2 [
-      components [("__tuple_x_0", 4), ("__tuple_x_1", 2)],
-      .ifThenElse (.gt .nat .nil (.ref .nat [] "s") (.constNat 0))
-        [components [("__tuple_x_0", 4), ("__tuple_x_1", 2), ("__tuple_x_2", 3)],
-          .forLoop "__index_s_1" 1 [], storeName L "__tuple_x_2"]
-        [.forLoop "__index_s_1" 1 [], storeName L "__tuple_x_1"]]] := rfl
 
 /-- A loop with one iteration has no second one. -/
 def once (L : RegionName) : ComputeKernel := triton (L : *i64) {

@@ -533,10 +533,10 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
       tl.store(X, x)
 }
 
-/-- An `if` that assigns the index, in a loop inside a `tl.static_range` loop over the same name. -/
+/-- An `if` that assigns the index, in a loop inside another loop over the same name. -/
 example (L : RegionName) (a : Int) (b : Bool) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   z = A - 1
-  for x in tl.static_range(1, 4):
+  for x in range(1, 4):
       for x in range(2):
           if b:
               x = z

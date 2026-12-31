@@ -105,13 +105,6 @@ partial def loopIndicesAfter (env : Env) (st : Syntax) : List (Name × Bool) :=
   after st
 where
   own : List Name := Constants.assignedNames st
-  /-- The names that `st` gives the index of a `tl.static_range` loop and nothing else: Python integers. -/
-  indices : List Name := own.filter fun name => onlyIndex name st
-  onlyIndex (name : Name) (st : Syntax) : Bool :=
-    (isStaticLoop st && st[1].getId == name || !(st.getNumArgs ≥ 2 && ((st[0].isIdent && st[0].getId == name && st[1].isAtom) ||
-      (st[0].isAtom && st[1].isIdent && st[1].getId == name)))) && st.getArgs.all (onlyIndex name)
-  inside : Env := indices.foldl (init := env) fun env name =>
-    markPythonIndex ((name.toString, .nat, SInfo.scalar, none) :: env)
   word (st : Syntax) : String :=
     if st.getNumArgs ≥ 1 && st[0].isAtom then st[0].getAtomVal.trimAscii.toString else ""
   suites (st : Syntax) : List (List Syntax) := (List.range st.getNumArgs).filterMap fun i =>
@@ -132,8 +125,8 @@ where
     else if ["if", "tl.if"].contains (word st) then
       let paths := (suites st).map afterSuite
       -- What the statement itself assigns is not in the environment.
-      let reads := st[1].find? fun part => part.isIdent && own.contains part.getId && !indices.contains part.getId
-      let decided := reads.isNone && (compileTimeConstant inside ⟨st[1]⟩ || staticConditionSyntax inside ⟨st[1]⟩)
+      let reads := st[1].find? fun part => part.isIdent && own.contains part.getId
+      let decided := reads.isNone && (compileTimeConstant env ⟨st[1]⟩ || staticConditionSyntax env ⟨st[1]⟩)
       if decided then
         paths.flatten.filter fun (name, constexpr) =>
           paths.all fun path => (path.lookup name).all (· == constexpr)

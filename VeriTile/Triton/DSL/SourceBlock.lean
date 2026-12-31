@@ -119,6 +119,7 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
   let parsed := BodyReader.ownForms own_modules% (← getEnv) (← BodyReader.read raw names)
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed
     | throwErrorAt raw "expected a complete Triton body"
+  liftMacroM <| SourceBinding.rejectReusedIndices (stmts.toList.map (·.raw))
   let stmts : Array (TSyntax `tritonStmt) :=
     ((← liftMacroM <| SourceBinding.unrollAnnotated (stmts.toList.map (·.raw))).map (⟨·⟩)).toArray
   -- A scalar of the header is a run-time argument, not the Lean value of its name.
