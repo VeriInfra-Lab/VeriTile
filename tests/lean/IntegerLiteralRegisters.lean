@@ -227,16 +227,10 @@ example (I U L : RegionName) (n : Nat) (b : Bool) :
         [.ifThenElse (.constBool b) (part second) (part third)]
     (typePerPath I U L n b).surfaceBody = [paths (·.take 1), paths (·.drop 1)] := rfl
 
-/-- What stands in place of a statement on a path that Triton rejects. -/
-def rejected : ComputeStmt :=
-  .alg (.ifThen (.lt .nat .nil (.natRequire (.constBool Bool.false) (.constNat 1)) (.constNat 0)) [])
-
-/-- The first statement that is written for each value of a condition, on the path where
-the condition holds. -/
-def whereItHolds (kernel : ComputeKernel) : Option (Op .bool [] × List ComputeStmt) :=
-  kernel.surfaceBody.findSome? fun
-    | .ifThenElse c first _ => some (c, first)
-    | _ => none
+/-- The first statement where Triton rejects the kernel for `n > 3`: the kernel has no value
+there. -/
+def atMostThree (n : Nat) : ComputeStmt :=
+  .ifThen (.lt .nat .nil (.natRequire (.le .nat .nil (.constNat n) (.constNat 3)) (.constNat 1)) (.constNat 0)) []
 
 /-- Triton rejects the loop where `n > 3` holds, and compiles it elsewhere. -/
 def carriedType (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
@@ -247,8 +241,7 @@ def carriedType (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32
   tl.store(L, x)
 }
 
-example (I L : RegionName) (n : Nat) : whereItHolds (carriedType I L n) =
-    some (.gt .nat .nil (.constNat n) (.constNat 3), [rejected]) := rfl
+example (I L : RegionName) (n : Nat) : (carriedType I L n).surfaceBody[0]? = some (atMostThree n) := rfl
 
 def undecidedInBranch (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {
   y = tl.load(I)
@@ -258,8 +251,7 @@ def undecidedInBranch (I L : RegionName) (n : Nat) : ComputeKernel := triton (I 
   tl.store(L, y)
 }
 
-example (I L : RegionName) (n : Nat) : whereItHolds (undecidedInBranch I L n) =
-    some (.gt .nat .nil (.constNat n) (.constNat 3), [rejected]) := rfl
+example (I L : RegionName) (n : Nat) : (undecidedInBranch I L n).surfaceBody[0]? = some (atMostThree n) := rfl
 
 /-- `x.to` and `x.dtype` read the variable too. -/
 def convertedPerPath (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64) {
@@ -293,8 +285,7 @@ def convertedInBranch (I U L : RegionName) (n : Nat) : ComputeKernel := triton (
   tl.store(L, x.to(tl.int64))
 }
 
-example (I U L : RegionName) (n : Nat) : whereItHolds (convertedInBranch I U L n) =
-    some (.gt .nat .nil (.constNat n) (.constNat 3), [rejected]) := rfl
+example (I U L : RegionName) (n : Nat) : (convertedInBranch I U L n).surfaceBody[0]? = some (atMostThree n) := rfl
 
 -- Triton compares the types at the tensor condition also when nothing reads the
 -- variable afterwards.
@@ -306,8 +297,7 @@ def unreadInBranch (I U L : RegionName) (n : Nat) : ComputeKernel := triton (I :
   tl.store(L, 1)
 }
 
-example (I U L : RegionName) (n : Nat) : whereItHolds (unreadInBranch I U L n) =
-    some (.gt .nat .nil (.constNat n) (.constNat 3), [rejected]) := rfl
+example (I U L : RegionName) (n : Nat) : (unreadInBranch I U L n).surfaceBody[0]? = some (atMostThree n) := rfl
 
 /-- A variable of one path only is undefined after the `if` and free for a new
 use. -/

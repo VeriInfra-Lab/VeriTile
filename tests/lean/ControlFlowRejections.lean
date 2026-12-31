@@ -81,7 +81,7 @@ def maxIndexFloat8 (X Y I : RegionName) : ComputeKernel := triton (X : *fp8e5, Y
 
 /-! ## A constexpr annotation of a name that is defined -/
 
-/-- error: `s` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
+/-- error: Triton rejects the definition of `s`: it has a value already, and a constexpr is defined once -/
 #guard_msgs (error) in
 def constexprInStaticRange (L : RegionName) : ComputeKernel := triton (L : *i64) {
   for i in tl.static_range(3):
@@ -89,14 +89,14 @@ def constexprInStaticRange (L : RegionName) : ComputeKernel := triton (L : *i64)
       tl.store(L + i, s)
 }
 
-/-- error: `n` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
+/-- error: Triton rejects the definition of `n`: it has a value already, and a constexpr is defined once -/
 #guard_msgs (error) in
 def constexprOfParameter (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   n: tl.constexpr = 3
   tl.store(L, n)
 }
 
-/-- error: `i` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
+/-- error: Triton rejects the definition of `i`: it has a value already, and a constexpr is defined once -/
 #guard_msgs (error) in
 def constexprOfIndex (L : RegionName) : ComputeKernel := triton (L : *i64) {
   for i in range(3):
@@ -104,7 +104,7 @@ def constexprOfIndex (L : RegionName) : ComputeKernel := triton (L : *i64) {
       tl.store(L, i)
 }
 
-/-- error: `s` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
+/-- error: Triton rejects the definition of `s`: it has a value already, and a constexpr is defined once -/
 #guard_msgs (error) in
 def constexprTwice (L : RegionName) : ComputeKernel := triton (L : *i64) {
   s: tl.constexpr = 3

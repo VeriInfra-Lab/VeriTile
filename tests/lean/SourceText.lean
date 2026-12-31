@@ -507,7 +507,7 @@ error: `missing` is not defined
 #guard_msgs (error, positions := true) in
 def positionAfterChanges (Y : RegionName) (n : Nat) : ComputeKernel := triton (Y : *i32) {
   partial = 1
-  if n > 1:
+  if partial > 1:
     z = 1
   elif n > partial:
     z = partial + partial + tl.load(Y +  # a comment

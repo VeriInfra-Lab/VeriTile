@@ -819,9 +819,10 @@ partial def expandTupleVariables (stx : Syntax) (index : Nat := 0) : TupleM Synt
       let targets := #[a, b] ++ more
       match ← lengthOf t with
       | some n =>
-          unless n == targets.size do
-            throw (.rejected stx s!"{targets.size} names for a tuple of {n} values: Python rejects this")
-          let values ← readSlots t n
+          -- Triton gives the names the first values, and leaves the others.
+          unless targets.size ≤ n do
+            throw (.rejected stx s!"{targets.size} names for a tuple of {n} values: Triton rejects this")
+          let values ← readSlots t targets.size
           for target in targets do unbind target
           parallel targets values
       | none =>

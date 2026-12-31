@@ -229,6 +229,7 @@ def interval : PyExpr → Interval
         | .add, _ => x.add y
         | .sub, _ => x.add y.neg
         | .mul, _ => x.mul y
+        | .and, .int n => if n ≥ 0 then ⟨some 0, some n⟩ else {}
         | .floordiv, .int n => if n > 0 then ⟨x.low.map (·.fdiv n), x.high.map (·.fdiv n)⟩ else {}
         | .mod, .int n => if n > 0 then ⟨some 0, some (n - 1)⟩ else if n < 0 then ⟨some (n + 1), some 0⟩ else {}
         | _, _ => {}
@@ -354,9 +355,11 @@ def describe : PyExpr → String
   | .toFloat a => s!"float({a.describe})"
   | .extremum largest a b => s!"{if largest then "max" else "min"}({a.describe}, {b.describe})"
 where
-  /-- An operand in parentheses, unless it is a single thing. -/
+  /-- An operand in parentheses, unless it is a single thing. The name of a constant may be a whole
+  expression, such as `q + 3`. -/
   part (e : PyExpr) (text : String) : String :=
-    if e matches .binary .. | .compare .. | .neg _ | .invert _ | .not _ then s!"({text})" else text
+    let isLong := e matches .name .. && text.contains ' '
+    if isLong || e matches .binary .. | .compare .. | .neg _ | .invert _ | .not _ then s!"({text})" else text
 
 instance : ToString PyExpr := ⟨describe⟩
 
@@ -398,6 +401,16 @@ namespace Condition
 def expr : Condition → PyExpr
   | .between e _ _ | .truth e | .normalFloat32 e | .ordered e | .inFp8 _ e | .powerOfTwo e | .computes e => e
 
+/-- The same condition about `e`. -/
+def about (e : PyExpr) : Condition → Condition
+  | .between _ low high => .between e low high
+  | .truth _ => .truth e
+  | .normalFloat32 _ => .normalFloat32 e
+  | .ordered _ => .ordered e
+  | .inFp8 e5 _ => .inFp8 e5 e
+  | .powerOfTwo _ => .powerOfTwo e
+  | .computes _ => .computes e
+
 /-- The condition as a statement, or its opposite. -/
 def describe (c : Condition) (holds : Bool := true) : String :=
   let is := if holds then "is" else "is not"
@@ -425,7 +438,8 @@ inductive Role where
   Example: the condition of an `if`. -/
   | both
   /-- The result has another type for the other answer, or is an error. The usual
-  answer is `answer`. Example: an integer fits int32. -/
+  answer is `answer`. Example: an integer fits int32. With `Fact.allAnswers` both
+  answers count, as for `both`. -/
   | expect (answer : Bool)
   deriving DecidableEq, Repr
 
@@ -568,6 +582,9 @@ inductive Fact where
   /-- The condition holds at some indices only. -/
   | mixed (condition : Condition)
   | dtype (parameter : Lean.Name) (value : FloatDType)
+  /-- This says nothing of the constants: an answer that is not the usual one counts too, such
+  as an integer that does not fit its type (`Role.expect`). -/
+  | allAnswers
   deriving DecidableEq, Hashable, Repr
 
 /-- The facts of one case, in the order in which a rule asked for them. -/

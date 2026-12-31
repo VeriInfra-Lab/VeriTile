@@ -398,17 +398,31 @@ type of an expression by the rule for its view, and `visit` the state after a
 statement. `DSL/Typing/Check.lean` reads the types of the names of the Lean context
 and throws the error at its place. `Expansion/Main.lean` calls it before the
 expansion, for `triton` and for every call form, so a kernel that Triton rejects for
-all values of its constants is rejected there and nowhere else. The walk changes
-nothing in the kernel. A kernel that fails for some values only passes, because the
-expansion does not read the types yet. Shapes are not a part of the walk: it asks
-only that a length or an axis is known while Triton compiles, and the expansion
-checks the numbers. A pointer without an element type is an error of the walk where
+all values of its constants is rejected there and nowhere else. Where Triton rejects
+the kernel for some values only, `DSL/Typing/Required.lean` writes the other values as
+the test of a `tl.__required` in front of the kernel. A second walk with these
+cases finds the arms and loops that no other case visits, and they are left out. If a case is a
+question about the index of a loop, the `tl.__required` stands in a loop with the same range.
+`DSL/Typing/LastIndex.lean` follows what the index of a `tl.static_range` loop is after the loop: a
+number, a tensor, or one of them for some constants and the other for the rest. It writes the number in the
+place of the reads and a constexpr `if` where the two cases differ, and gives the index of the
+loop another name if the register of the name is needed for something else. It throws where it does not know
+the value. A loop that reuses the index name of a loop around it does not come to it:
+`rejectReusedIndices` in `DSL/SourceBinding.lean` rejects this in the source, before helper functions are
+expanded, if one of the two is a `tl.static_range` loop. A
+rule asks about a zero divisor with `Role.divides`: the walk counts the error only for
+the condition of a kernel that has one for another reason (`Fact.allAnswers`). This is
+the one way to say that a kernel has no value for some constants: a check in the expansion
+rejects only what fails for all of them. Every other kernel stays as it is.
+Shapes are not a part of the walk: it asks only that a length or an axis is known while
+Triton compiles, and the expansion checks the numbers. A pointer without an element type is an error of the walk where
 Triton reads it in every case, and `requirePointerTypes` finds the others.
 The walk sees the text before the passes that drop something from it: the tests for
 `None` (`PythonForms.lower`), an annotation `K: tl.constexpr = …`, of which
 `tl.evaluated …` stays, and a number for an argument that a helper function does not
 read (`JitArguments.place`).
 `tests/lean/TypingWalk.lean` tests the walk.
+`tests/lean/TypingRequired.lean` tests the condition of the kernels that fail for some values.
 `tests/lean/TypingFamily.lean` tests the tables and states.
 `tests/lean/TypingView.lean` builds an example of every parser of `tritonExpr` and
 `tritonStmt` and fails if one has no view. A new parser in the form of a call needs

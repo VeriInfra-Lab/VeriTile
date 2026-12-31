@@ -186,7 +186,7 @@ def expandSignedRange (site : StatementSite) (i : Ident) (start stop stride : TS
   let bodyEnv := markSigned (indexWidth?.getD wide) bodyEnv
   let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
     site.expandStatements bodyEnv site.facts stmts.toList
-  checkLoopCarried bodyEnv loopExitEnv
+  checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
   if tensorStep then
     let nonEmpty ← `(Op.lt ComparableDType.int Broadcast.nil $start'.term $stop'.term)
     return (← `(Stmt.ifThen $nonEmpty
@@ -221,7 +221,7 @@ def expandReverseRange (site : StatementSite) (i : Ident) (start stop step : TSy
       (revName, DInfo.int, SInfo.scalar, none) :: env)
   let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
     site.expandStatements bodyEnv site.facts stmts.toList
-  checkLoopCarried bodyEnv loopExitEnv
+  checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
   -- Mirror the signed interval: j = -i runs from -start to -stop.
   -- The interpreter captures all bounds once, including for an empty loop.
   let zero ← `(Op.constInt 0)
@@ -309,7 +309,7 @@ def expandUnsignedRange? (site : StatementSite) (i : Ident) (start stop step : T
     let bodyEnv := markUnsigned width ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: site.env)
     let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
       site.expandStatements bodyEnv site.facts stmts.toList
-    checkLoopCarried bodyEnv loopExitEnv
+    checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
     return some (← `(Stmt.forRangeDyn $nameLit $first.term $last $stride.term [$algBody,*]),
       ← `(ComputeStmt.forRangeDyn $nameLit $first.term $last $stride.term [$computeBody,*]),
       site.env, bodyHasCompute)
@@ -333,7 +333,7 @@ def expandLoop (site : StatementSite) (otherwise : MacroM StatementOut) : MacroM
       -- The index is an int32 tensor, as that of `for i in range(n)`.
       let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: site.env)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← site.expandStatements bodyEnv site.facts stmts.toList
-      checkLoopCarried bodyEnv loopExitEnv
+      checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), site.env, bodyHasCompute)
   | `(tritonStmt| tl.for $i:ident in $n:num { $stmts:tritonStmt* }) => do
@@ -341,7 +341,7 @@ def expandLoop (site : StatementSite) (otherwise : MacroM StatementOut) : MacroM
       -- The index is an int32 tensor, as that of `for i in range(n)`.
       let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: site.env)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← site.expandStatements bodyEnv site.facts stmts.toList
-      checkLoopCarried bodyEnv loopExitEnv
+      checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), site.env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in range($stop:tritonExpr) { $stmts:tritonStmt* }) => do
@@ -358,7 +358,7 @@ def expandLoop (site : StatementSite) (otherwise : MacroM StatementOut) : MacroM
       withRef stop <| ensureShape SInfo.scalar stop'.shape "range stop"
       let bodyEnv := site.markRangeIndex [startExpr, stop] ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: site.env)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← site.expandStatements bodyEnv site.facts stmts.toList
-      checkLoopCarried bodyEnv loopExitEnv
+      checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
       let zero ← `(Op.constNat 0)
       let one ← `(Op.constNat 1)
       pure (← `(Stmt.forRangeDyn $nameLit $zero $stop'.term $one [$algBody,*]),
@@ -372,7 +372,7 @@ def expandLoop (site : StatementSite) (otherwise : MacroM StatementOut) : MacroM
       let nameLit ← identAsStr i
       let bodyEnv := markTensorIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: site.env)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← site.expandStatements bodyEnv site.facts stmts.toList
-      checkLoopCarried bodyEnv loopExitEnv
+      checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
       pure (← `(Stmt.forRange $nameLit $start $stop $step [$algBody,*]),
         ← `(ComputeStmt.forRange $nameLit $start $stop $step [$computeBody,*]), site.env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr) { $stmts:tritonStmt* }) => do
@@ -394,7 +394,7 @@ def expandLoop (site : StatementSite) (otherwise : MacroM StatementOut) : MacroM
       withRef stop <| ensureShape SInfo.scalar stop'.shape "range stop"
       let bodyEnv := site.markRangeIndex [start, stop] ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: site.env)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← site.expandStatements bodyEnv site.facts stmts.toList
-      checkLoopCarried bodyEnv loopExitEnv
+      checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
       let one ← `(Op.constNat 1)
       pure (← `(Stmt.forRangeDyn $nameLit $start'.term $stop'.term $one [$algBody,*]),
         ← `(ComputeStmt.forRangeDyn $nameLit $start'.term $stop'.term $one [$computeBody,*]),
@@ -446,7 +446,7 @@ def expandLoop (site : StatementSite) (otherwise : MacroM StatementOut) : MacroM
       withRef step <| ensureShape SInfo.scalar step'.shape "range step"
       let bodyEnv := site.markRangeIndex [start, stop, step] ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: site.env)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← site.expandStatements bodyEnv site.facts stmts.toList
-      checkLoopCarried bodyEnv loopExitEnv
+      checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
       pure (← `(Stmt.forRangeDyn $nameLit $start'.term $stop'.term $step'.term [$algBody,*]),
         ← `(ComputeStmt.forRangeDyn $nameLit $start'.term $stop'.term $step'.term [$computeBody,*]),
         site.env, bodyHasCompute)
@@ -454,7 +454,7 @@ def expandLoop (site : StatementSite) (otherwise : MacroM StatementOut) : MacroM
       let nameLit ← identAsStr i
       let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: site.env) (fromZero := Bool.true)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← site.expandStatements bodyEnv site.facts stmts.toList
-      checkLoopCarried bodyEnv loopExitEnv
+      checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), site.env, bodyHasCompute)
   | `(tritonStmt| for $i:ident in tl.static_range($n:num) { $stmts:tritonStmt* }) => do
@@ -462,21 +462,21 @@ def expandLoop (site : StatementSite) (otherwise : MacroM StatementOut) : MacroM
       let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: site.env)
         (fromZero := Bool.true) (count := some n.getNat)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← site.expandStatements bodyEnv site.facts stmts.toList
-      checkLoopCarried bodyEnv loopExitEnv
+      checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), site.env, bodyHasCompute)
   | `(tritonStmt| tl.static_range $i:ident in $($start:term), $($stop:term), $($step:term) { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
       let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: site.env)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← site.expandStatements bodyEnv site.facts stmts.toList
-      checkLoopCarried bodyEnv loopExitEnv
+      checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
       pure (← `(Stmt.forRange $nameLit $start $stop $step [$algBody,*]),
         ← `(ComputeStmt.forRange $nameLit $start $stop $step [$computeBody,*]), site.env, bodyHasCompute)
   | `(tritonStmt| tl.static_range $i:ident in ascending $($start:term), $($stop:term), $($step:term) { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
       let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.int, SInfo.scalar, none) :: site.env)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← site.expandStatements bodyEnv site.facts stmts.toList
-      checkLoopCarried bodyEnv loopExitEnv
+      checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
       pure (← `(Stmt.forRangeInt $nameLit (Op.constInt $start) (Op.constInt $stop) (Op.constNat $step) [$algBody,*]),
         ← `(ComputeStmt.forRangeInt $nameLit (Op.constInt $start) (Op.constInt $stop) (Op.constNat $step)
               [$computeBody,*]),
@@ -491,7 +491,7 @@ def expandLoop (site : StatementSite) (otherwise : MacroM StatementOut) : MacroM
       let bodyEnv := markPythonIndex ((name, DInfo.int, SInfo.scalar, none) ::
         (revName, DInfo.int, SInfo.scalar, none) :: site.env)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← site.expandStatements bodyEnv site.facts stmts.toList
-      checkLoopCarried bodyEnv loopExitEnv
+      checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
       let revRef ← `(Op.ref TileDType.int [] $revNameLit)
       let idxTerm ← `(Op.sub NumericDType.int Broadcast.nil (Op.constInt 0) $revRef)
       let idxAssign ← `(Stmt.assign TileDType.int [] $nameLit $idxTerm)
@@ -506,7 +506,7 @@ def expandLoop (site : StatementSite) (otherwise : MacroM StatementOut) : MacroM
       let nameLit ← identAsStr i
       let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: site.env) (fromZero := Bool.true)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← site.expandStatements bodyEnv site.facts stmts.toList
-      checkLoopCarried bodyEnv loopExitEnv
+      checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), site.env, bodyHasCompute)
   | `(tritonStmt| tl.static_range $i:ident in $n:num { $stmts:tritonStmt* }) => do
@@ -514,7 +514,7 @@ def expandLoop (site : StatementSite) (otherwise : MacroM StatementOut) : MacroM
       let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: site.env)
         (fromZero := Bool.true) (count := some n.getNat)
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← site.expandStatements bodyEnv site.facts stmts.toList
-      checkLoopCarried bodyEnv loopExitEnv
+      checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
       pure (← `(Stmt.forLoop $nameLit $n [$algBody,*]),
         ← `(ComputeStmt.forLoop $nameLit $n [$computeBody,*]), site.env, bodyHasCompute)
   | _ => otherwise
@@ -597,7 +597,7 @@ def expandControlFlow (site : StatementSite) : MacroM StatementOut := do
         (site.env.find? (·.1 == name)).any (·.2.1 == .blockPtr)
       let env := carried.foldl markLostBlockPointer site.env
       let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← site.expandStatements env site.facts stmts.toList
-      checkLoopCarried env loopExitEnv
+      checkLoopCarried none env loopExitEnv
       pure (← `(Stmt.whileLoop $cond'.term [$algBody,*]),
         ← `(ComputeStmt.whileLoop $cond'.term [$computeBody,*]), env, bodyHasCompute)
   | `(tritonStmt| return) =>

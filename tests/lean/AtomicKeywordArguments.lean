@@ -179,17 +179,16 @@ def maxMaskedByKnownAnd (O : RegionName) (n : Nat) (a : Int) : ComputeKernel := 
 }
 
 -- Triton rejects this kernel for `n > 3`, where the mask is `True`. There it has no
--- value: the required condition of the first branch is false.
+-- value: the required condition in front of it is false.
 def addMaskedByChoice (O : RegionName) (n : Nat) (a : Int) : ComputeKernel := triton (O : *i32, A : i32 := a) {
   c = A > 1
   tl.atomic_add(O, 1, mask=(True if n > 3 else c))
 }
 
 example (O : RegionName) (n : Nat) (a : Int) :
-    ((addMaskedByChoice O n a).surfaceBody[2]?.map fun s =>
-      match s with | .ifThenElse c rejected _ => some (c, rejected) | _ => none) =
-    some (some (.gt .nat .nil (.constNat n) (.constNat 3),
-      [.alg (.ifThen (.lt .nat .nil (.natRequire (.constBool Bool.false) (.constNat 1)) (.constNat 0)) [])])) := rfl
+    (addMaskedByChoice O n a).surfaceBody[0]? =
+      some (.ifThen (.lt .nat .nil
+        (.natRequire (.le .nat .nil (.constNat n) (.constNat 3)) (.constNat 1)) (.constNat 0)) []) := rfl
 
 /-- error: Triton rejects tl.atomic_max at a pointer to fp32 with mask=the Python bool `b`: at a tensor of pointers the mask must be an int1 tensor -/
 #guard_msgs in

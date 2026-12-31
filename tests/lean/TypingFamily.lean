@@ -169,7 +169,7 @@ def bad (reason : String) (facts : Facts) (s : TypeState) : TypeState := s.check
 /-- `if test: yes else: no`. -/
 def when_ (test : Result Typed) (yes : Facts → TypeState → TypeState) (no : Facts → TypeState → TypeState := fun _ s => s)
     (facts : Facts := []) (s : TypeState := {}) : TypeState :=
-  s.visitIf facts .missing test fun truth => if truth then yes else no
+  s.visitIf facts .missing test fun _ truth => if truth then yes else no
 
 def show_ (s : TypeState) (name : Lean.Name) : List String := (s.slot name).leaves.map fun (_, slot) => match slot with
   | .unbound => "-"

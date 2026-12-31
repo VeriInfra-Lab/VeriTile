@@ -3,7 +3,7 @@ import VeriTile.Triton.DSL.Syntax
 /-! `name: tl.constexpr = value`, in a handwritten and in a pasted body.
 
 Which names have such an annotation, and what its value may read. That the name
-is not defined already is checked by `SourceBinding.checkConstexprs`. -/
+is not defined already is checked by the walk (`Typing/Walk.lean`). -/
 namespace VeriTile.Triton.DSL.ConstexprAnnotations
 open Lean
 

@@ -181,7 +181,7 @@ def annotatedFromIndex (L : RegionName) : ComputeKernel := triton (L : *i64) {
       tl.store(L, s)
 }
 
-/-- error: `s` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
+/-- error: Triton rejects the definition of `s`: it has a value already, and a constexpr is defined once -/
 #guard_msgs (error) in
 def annotatedTwice (L : RegionName) : ComputeKernel := triton (L : *i64) {
   for i in tl.static_range(2):
@@ -189,7 +189,7 @@ def annotatedTwice (L : RegionName) : ComputeKernel := triton (L : *i64) {
       tl.store(L, s)
 }
 
-/-- error: `s` is already defined here, by an earlier statement or iteration or as an argument; Triton rejects a constexpr annotation there -/
+/-- error: Triton rejects the definition of `s`: it has a value already, and a constexpr is defined once -/
 #guard_msgs (error) in
 def annotatedOnBothPaths (L : RegionName) : ComputeKernel := triton (L : *i64) {
   for i in tl.static_range(2):

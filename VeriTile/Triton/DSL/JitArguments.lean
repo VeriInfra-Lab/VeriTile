@@ -105,12 +105,18 @@ private def operation? : String → Option String
   | "+=" => some "+" | "-=" => some "-" | "*=" => some "*" | "/=" => some "/" | ">>=" => some ">>"
   | _ => none
 
-/-- The names that the caller annotates as constexprs: `s: tl.constexpr = 3`.
-Triton passes such a name to a helper function as the number it is. -/
-partial def annotated (statements : List Syntax) : List Name :=
-  statements.flatMap fun st =>
-    if SourceBinding.isConstexprAnnotation st then [st[0].getId.eraseMacroScopes]
-    else (SourceBinding.suites st).flatMap annotated
+/-- The names that the caller annotates as constexprs: `s: tl.constexpr = 3`, and the indices of
+its `tl.static_range` loops. Triton passes such a name to a helper function as the number it is.
+If an index has another value too, the function reads the name itself, and the caller says there
+what it is (`Typing/LastIndex.lean`). -/
+partial def annotated (statements : List Syntax) : List Name := statements.flatMap fun st =>
+  if SourceBinding.isConstexprAnnotation st then [st[0].getId.eraseMacroScopes]
+  else
+    let body := SourceBinding.suites st
+    -- An index that its loop always assigns is a tensor after it.
+    let index := (SourceBinding.loopIndex? st).toList.filter fun name =>
+      SourceBinding.isStaticRange st && !body.any (SourceBinding.alwaysAssigns name)
+    index.map (·.eraseMacroScopes) ++ body.flatMap annotated
 
 private def assignPlace? (args : Array Syntax) : Option Nat :=
   args.findIdx? fun arg => ["=", ":="].contains (word arg) || (operation? (word arg)).isSome

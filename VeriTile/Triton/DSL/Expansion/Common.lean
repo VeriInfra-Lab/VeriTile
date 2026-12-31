@@ -1271,6 +1271,28 @@ def decidedPart (condition : Syntax) (envs : List Env) (own : Bool) (base env : 
     let name := (entry.1.splitOn ": ").getLastD ""
     (envs.any fun env => (undecidedConditions env name).contains condition) == own) ++ base
 
+/-- The message with which a loop asks that a variable it carries be held as
+a signed integer before the loop: the variable is a natural-number register
+there and the body assigns it a signed value of the same Triton type. -/
+def loopSignedCarryPrefix : String := "__loop_signed_carry:"
+
+/-- The message with which a loop says that its body assigns a natural-number
+register of a signed Triton type (`tl.program_id`, an index) to a variable that
+it carries as a signed integer: the assignments are then written with the
+conversion that keeps the value. -/
+def loopNaturalValuePrefix : String := "__loop_natural_value:"
+
+/-- The message of the internal exception a runtime `if` raises when one path
+assigns a signed int32 value to a variable that is a natural int32 value
+before the `if` and the other path leaves it alone. `expandStmts` converts the
+variable before the `if`; in Triton both are the same integer type. -/
+def branchSignedCarryPrefix : String := "__branch_signed_carry:"
+
+/-- The message asks that a variable be held in another register of the same Triton type. This
+is for the whole statement, also if the request comes from one value of a condition. -/
+def asksForRegister (message : String) : Bool :=
+  [loopSignedCarryPrefix, loopNaturalValuePrefix, branchSignedCarryPrefix].any fun prefix' => message.startsWith prefix'
+
 /-- What a path of a compile-time condition does not allow, where the paths of a runtime
 `if` or of a loop join. The place of the error is the condition: the statement is then
 expanded once for each value of it (`expandStmts`). -/
@@ -1282,7 +1304,7 @@ def onEachPath {α : Type} (condition : Syntax) (check : Bool → MacroM α) : M
     try check holds
     catch
       | .error at' message =>
-          if message.startsWith failureOnPathPrefix then throw (.error at' message)
+          if message.startsWith failureOnPathPrefix || asksForRegister message then throw (.error at' message)
           else throw (.error condition (failureOnPathPrefix ++ message))
       | other => throw other
   return (← path Bool.true, ← path Bool.false)
@@ -1397,20 +1419,12 @@ partial def compileTimeConstant (env : Env) : TSyntax `tritonExpr → Bool
   | e => (pythonConstant? e).isSome
 
 /-- `tl.reshape(K, …)`, `K[None]` and the like on a compile-time constant do
-not compile in Triton 3.7.1; `tl.expand_dims(K, 0)` does. -/
+not compile in Triton 3.7.1; `tl.expand_dims(K, 0)` does. A choice that is one for some
+constexprs only has no value for them (`Typing/Required.lean`). -/
 partial def rejectCompileTimeConstant (env : Env) (what : String) (e : TSyntax `tritonExpr) : MacroM Unit := do
   if compileTimeConstant env e then
     Macro.throwErrorAt e (what ++ ": a compile-time constant is not a tensor; Triton rejects this. " ++
       "Assign it to a variable first")
-  if onSomePath e then
-    Macro.throwErrorAt e (what ++ ": this is a compile-time constant for some values of the constexprs, and " ++
-      "Triton rejects those kernels. Assign it to a variable first")
-where
-  onSomePath : TSyntax `tritonExpr → Bool
-    | `(tritonExpr| ($e:tritonExpr)) | `(tritonExpr| -$e:tritonExpr) => onSomePath e
-    | `(tritonExpr| ($a:tritonExpr if $c:tritonExpr else $b:tritonExpr)) =>
-        staticConditionSyntax env c && [a, b].any fun e => compileTimeConstant env e || onSomePath e
-    | _ => Bool.false
 
 /-- A Triton integer type, a Bool, or a Python integer, which has no type
 until it meets a tensor or is assigned. -/
@@ -2733,13 +2747,9 @@ partial def floatCondition? (env : Env) (c : TSyntax `tritonExpr) : Option Bool 
 the suites in it, which are statements of their own. -/
 partial def rejectFloatConditions (env : Env) (st : Syntax) : MacroM Unit := do
   let check (c : TSyntax `tritonExpr) : MacroM Unit := do
-    match floatCondition? env c with
-    | some Bool.false => pure ()
-    | some Bool.true =>
-        Macro.throwErrorAt c "a Python float is not a condition in Triton: `if` takes an integer, a Bool or a tensor"
-    | none =>
-        Macro.throwErrorAt c "this condition is a Python float for some values of the constexpr names in it, and \
-          Triton rejects it then; the DSL needs a condition that never is one. Write a comparison"
+    -- One that is a float for some constexprs only has no value for them (`Typing/Required.lean`).
+    if floatCondition? env c == some Bool.true then
+      Macro.throwErrorAt c "a Python float is not a condition in Triton: `if` takes an integer, a Bool or a tensor"
   if st.getNumArgs ≥ 2 && st[0].isAtom && ["if", "tl.if"].contains st[0].getAtomVal.trimAscii.toString then
     check ⟨st[1]⟩
   if let `(tritonExpr| ($_:tritonExpr if $c:tritonExpr else $_:tritonExpr)) := (⟨st⟩ : TSyntax `tritonExpr) then

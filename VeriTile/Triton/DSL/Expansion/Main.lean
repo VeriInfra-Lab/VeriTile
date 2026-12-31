@@ -305,10 +305,16 @@ where
 elab_rules : term
   | `(lowered_triton { $stmts:tritonStmt* }) => withPlainNames stmts fun stmts => do
       liftMacroM <| ConstexprAnnotations.check [] (stmts.map (·.raw))
+      liftMacroM <| SourceBinding.rejectReusedIndices (stmts.toList.map (·.raw))
       -- The walk sees the text before a pass puts a constant in the place of a test
       -- for `None` or of an annotated constexpr.
-      let unbound ← Walk.rejectKernel (← stmts.mapM fun st => do return ⟨← lowerConversions st.raw⟩)
-      Walk.explainingUnbound unbound do
+      let kernel ← Walk.checkKernel (← stmts.mapM fun st => do return ⟨← lowerConversions st.raw⟩)
+      Walk.explainingUnbound kernel.unbound do
+      -- The number of an index that the walk wrote is a literal like one of the text
+      -- (`foldPythonLiteralsInBlock`).
+      let stmts ← match kernel.statements with
+        | some new => liftMacroM <| new.mapM fun st => return ⟨← foldPythonLiterals st.raw⟩
+        | none => pure stmts
       let stmts ← PythonForms.lower (withoutTypeNotes stmts)
       let stmts ← liftMacroM <| lowerSplitStatements stmts
       let pointers := (stmts.toList.flatMap fun st => declaredPointerNames st.raw).map (·.getId)

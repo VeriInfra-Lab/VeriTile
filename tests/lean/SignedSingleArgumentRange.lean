@@ -43,8 +43,7 @@ def floating_rebinding (N : Int) (BLOCK : Nat) (FLAG : Bool) : ComputeKernel :=
         marker = k
   }
 
-/-- error: integer expression: a signed integer is needed here, got a float -/
-#guard_msgs in
+/-- Triton rejects the float bound, so the kernel has no value if `FLAG` holds. -/
 def branch_rebinding (N : Int) (BLOCK : Nat) (FLAG : Bool) : ComputeKernel :=
   with_triton_call signature call_args [N := N] in triton {
     bound = tl.cast(N, tl.int64)
@@ -53,6 +52,9 @@ def branch_rebinding (N : Int) (BLOCK : Nat) (FLAG : Bool) : ComputeKernel :=
     for k in range(bound):
         marker = k
   }
+
+example (N : Int) (BLOCK : Nat) (FLAG : Bool) : (branch_rebinding N BLOCK FLAG).surfaceBody[0]? = some
+    (.ifThen (.lt .nat .nil (.natRequire (.boolNot (.constBool FLAG)) (.constNat 1)) (.constNat 0)) []) := rfl
 
 #axiomsClean complete_program
 #axiomsClean natural_program

@@ -349,7 +349,7 @@ example (X G : RegionName) (c0 c1 c2 c3 c4 c5 c6 c7 c8 c9 d0 d1 d2 d3 d4 d5 d6 d
 }
 
 -- Conditions that have nothing to do with each other do not multiply, and neither do dtype
--- parameters. Each kernel here is read in a few seconds, and the limit of Lean on the time holds.
+-- parameters. Each kernel here is read in a few seconds.
 example (d0 d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 : FloatDType) (X0 X1 X2 X3 X4 X5 X6 X7 X8 X9 X10 X11 Z : RegionName) : ComputeKernel :=
   with_triton_signature ({
     pointers := [("Z", .fp32)]
@@ -368,6 +368,9 @@ example (d0 d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 : FloatDType) (X0 X1 X2 X3 X4 X5 
   tl.store(X11, tl.load(X11) + 1.0)
 }
 
+-- Triton rejects this one for some pairs of dtypes that follow each other, and the test in front
+-- of it names the pairs.
+set_option maxHeartbeats 400000 in
 example (d0 d1 d2 d3 d4 d5 d6 d7 d8 d9 d10 d11 : FloatDType) (X0 X1 X2 X3 X4 X5 X6 X7 X8 X9 X10 X11 Z : RegionName) : ComputeKernel :=
   with_triton_signature ({
     pointers := [("Z", .fp32)]
@@ -625,8 +628,8 @@ example (X I : RegionName) (A : Int) : ComputeKernel :=
 
 /-- error: `y` is not defined -/
 #guard_msgs in
-example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
-  if n > 3:
+example (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
+  if A > 3:
       tl.store(L, y + 1)
 }
 
@@ -648,8 +651,7 @@ example (X I : RegionName) : ComputeKernel := triton (X : *fp32, I : *i32) {
 }
 
 -- The call form has the same text as the block.
-/-- error: `y` gets its value inside a compile-time `if` or loop, and the DSL does not support reading it after that; assign it before the `if` or loop too -/
-#guard_msgs in
+/-- The loop runs for every `n`, and `y` is the number `n + 1` after it. -/
 example (X I : RegionName) (A : Int) (n : Nat) : ComputeKernel := with_triton_call indexed call_args [A := A] in triton {
   for y in tl.static_range(n, n + 2):
       tl.store(I + 2, y)
@@ -848,8 +850,7 @@ example (X : RegionName) : ComputeKernel := triton (X : *fp32) {
       tl.store(p[s], 1)
 }
 
-/-- error: `m` is an argument of the kernel, and a compile-time `if` or loop gives the name another value; the DSL does not support reading it after that. Use another name there -/
-#guard_msgs in
+/-- `m` keeps the value of the argument if the loop has no iteration. -/
 example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
   for m in tl.static_range(n):
       pass
@@ -857,8 +858,6 @@ example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
 }
 
 -- The loops run at least once, so the text says nothing of a path without a value.
-/-- error: `s` gets its value inside a compile-time `if` or loop, and the DSL does not support reading it after that; assign it before the `if` or loop too -/
-#guard_msgs in
 example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   if n > 0:
       for s in tl.static_range(1, n + 1):
@@ -866,8 +865,6 @@ example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
       tl.store(L, s)
 }
 
-/-- error: `s` gets its value inside a compile-time `if` or loop, and the DSL does not support reading it after that; assign it before the `if` or loop too -/
-#guard_msgs in
 example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   if n > 0:
       for s in tl.static_range(n, 0, -1):
@@ -875,8 +872,6 @@ example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
       tl.store(L, s)
 }
 
-/-- error: `s` gets its value inside a compile-time `if` or loop, and the DSL does not support reading it after that; assign it before the `if` or loop too -/
-#guard_msgs in
 example (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
   if n > 0:
       for s in tl.static_range(n, 0, -2):

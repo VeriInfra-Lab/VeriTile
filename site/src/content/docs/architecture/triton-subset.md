@@ -1828,8 +1828,8 @@ Supported stores:
   `tl.atomic_max` and `tl.atomic_min` on a scalar fp32 or fp64 pointer take a
   Python bool, such as `mask=b` or `mask=n > 3` for constexprs `b` and `n`; an
   integer is rejected there too. After `m = b` the variable `m` is a tensor, and
-  every atomic takes it. `mask=(m if n > 3 else b)` is accepted at every atomic, and
-  the kernel has no value for the `n` where Triton rejects it
+  every atomic takes it. `mask=(m if n > 3 else b)` and `mask=n > 3 and A > 0` are
+  accepted at every atomic, and the kernel has no value for the `n` where Triton rejects it
   (`tests/lean/AtomicKeywordArguments.lean`).
 - **`mask` on `tl.atomic_xchg` is accepted, with or without a returned
   value.** `tl.atomic_xchg(P, v, mask=m)` exchanges the lanes where `m`
@@ -2138,10 +2138,14 @@ Supported stores:
   the entry type before the end of the body is accepted. Triton unrolls a
   `tl.static_range` loop and accepts the change there; the DSL then expands
   the iterations when the count is a literal, and rejects the loop when the
-  count is a named constant.
+  count is a named constant. The index of a loop is not such a variable: each
+  iteration binds it anew, so the body may give it any type. A loop inside
+  the body carries it like any other variable
+  (`tests/lean/LoopCarriedVariableTypes.lean`).
 - **After a `range` loop its index is undefined.** Triton 3.7.1 leaves the
   name `ub.poison` after the loop, whatever it held before. The DSL rejects a
-  read of it until it is assigned again. A `while` loop is different: its
+  read of it until it is assigned again. If only some values of the constexprs lead to such a
+  read, the kernel has no value for these. A `while` loop is different: its
   counter is advanced by the body and keeps its final value.
 - **A loop whose step is 0 has no value.** Triton compiles `range(a, b, 0)`
   as it stands and, when `a < b`, the loop does not terminate. Loop lemmas
@@ -2681,7 +2685,7 @@ is a reason to support it.
 | A pointer variable that one path of an `if` assigns, when a loop inside that path or around the `if` assigns it too | The element type of a pointer that a loop assigns is not carried to the end of the `if`. | another name for the pointer in the loop |
 | A variable that has one type before a run-time `if`, when both paths assign it the very same value of another type, as in `if A > 0: x = y`, `else: x = y` | Triton compares the two values before the types and finds nothing that the `if` changes. The DSL knows the types of the values and not that they are one. | `x = y` without the `if`, or another name |
 | A kernel that Triton compiles only if a named integer is outside int32, as `3000000000 * tl.where(c, 2, N)`, which needs an int64 `N` | The DSL reads a named integer as int32, and such a kernel has no value for a larger one. | `tl.cast(N, tl.int64)` |
-| `if n > 5:` on a constexpr name `n`, when only one of the two paths assigns a variable that is read after the `if` | Triton compiles the path that the value of `n` selects. One Lean definition covers every value of `n`. | assign the variable before the `if` too |
+| `if n > 5:` on a constexpr name `n`, when only one of the two paths assigns a variable, a later part that not every `n` leads to reads it, and Triton compiles the kernel for some `n` with each path | Triton compiles the path that the value of `n` selects. One Lean definition covers every value of `n`. | assign the variable before the `if` too |
 | `&`, `\|` and `^` of a Python integer that may be negative and is computed from the index of a `tl.static_range` loop with a named count or more than 64 iterations | The core language has these operations on natural numbers. The DSL computes them on written numbers and constexpr names, and in a loop that it writes out. | a number as the count |
 | A read of a block pointer after a runtime `if`, when a constexpr condition inside the `if` decides whether it is made there | Triton rejects the kernel for the values of the constant that make it there and compiles it for the others. One Lean definition covers both. | read the pointer inside the `if` |
 | `return` inside a `for` or `while` loop under a constexpr condition | Triton compiles the kernel for the values of the constant that leave the `return` out, and rejects it for the others. One Lean definition covers both. | leave the `return` out |
@@ -2719,10 +2723,9 @@ One more needs a longer explanation:
   rejects for some `n` has no value for those `n`. The same holds after a
   `tl.static_range` loop, which may have no iteration.
   Where constexprs decide only some of the paths (`if n > 9 and A > 0`, or
-  `if n > 9` inside `if A > 0`), the DSL does not know whether Triton rejects the
-  kernel. It accepts the kernel, with a value also for the constants for which
-  Triton rejects it, and rejects a read of `t` that is not the same component on
-  all paths.
+  `if n > 9` inside `if A > 0`), the kernel has no value for the constants for which
+  Triton rejects it, and a read of `t` that is not the same component on all paths
+  is rejected.
   *Why:* the components of a tuple may differ in type and shape. Triton
   compiles one kernel for each value of a constant; one Lean definition
   covers every value, and the type of `t[K]` would depend on `K`.
@@ -2742,7 +2745,6 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `//` and `%` of two Bools | Arithmetic with a Bool as a number. | `.to(tl.int32)` first |
 | A Bool as a bound of `range` | A range counts with an integer. | `.to(tl.int32)` first |
 | A choice on constexprs whose values Triton gives types that differ, `tl.maximum(i, 2 if c else 0.5)`, inside the bounds of a loop | A statement is expanded once for each value, and a loop is not. | an assignment before the loop |
-| A mask of an atomic operation, a `while` condition or a value before `.to` that is a constant for some values of the constexprs: `mask=n > 3 and c`, `while x > 0 or n > 3`. The mask of `tl.atomic_max` and `tl.atomic_min` on a scalar fp32 or fp64 pointer is accepted if it is a Bool for every value | Triton rejects the kernels where `and` or `or` gives the constant `False` or `True`, and compiles the others; one Lean definition covers every value. | `(n > 3) & c`, `(x > 0) \| (n > 3)`, or an `if` on the constexprs |
 | A call of a helper function inside an expression, `tl.store(J, f(x) + 1)`, or as a statement without a result, and a `tl.store` in a helper function | A call is replaced by the statements of the function, which stand before a statement `v = f(x)`. | `v = f(x)` as a statement of its own; the store in the kernel |
 | A name of the DSL's own beside the variable that it is made for: `__tuple_t_0` beside a tuple `t` | The reader gives such names to values it holds, such as the components of a tuple. | another name |
 | `X and c`, `X or c`, `not X`, `if X:` on a pointer; `tl.to_tensor(X)`; `X.to(tl.int64)`; a pointer stored to int64 memory, `tl.store(L, X)` | A pointer is a region and an offset, not a number. | `X + i` in place |
@@ -2764,7 +2766,10 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | A call of a helper function inside a `while` or a `tl.static_range` loop; in a helper function a `return` before its end or without a value, a `while` or `tl.static_range` loop, an `assert`, `//=`, the bitwise assignments (`&=`, `<<=`) and a call of another helper | A call is replaced by the statements of the function, written once in the kernel. | the statements in the kernel |
 | `j += 1` after the loop `for j in range(n)` | The index of a finished loop has no defined value in Triton. | an assignment of `j` before it |
 | `j` after a run-time `if` that uses it as the index of a `tl.static_range` loop on both paths, where `j` was a variable before | Triton gives `j` its earlier value after the `if`, not the one that its last loop leaves. | another name for the index |
-| `x` after `for t in tl.static_range(m):` around `for x in tl.static_range(n):`, or in a later iteration, where `x` was a tensor, a float or a Bool before | It has its earlier value if `n` is 0, and an integer otherwise. | another name for the index |
+| A loop that reuses the index name of a loop around it, if one of the two is a `tl.static_range` loop: `for h in tl.static_range(n):` around `for h in tl.static_range(2):`, also with other statements between them | Triton gives `h` the number of the inner loop, also in the rest of the outer one. Which number this is can depend on every test on the way, for each iteration. The DSL would have to follow it for all values of the constexprs, and no kernel in this repository or in VeriTileBench has such a loop. Two `range` loops of one name are accepted, and so are loops after each other. The index of a loop in a helper function has a name of its own. | another name for one of the indices |
+| `j` after `for t in tl.static_range(m):` around `if t == n:` around `for j in tl.static_range(3):`, or in a later iteration, where `j` had a value before (`j = A`, `j = 7` or an earlier loop). The same where the test or the count is one that the DSL cannot compute | The iterations decide which loop gives `j` its number. The DSL writes the number in the place of the read, and has no expression for this one. | another name for the index |
+| `h` after `for h in tl.static_range(n):` with an assignment to `h` in the body (`if h > 0: h = h + 1`), where `h` was a float or a Bool before | `h` keeps the float if the loop has no iteration and is an integer otherwise. | another name for the index |
+| `j` after a run-time `if` around `for j in tl.static_range(n):`, where `j` is a tensor before the `if` for some constants and a Python integer for others. The same after an `if` that Triton decides for some constants only, as `if A > 1 and b:` | Triton makes no tensor of a number at the `if` and keeps the number from before. Whether it does this depends on the constants. | another name for the index |
 | A read of `t` that depends on the iterations of a `tl.static_range(n)` loop with a constexpr `n`: `t[0]` in the loop when an iteration makes `t` something other than a tuple, `t[-1]` after the loop when it gives `t` another length | The body is read once for every count. | a written count; another name; `t[1]` for `t[-1]` when the tuples share it |
 | `t[-1]` after more than about four `if`s on constexprs that each give `t` another length | The statements after such an `if` are repeated in both of its suites, and the DSL limits the copies. | another name on each path |
 | `t = ()`, `t = (a, (b, c))` | A tuple is one variable for each component, and a component is one value. | variables for the inner values |
@@ -2821,6 +2826,51 @@ rejected, not ignored.
   `Float/IntegerStage.lean` executes `llrint` in straight-line kernels, with
   the rounding as a parameter.
 
+### Accepted, with no value where Triton rejects them
+
+One Lean definition covers every value of the constexprs, and Triton compiles one
+kernel for each. The DSL types the kernel as Triton does for all values together
+(`DSL/Typing/Walk.lean`). It rejects the kernel if every value fails, also where no
+single error covers all values (`tl.static_assert(b)`, then `tl.static_assert(not b)`).
+If only some values fail, it accepts the text, and the kernel begins with a required
+condition, as `tl.static_assert` gives one. The condition has a value for all constants. It
+is false for the values that fail, except for the cases under
+[Accepted, although Triton rejects them](#accepted-although-triton-rejects-them), and the
+kernel has no execution then. A kernel that Triton compiles for all values has no
+such condition. Examples with a constexpr Bool `b` and a natural number `n`:
+
+- `if b: x = 1`, then a read of `x`. The kernel needs `b`.
+- `for s in tl.static_range(n): …`, then a read of `s`. The kernel needs `n != 0`, and `s` is
+  the Python integer `n - 1` there, also as an argument of a helper function. If `s` has another
+  value before the loop, or is itself a constexpr, a read after the loop gives that value for
+  `n = 0`. The DSL reads a statement twice, under an `if` on the constexprs, where `s` is a number
+  in one case and a tensor in the other (`s = A` before the loop, or `if b: s = 7` after it).
+  Where it cannot follow the number, the kernel is rejected and the message asks for another name.
+- A question about the index of a `tl.static_range(n)` loop, as in
+  `for q in tl.static_range(n): tl.static_assert(q < m)`. The first iterations are numbers in
+  the condition, and a loop of its own asks about the others. If a question about the index has
+  no such form, the condition has only the cases that fail for every answer, and an `if` or an
+  assertion in the loop keeps its own check.
+- `if n > 5 and 5 // 0:`. Python does not read the division for `n ≤ 5`, and the kernel
+  needs this. A name that the kernel never defines is such an error too, so a wrong name
+  under `if n > 5:` gives no message.
+- `mask=b and A > 0` at `tl.atomic_add`. For `b = False` the mask is the constant `False`.
+- `if A > 0: return`, then `if b: tl.static_assert(n == 3)`. Triton evaluates the assertion
+  while it compiles, so the kernel needs it also for the runs that return before.
+- `tl.static_assert(b or A > 0)`. For `b = False` the test is no Python Bool. For `b = True`
+  the assertion holds, and it is not in the kernel.
+- `for q in tl.static_range(n): …`, then `tl.store(L, q * R)`. The kernel needs `n != 0`, and
+  also that `(n - 1) * R` is an integer of 64 bits, since Triton makes a tensor of it. Once the
+  DSL gives a kernel a condition, the condition covers each number computed from constexprs that is
+  outside its type where it meets a tensor, each named zero that divides (but not in the
+  count of a `tl.static_range` loop), and each negative shift count. Python computes with integers of any size, so `(q * R) % 7` needs
+  nothing more. In a loop over `tl.static_range` the numbers of the first and the last
+  iteration count. A kernel with too many cases of such numbers has the condition without
+  them (see the limits below).
+
+An arm or a loop that Triton visits only for the values that fail is not in the kernel,
+so it need not have a term. `tests/lean/TypingRequired.lean` has these kernels.
+
 ### Accepted, although Triton rejects them
 
 - **A named integer that does not fit the tensor beside it.** For
@@ -2830,6 +2880,8 @@ rejected, not ignored.
   of `io ⊨[M] f` and `original ≡[M, R] candidate` requires that every constant
   fits (`Kernel.ConstantsFit`). Only `exec`, the evaluator with exact integers
   that the internal lemmas use, computes a value for it.
+  A kernel that has a condition for another reason has this in it too, and `exec`
+  has no value there either (see above).
   *Why:* one kernel text covers every value of `K`, so the check belongs to the
   launch and not to the text.
 - **`tl.flip` of one axis whose length is a name.** Triton does not compile it
@@ -2840,20 +2892,26 @@ rejected, not ignored.
   `strides=(b == True,)` and `shape=((n > 3),)` are Python Bools, which Triton
   rejects. The DSL reads them as 0 or 1.
   *Why:* a comparison of constants is not told from an integer there.
-- **A kernel that Triton rejects for some values of its constexprs only.** One
-  Lean definition covers every value, and Triton compiles one kernel for each.
-  The DSL types the kernel as Triton does for all values together
-  (`DSL/Typing/Walk.lean`) and rejects it if every value fails. If only some
-  fail, it accepts the text, also for these values. Examples with a constexpr
-  Bool `b` and a natural number `n`:
-  - `if b: x = 1`, then a read of `x`. For `b = False` Triton says that `x` is
-    not defined.
-  - `for i in tl.static_range(n): x = tl.load(I + i)`, then a run-time `if` that
-    makes `x` a float. For `n = 0` the loop is empty and Triton compiles it.
-  - `if n > 5 and 5 // 0:`. Python does not read the division for `n ≤ 5`.
+- **A division by a named zero, and a few cases that the condition of a kernel cannot name.**
+  A kernel that Triton rejects for some values of its constexprs has no value for these
+  (see below). Some of the cases are left:
+  - `7 // n` for `n = 0`, also in `K: tl.constexpr = 7 // n`, if nothing else in the kernel
+    fails for some constexprs only. A kernel to which the DSL gives a condition for another
+    reason has these cases in it too, except a divisor in the count of a `tl.static_range`
+    loop. A `tl.static_assert` that the kernel itself has is no such condition. A named
+    integer that does not fit the tensor beside it is the first point of this list.
+  - An error that depends on `**` or on the length of the shape of a tensor. The condition
+    then has only the cases in which the kernel fails for every value of these.
+  - A number that depends on the index of a `tl.static_range` loop with a named count and lies
+    outside 64 bits. The condition has the first and the last iteration, in loops around each
+    other those of each loop.
+  - A number outside its type and a named zero that divides, in a kernel with very many cases
+    of them, such as three names that change places in nested loops. The DSL works out the
+    types for all values of the constexprs in tables. If the tables with these numbers take more
+    than 4000 entries (`largestWork` in `DSL/Typing/Check.lean`, about two seconds), the condition
+    is made without these numbers. It still has the other values for which Triton rejects the
+    kernel. A kernel that is accepted only with these numbers in its condition is rejected then.
 
-  *Why:* the text cannot say for which values it stands. A later version gives
-  such a kernel no value where Triton rejects it.
 - **An operation that the backend of Triton does not have**, such as a cast of fp64 to
   an 8-bit float. Triton compiles a kernel that never uses the result, because it
   removes the operation. The DSL accepts such a kernel where it has a term for the

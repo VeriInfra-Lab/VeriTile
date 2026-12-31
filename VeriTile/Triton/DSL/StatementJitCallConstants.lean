@@ -159,7 +159,7 @@ private partial def shapeRanges (constants : List Name) (values : List (Name × 
 private def inlineAliases (constants : List Name) (integers : List (Name × Nat)) (body : Array (TSyntax `tritonStmt)) :
     TermElabM (Array (TSyntax `tritonStmt)) := do
   -- Validate the original scope/writes before propagating any alias.
-  let _ ← liftMacroM (RawBodyConstants.prepare constants [] body.toList)
+  let _ ← liftMacroM (RawBodyConstants.prepare constants [] [] body.toList)
   let mut values:List (Name × Syntax):=[]
   let mut out:=#[]
   for stmt in body do

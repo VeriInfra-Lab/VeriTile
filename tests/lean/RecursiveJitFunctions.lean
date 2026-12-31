@@ -60,6 +60,25 @@ theorem promoted_update {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
   simp [State.setReg]
   all_goals (funext _; simp [FP.Structural.bop, Broadcast.leftIndex, Broadcast.rightIndex])
 
+def countingSignature : CallSignature where
+  pointers := [("L",.i64)]
+
+def counting : StatementJitFunction :=
+  triton_function (a) constexpr_args [] {
+    for i in range(0,2,1):
+        a = a + i
+    return a
+  }
+
+/-- The index of a loop in a helper function has a name of its own, also where a loop around the call has the same one. -/
+example (L : RegionName) : ComputeKernel :=
+  with_triton_call countingSignature call_args [] jit_functions [f := counting] in triton {
+    for i in range(3):
+        x = tl.load(L + i)
+        x = f(x)
+        tl.store(L + i, x)
+  }
+
 theorem reject_constexpr_write (N : Int) (B : Nat) (FLAG : Bool) : True := by
   fail_if_success
     let bad : ComputeKernel :=
