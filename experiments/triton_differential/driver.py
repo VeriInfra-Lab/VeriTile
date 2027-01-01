@@ -55,7 +55,9 @@ def plan():
                 exp[key] = {k: [str(x) for x in v] for k, v in val.items()}; runs.append([name, setname, grid])
             else:
                 exp[key] = [kind, val]
-                if kind == "novalue" and "address" not in val: runs.append([name, setname, grid])
+                # An entered loop with a zero step would hang the GPU worker.
+                if kind == "novalue" and "address" not in val and val != mirror.ZERO_STEP:
+                    runs.append([name, setname, grid])
             stats[kind] = stats.get(kind, 0) + 1
             if kind not in ("ok", "any"): stats[kind + ": " + val[:50]] = stats.get(kind + ": " + val[:50], 0) + 1
     json.dump(runs, open(HERE + "/plan.json", "w")); json.dump(exp, open(HERE + "/expected.json", "w"))

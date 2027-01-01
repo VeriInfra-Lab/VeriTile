@@ -296,4 +296,18 @@ example (I Q L : RegionName) : ComputeKernel := triton (I : *i32, Q : *u64, L : 
   tl.store(p, 1)
 }
 
+/-! ## A loop over an empty range -/
+
+/-- An empty loop runs nothing, whatever its step. -/
+def emptyRange (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i32) {
+  for i in range(5, 2, n):
+    tl.store(O + i, 1)
+  tl.store(O, 2)
+}
+
+theorem emptyRange_value (n : Nat) (s : BlockState) :
+    ∃ t, exec (emptyRange "O" n).toAlgKernel s = some t ∧ t.readMemValue .int "O" 0 = 2 := by
+  kernel_simp [emptyRange]
+  exact fun h => absurd h (by decide)
+
 end VeriTile.Tests.BlockPointerStores

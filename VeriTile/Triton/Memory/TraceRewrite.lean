@@ -35,8 +35,8 @@ theorem range_congr (bounds : RegionBounds) (index : RegName) (cur stop stride :
     Stmt.forRangeTraceSafe bounds index cur stop stride lhs s ↔
       Stmt.forRangeTraceSafe bounds index cur stop stride rhs s := by
   rw [Stmt.forRangeTraceSafe, Stmt.forRangeTraceSafe]
-  by_cases hz : stride = 0
-  · simp only [hz, ↓reduceIte]
+  by_cases hz : cur < stop ∧ stride = 0
+  · simp only [hz, and_self, ↓reduceIte]
   · simp only [hz, ↓reduceIte]
     by_cases hc : cur < stop
     · simp only [hc, ↓reduceIte, hsafe, hexec]

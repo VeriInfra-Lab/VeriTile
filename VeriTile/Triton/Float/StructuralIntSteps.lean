@@ -558,7 +558,7 @@ theorem rangeSafe_mode (M : Algebra α) (m n : IntMode) (bounds : RegionName →
     (hs : rangeSafe (M.withInt m) bounds idx cur stop stride body s) :
     rangeSafe (M.withInt n) bounds idx cur stop stride body s := by
   rw [range] at h; rw [rangeSafe] at hs ⊢
-  by_cases h0 : stride = 0
+  by_cases h0 : cur < stop ∧ stride = 0
   · rw [if_pos h0]; trivial
   rw [if_neg h0] at h hs ⊢
   by_cases hc : cur < stop
@@ -578,7 +578,7 @@ theorem rangeIntSafe_mode (M : Algebra α) (m n : IntMode) (bounds : RegionName 
     (hs : rangeIntSafe (M.withInt m) bounds idx cur stop stride body s) :
     rangeIntSafe (M.withInt n) bounds idx cur stop stride body s := by
   rw [rangeInt] at h; rw [rangeIntSafe] at hs ⊢
-  by_cases h0 : stride = 0
+  by_cases h0 : cur < stop ∧ stride = 0
   · rw [if_pos h0]; trivial
   rw [if_neg h0] at h hs ⊢
   by_cases hc : cur < stop

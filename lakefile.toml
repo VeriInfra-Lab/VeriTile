@@ -231,6 +231,7 @@ globs = [
 [[lean_lib]]
 name = "CoreRegressions"
 globs = [
+  "tests.lean.TensorRangeStep",
   "tests.lean.PythonBodyParsing",
   "tests.lean.DTypeResolution",
   "tests.lean.ConditionalCast",

@@ -135,9 +135,8 @@ def tensorRangeStep (site : StatementSite) (step : TSyntax `tritonExpr) : Bool :
 /-- `tensorStep`: the step is a signed tensor, whose sign is known only when
 the kernel runs. Triton 3.7.1 emits the loop `for (i = start; i < stop;
 i += step)` for it, whatever its sign: nothing runs when `start >= stop`,
-and otherwise a step of zero or below never reaches `stop`. So the loop
-stands under `if start < stop`, and a step that is not positive has no
-value there (it is the step 0 of `forRangeInt`). -/
+and otherwise a step of zero or below never reaches `stop`. That is the step 0
+of `forRangeInt`, which a step that is not positive becomes. -/
 def expandSignedRange (site : StatementSite) (i : Ident) (start stop stride : TSyntax `tritonExpr)
     (stmts : TSyntaxArray `tritonStmt) (tensorStep : Bool := Bool.false) (indexWidth? : Option Nat := none) (env : Env := site.env) :
     MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
@@ -187,13 +186,6 @@ def expandSignedRange (site : StatementSite) (i : Ident) (start stop stride : TS
   let (algBody, computeBody, loopExitEnv, bodyHasCompute) ←
     site.expandStatements bodyEnv site.facts stmts.toList
   checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
-  if tensorStep then
-    let nonEmpty ← `(Op.lt ComparableDType.int Broadcast.nil $start'.term $stop'.term)
-    return (← `(Stmt.ifThen $nonEmpty
-          [Stmt.forRangeInt $nameLit $start'.term $stop'.term $stride'.term [$algBody,*]]),
-      ← `(ComputeStmt.ifThen $nonEmpty
-          [ComputeStmt.forRangeInt $nameLit $start'.term $stop'.term $stride'.term [$computeBody,*]]),
-      env, bodyHasCompute)
   pure (← `(Stmt.forRangeInt $nameLit $start'.term $stop'.term $stride'.term [$algBody,*]),
     ← `(ComputeStmt.forRangeInt $nameLit $start'.term $stop'.term $stride'.term [$computeBody,*]),
     env, bodyHasCompute)

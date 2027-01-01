@@ -1951,7 +1951,7 @@ def Stmt.forLoopTraceSafeR (R : MachineModel) (bounds : RegionBounds) (idx : Reg
 /-- Per-execution safety through a `forRange` unrolling. -/
 def Stmt.forRangeTraceSafeR (R : MachineModel) (bounds : RegionBounds) (idx : RegName)
     (cur stop step : Nat) (body : List Stmt) (s : BlockState) : Prop :=
-  if step = 0 then True
+  if cur < stop ∧ step = 0 then True
   else if cur < stop then
     Stmt.TraceSafeListR R bounds body (s.setReg idx .nat [] (Tile.scalar cur)) ∧
     (match stepStmtsR R body (s.setReg idx .nat [] (Tile.scalar cur)) with
@@ -1964,7 +1964,7 @@ def Stmt.forRangeTraceSafeR (R : MachineModel) (bounds : RegionBounds) (idx : Re
 
 def Stmt.forRangeIntTraceSafeR (R : MachineModel) (bounds : RegionBounds) (idx : RegName)
     (cur stop : Int) (step : Nat) (body : List Stmt) (s : BlockState) : Prop :=
-  if step = 0 then True
+  if cur < stop ∧ step = 0 then True
   else if cur < stop then
     Stmt.TraceSafeListR R bounds body (s.setReg idx .int [] (Tile.scalar cur)) ∧
     (match stepStmtsR R body (s.setReg idx .int [] (Tile.scalar cur)) with

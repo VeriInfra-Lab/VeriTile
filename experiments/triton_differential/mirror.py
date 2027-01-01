@@ -5,6 +5,7 @@ import re, itertools
 from fractions import Fraction
 class NoValue(Exception): pass          # the model gives the program no value
 class Unsupported(Exception): pass      # this evaluator does not cover the operation
+ZERO_STEP = 'zero step'                # the GPU must skip this launch
 UNDEF = None                            # a lane the model leaves undetermined (masked-off load)
 
 def parse(text):
@@ -28,23 +29,32 @@ def lst(x):
     while isinstance(x, list) and x[0] == 'List.cons': out.append(x[1]); x = x[2]
     return out
 def head(x): return x[0] if isinstance(x, list) else x
-def num(x):
+def num(x, args=None, *, real=False):
     if isinstance(x, str) and re.fullmatch(r'\d+', x): return int(x)
     h = head(x)
-    if h == 'Int.ofNat': return num(x[1])
-    if h == 'Int.negSucc': return -num(x[1]) - 1
-    if h in ('Neg.neg', 'Int.neg'): return -num(x[1])
-    if h == 'Nat.cast' or h == 'Int.cast' or h == 'IntCast.intCast' or h == 'NatCast.natCast': return num(x[1])
-    if h == 'HPow.hPow': return num(x[1]) ** num(x[2])
-    if h == 'HMul.hMul': return num(x[1]) * num(x[2])
-    if h == 'HAdd.hAdd': return num(x[1]) + num(x[2])
-    if h == 'HSub.hSub': return num(x[1]) - num(x[2])
-    if h == 'HDiv.hDiv': return Fraction(num(x[1])) / num(x[2])
+    if h == 'DSL.CallValue.integer32' or (isinstance(x, str) and x.startswith('$')):
+        name = (x[1] if h == 'DSL.CallValue.integer32' else x).lstrip('$')
+        if args is None or name not in args: raise Unsupported('argument ' + name)
+        return args[name]
+    # Resolve parameters inside the expression, e.g. Int.toNat (- -↑n).
+    def child(i): return num(x[i], args, real=real)
+    # The dump omits the type argument of HDiv.hDiv. An integer cast starts
+    # an integer subexpression even when its result is used as a real.
+    if h in ('Int.ofNat', 'Nat.cast', 'Int.cast', 'IntCast.intCast', 'NatCast.natCast'): return num(x[1], args)
+    if h == 'Int.toNat': return max(0, child(1))
+    if h == 'Int.negSucc': return -child(1) - 1
+    if h in ('Neg.neg', 'Int.neg'): return -child(1)
+    if h == 'HPow.hPow': return child(1) ** num(x[2], args)
+    if h == 'HMul.hMul': return child(1) * child(2)
+    if h == 'HAdd.hAdd': return child(1) + child(2)
+    if h == 'HSub.hSub': return child(1) - child(2)
+    if h == 'HDiv.hDiv':
+        a, b = child(1), child(2)
+        if b == 0: raise Unsupported('division by zero in a constant')
+        return Fraction(a) / b if real else a // b
     if h == 'OfScientific.ofScientific':
-        m, neg, e = num(x[1]), x[2] == 'Bool.true', num(x[3])
+        m, neg, e = child(1), x[2] == 'Bool.true', child(3)
         return Fraction(m, 10 ** e) if neg else Fraction(m * 10 ** e)
-    if h == 'DSL.CallValue.integer32': return ('ARG', x[1])
-    if isinstance(x, str) and x.startswith('$'): return ('ARG', x)
     raise Unsupported('number ' + str(x)[:60])
 
 class T:
@@ -129,13 +139,7 @@ OUTSIDE = ('outside',)                  # a lane a boundary check takes out of t
 class Machine:
     def __init__(s, mem, pid, nprog, args):
         s.mem = {k: list(v) for k, v in mem.items()}; s.regs = {'M': T((), [args['M']])}; s.pid, s.nprog, s.args = pid, nprog, args
-    def n(s, x):
-        v = num(x)
-        if isinstance(v, tuple):
-            name = v[1].lstrip('$')
-            if name not in s.args: raise Unsupported('argument ' + name)
-            return s.args[name]
-        return v
+    def n(s, x): return num(x, s.args)
     def region(s, x):
         if head(x) == 'Region.cast': x = x[1]
         if isinstance(x, str) and x.startswith('$'): return x[1:]
@@ -204,7 +208,7 @@ class Machine:
             if h == 'ComputeExpr.fma': return lift(lambda x, y, z: x * y + z, s.ev(a[3]), s.ev(a[4]), s.ev(a[5]))
             raise Unsupported(h)
         op = h[3:]
-        if op == 'const': return T((), [Fraction(s.n(a[0]))])
+        if op == 'const': return T((), [Fraction(num(a[0], s.args, real=True))])
         if op in ('constNat', 'constInt'): return T((), [s.n(a[0])])
         if op == 'ptrBase': return T((), [(s.region(a[0]), 0)])
         if op in ('ptrAdd', 'ptrAddInt', 'ptrSub'):
@@ -410,8 +414,8 @@ class Machine:
     def run(s, stmts):
         for st in stmts: s.step(st)
     def loop_ends(s, start, stop, step):
-        if step == 0: raise NoValue('zero step')
         if start < stop:
+            if step == 0: raise NoValue(ZERO_STEP)
             last = start + ((stop - 1 - start) // step) * step
             if last + step > 2 ** 31 - 1: raise NoValue('loop index leaves int32')
     def step(s, st):

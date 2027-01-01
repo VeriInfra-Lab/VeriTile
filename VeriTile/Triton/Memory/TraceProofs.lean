@@ -82,8 +82,8 @@ theorem range_safe {bounds : RegionBounds} {index : RegName} {stop stride : Nat}
     (cur : Nat) (s : BlockState) (hp : P cur s) :
     Stmt.forRangeTraceSafe bounds index cur stop stride body s := by
   rw [Stmt.forRangeTraceSafe]
-  by_cases hz : stride = 0
-  · simp only [hz, ↓reduceIte]
+  by_cases hz : cur < stop ∧ stride = 0
+  · simp only [hz, and_self, ↓reduceIte]
   · simp only [hz, ↓reduceIte]
     by_cases hc : cur < stop
     · simp only [hc, ↓reduceIte]

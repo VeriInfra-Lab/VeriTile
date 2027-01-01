@@ -34,19 +34,19 @@ theorem keeps_range_iterations :
   rw [stepForRangeAux.step_lt (by decide) (by decide), stepStmts.nil, Option.bind_some]
   rw [stepForRangeAux.step_lt (by decide) (by decide), stepStmts.nil, Option.bind_some]
   rw [stepForRangeAux.step_lt (by decide) (by decide), stepStmts.nil, Option.bind_some]
-  rw [stepForRangeAux.step_ge (by decide) (by decide)]
+  rw [stepForRangeAux.step_ge (by decide)]
   simp only [BlockState.setReg, Option.some.injEq, BlockState.mk.injEq, true_and, and_true]
   funext dtype shape name
   by_cases hn : name = "i" <;> simp [hn]
 
-/-- No body executes when the bounds are empty. A zero stride has no value:
-Triton compiles such a loop and it does not terminate. -/
+/-- No body executes when the bounds are empty, whatever the stride. Otherwise a zero
+stride has no value: Triton compiles such a loop and it does not terminate. -/
 theorem keeps_empty_and_zero_stride :
     stepForRangeAux "i" 3 3 1 missing initial = some initial ∧
+      stepForRangeAux "i" 5 2 0 missing initial = some initial ∧
       stepForRangeAux "i" 0 3 0 missing initial = none := by
-  constructor
-  · exact stepForRangeAux.step_ge (by decide) (by decide)
-  · exact stepForRangeAux.step_zero_step
+  exact ⟨stepForRangeAux.step_ge (by decide), stepForRangeAux.step_ge (by decide),
+    stepForRangeAux.step_zero_step (by decide)⟩
 
 /-- Even an empty body cannot hide a missing dynamic bound. -/
 theorem missing_dynamic_bound_fails :

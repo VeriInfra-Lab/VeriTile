@@ -9,7 +9,7 @@ theorem loop_eq_range_one {α : Type} [Inhabited α] (M : Algebra α)
     (idx : RegName) (start stop : Nat) (body : List ComputeStmt) (s : State α) :
     loop M idx start stop body s=range M idx start stop 1 body s := by
   rw [loop,range]
-  simp only [show (1:Nat)≠0 by decide,↓reduceIte]
+  simp only [show (1:Nat)≠0 by decide,and_false,↓reduceIte]
   split
   · congr 1
     funext t
@@ -24,7 +24,7 @@ theorem loopSafe_eq_rangeSafe_one {α : Type} [Inhabited α] (M : Algebra α)
     Safety.loopSafe M bounds idx start stop body s ↔
       Safety.rangeSafe M bounds idx start stop 1 body s := by
   rw [Safety.loopSafe,Safety.rangeSafe]
-  simp only [show (1:Nat)≠0 by decide,↓reduceIte]
+  simp only [show (1:Nat)≠0 by decide,and_false,↓reduceIte]
   split
   · apply and_congr_right
     intro _

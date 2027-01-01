@@ -838,8 +838,10 @@ the form written out):
   cannot follow so (`tests/lean/ReusedIndexNames.lean`, [the corner cases](#rejected-corner-cases)). All other kernels
   are as before.
 - `for i in range(a, b, -c):` counts down from `a` by `c` while the
-  index is above `b`, as Triton 3.7.1 lowers a negative constant step. A
-  bound that is a signed value (`range(pid - 1)`, an int64 sum) gives a
+  index is above `b` when `c` is a positive Python integer. Triton 3.7.1
+  checks the value of the step before reversing the bounds. For a constexpr
+  `c = 0`, the loop still tests `a < b` (`tests/lean/TensorRangeStep.lean`).
+  A bound that is a signed value (`range(pid - 1)`, an int64 sum) gives a
   signed index of the promoted type of the bounds.
 - **A step that is a tensor.** Triton counts down only for a step that is a
   negative Python integer (a written integer or a constant of the kernel).
@@ -847,8 +849,7 @@ the form written out):
   integer argument, and `-t` for any of these) it emits
   `for (i = a; i < b; i += t)` whatever the sign of `t`: nothing runs when
   `a >= b`, and otherwise a step of zero or below never reaches `b`. The DSL
-  reads it so: the loop stands under `if a < b`, and there a step that is
-  not positive has no value. `range(16, 0, -N)` for a runtime argument `N`
+  reads it so: a step that is not positive has no value when `a < b`. `range(16, 0, -N)` for a runtime argument `N`
   therefore runs nothing. On an RTX 4090 `range(0, 16, s)` with `s = 4`
   loaded from memory visits 0, 4, 8, 12; `range(16, 0, -s)`, `range(16, 0, s)`
   with `s = -4` and `range(16, 0, -N)` with `N = 4` visit nothing
@@ -2163,11 +2164,9 @@ Supported stores:
   read of it until it is assigned again. If only some values of the constexprs lead to such a
   read, the kernel has no value for these. A `while` loop is different: its
   counter is advanced by the body and keeps its final value.
-- **A loop whose step is 0 has no value.** Triton compiles `range(a, b, 0)`
-  as it stands and, when `a < b`, the loop does not terminate. Loop lemmas
-  therefore take a nonzero step. (When `a >= b` Triton runs nothing; see
-  [the unsupported list](#accepted-without-a-value-for-some-inputs) for a natural-number step
-  of 0 there.)
+- **A loop that runs with the step 0 has no value.** Triton compiles `range(a, b, 0)`
+  as it stands and, when `a < b`, the loop does not terminate. When `a >= b`,
+  a zero step leaves the loop empty and execution continues after it.
 - **A `tl.static_range` index is a Python integer.** Triton unrolls the
   loop, so `j * 0.1`, `j + 0.5` and `j / 3` are Python double arithmetic and
   the result is a Python float. The DSL computes it in double precision and
@@ -2670,7 +2669,10 @@ is a reason to support it.
 | Form | Used by | Why it is not modeled |
 |---|---|---|
 | `tl.reduce(input, axis, combine_fn)` | 3 kernels of `models/NanoGPT/Track1` | Its argument is a function the user writes, and the DSL has no functions as arguments. |
-| An integer argument without a type annotation (`def kernel(X, n)`) | most kernels | Triton types it by its value at each call (int32, int64 or uint64), so one kernel text has several typings. Write the annotation (`n: tl.int32`) and the matching type in the call signature. |
+
+One rule is the DSL's own and not a gap: an integer argument needs its type, `n: tl.int32`
+in the source and the same type in the call signature. `def kernel(X, n)` is rejected. Triton types
+such an argument by its value at each call (int32, int64 or uint64), so that text is not one kernel.
 
 ### Rejected corner cases
 
@@ -2709,6 +2711,7 @@ is a reason to support it.
 | `tl.associative_scan`, `tl.map_elementwise` | They take a function the user writes, as `tl.reduce` does. | |
 | `tl.dot_scaled` | Needs the 4-bit format `e2m1`, decoding by bits with an `e8m0` scale, and one definition of the arithmetic: Triton documents the conversion before the product as backend-dependent and experimental. | |
 | `tl.float8e4b15` | It has its own exponent bias, so its own set of representable values. A float type is a case of every definition and lemma of the library that splits on types; `tl.float8e4nv` and `tl.float8e5` were added that way, this one has not been. Triton itself rejects `tl.float8e4b8` and `tl.float8e5b16` on NVIDIA GPUs. | |
+| An operation that the backend of Triton does not have, such as a cast of fp64 to an 8-bit float, where Triton removes it: arithmetic, comparisons, scans and maxima with indices on 8-bit floats, `tl.full` with a number that the 8-bit float does not have and most casts with `fp_downcast_rounding="rtz"`, if their result is never used; and any of them whose result reaches a write but does not matter there, as the operand of `r * 0` for an integer `r` | Triton compiles the kernel because its optimizer deletes the operation. The DSL has no term for it, and keeps every operation that reaches an effect. | leave the operation out |
 | `tl.target_info` | It asks which backend is the target; the model has none to ask. | |
 | `tl.pointer_type`, `tl.pi32_t`, `tl.block_type`, `tl.constexpr_type`, `tl.tensor_descriptor`, `tl.tensor`, `tl.tuple`, `tl.slice`, `tl.void` | Type and class names. A pointer's element type is written in the header or the call signature; the others have no use inside a kernel body. | |
 
@@ -2816,21 +2819,18 @@ rejected, not ignored.
 
 ### Accepted, without a value for some inputs
 
-- **A step of 0 on an empty range.** For `range(a, b, n)` with `a >= b` and
-  a step `n` that is 0 (a constexpr too), Triton runs nothing (on an RTX
-  4090 the statements after the loop run). When `n` is a natural-number
-  value (a constexpr, a runtime argument used as the step) the loop
-  has no value in the model. A signed tensor step is read under
-  `if a < b` and agrees with Triton.
-  *Why:* the loop statements of the core language take the step first and
-  have no value at 0; their lemmas are stated for a nonzero step.
-
-- **An integer outside int32 computed from a conditional expression, as the
-  operand of an atomic** (`tl.atomic_xchg(U, -(3000000000 if b else 7))`, or
-  with a constexpr name in a branch). It has a value where it fits int32.
-  *Why:* it has the int32 type of a computed Python integer; only a choice
-  between written integers is expanded for each branch.
-
+- **Wide integers computed from a constexpr choice.** With `L` pointing to
+  int64 and `b = True`, Triton 3.7.1 stores 4000000000 at `L` for
+  `tl.atomic_xchg(L, (2000000000 if b else 7) << 1)`. The DSL keeps an
+  int32 check on the computed constant. This launch fails `Kernel.ConstantsFit`
+  and `execR` has no value. The same limitation applies to the operands
+  `max(3000000000 if b else 2, 7)` and `(3000000000 if b else 2) + True`.
+  For the shift, write `tl.atomic_xchg(L, 4000000000 if b else 14)`.
+  The DSL computes some expressions such as multiplication by 2
+  separately for each branch, but does not do so for these forms. A search
+  of VeriTileBench at `3e050ecc` found no kernel relying on this implicit
+  widening. For example, `triton_argmax` gives its shifted bounds an explicit
+  type with `tl.full`.
 - **`tl.extra.cuda.libdevice.llrint` and the bits of an fp32 tensor**
   (`x.to(tl.int32, bitcast=True)`, also to `tl.uint32`). The program keeps the
   operation, and a kernel that reaches it has no value in `io ⊨[M] f` and
@@ -2902,32 +2902,17 @@ so it need not have a term. `tests/lean/TypingRequired.lean` and
 
 ### Accepted, although Triton rejects them
 
-- **A named integer that does not fit the tensor beside it.** For
-  `tl.load(C) + K` with an int8 tensor and `K = 300`, Triton does not compile
-  the kernel. The DSL accepts the text, since `K` has no value when the kernel
-  is read. No public theorem says anything about such a `K`: a standard launch
-  of `io ⊨[M] f` and `original ≡[M, R] candidate` requires that every constant
-  fits (`Kernel.ConstantsFit`). Only `exec`, the evaluator with exact integers
-  that the internal lemmas use, computes a value for it.
-  A kernel that has a condition for another reason has this in it too, and `exec`
-  has no value there either (see above).
-  *Why:* one kernel text covers every value of `K`, so the check belongs to the
-  launch and not to the text.
 - **`tl.flip` of one axis whose length is a name.** Triton does not compile it
   for length 1. The length has no value when the kernel is read. The DSL
   rejects a written length of 1; for a name of value 1 it gives the tensor
   itself.
-- **A Bool stride or a comparison as a length of a block pointer.**
-  `strides=(b == True,)` and `shape=((n > 3),)` are Python Bools, which Triton
-  rejects. The DSL reads them as 0 or 1.
-  *Why:* a comparison of constants is not told from an integer there.
 - **A division by a named zero, and a few cases that the condition of a kernel cannot name.**
   A kernel that Triton rejects for some values of its constexprs has no value for these
   (see below). Some of the cases are left:
   - `7 // n` for `n = 0`, also in `K: tl.constexpr = 7 // n`, if nothing else in the kernel
     fails for some constexprs only. A kernel to which the DSL gives a condition for another
     reason has these cases in it too. A `tl.static_assert` that the kernel itself has is no such
-    condition. A named integer that does not fit the tensor beside it is the first point of this list. The same
+    condition. The same
     holds for each number computed from constexprs that is outside 64 bits: `x = n` for `n = 2 ** 64`.
   - Cases of a kernel with the mark `conditionNotFromCheck` only. The walk finds this condition, and it leaves out:
     an error that depends on `**` or on the length of the shape of a tensor, unless the kernel fails for
@@ -2936,17 +2921,6 @@ so it need not have a term. `tests/lean/TypingRequired.lean` and
     with them take more than 4000 entries (`largestWork` in `DSL/Typing/Check.lean`, about two seconds).
     A kernel that is accepted only with these numbers in its condition is rejected then, also where
     `check` has an answer.
-
-- **An operation that the backend of Triton does not have**, such as a cast of fp64 to
-  an 8-bit float. Triton compiles a kernel that never uses the result, because it
-  removes the operation. The DSL accepts such a kernel where it has a term for the
-  operation. It has none for arithmetic, comparisons, scans and maxima with indices on
-  8-bit floats, for `tl.full` with a number that the 8-bit float does not have, and for
-  most casts with `fp_downcast_rounding="rtz"`, and rejects these also when unused. The
-  DSL rejects every such kernel if the result reaches a write to memory or another
-  effect. An operation whose result reaches one,
-  but which Triton's optimizer removes because its value does not matter there, such as
-  the operand of `r * 0` for an integer `r`, is rejected too.
 
 ### What a theorem does not cover
 
@@ -2964,6 +2938,17 @@ so it need not have a term. `tests/lean/TypingRequired.lean` and
   `x`, `tl.cast(1e39, tl.float32)`); the model keeps the real number.
   *Why:* an operation is its exact result followed by an opaque rounding, and
   that rounding has no largest number.
+- **A named integer that does not fit the tensor beside it.** For
+  `tl.load(C) + K` with an int8 tensor and `K = 300`, Triton does not compile
+  the kernel. The DSL accepts the text, since `K` has no value when the kernel
+  is read. No public theorem says anything about such a `K`: a standard launch
+  of `io ⊨[M] f` and `original ≡[M, R] candidate` requires that every constant
+  fits (`Kernel.ConstantsFit`). Only `exec`, the evaluator with exact integers
+  that the internal lemmas use, computes a value for it.
+  A kernel that has a condition for another reason has this in it too, and `exec`
+  has no value there either (see above).
+  *Why:* one kernel text covers every value of `K`, so the check belongs to the
+  launch and not to the text.
 - **A named integer constant has type int32 unless the kernel states another
   one**, where Triton types a constant by its value: in a comparison,
   `tl.maximum`, `tl.minimum`, both branches of `tl.where`, a branch of
