@@ -1,4 +1,5 @@
 """Stepped loops in the differential interpreter and GPU launch plan."""
+from fractions import Fraction
 import json
 from pathlib import Path
 import subprocess
@@ -35,6 +36,19 @@ class DifferentialRangeTests(unittest.TestCase):
             self.assertEqual(m.n(mirror.parse(step)), -n)
             self.assertEqual(m.n(mirror.parse(f"(Int.toNat {step})")), 0)
             self.assertEqual(m.n(mirror.parse(f"(Int.toNat (Neg.neg {step}))")), n)
+
+    def test_integer_division_in_negated_step(self):
+        # Both -(n // 2) and -(n >> 1) have a natural quotient under the cast.
+        for divisor in ("2", "(HPow.hPow 2 1)"):
+            for n in (1, 3):
+                with self.subTest(divisor=divisor, n=n):
+                    m = mirror.Machine({}, 0, 1, {"M": 0, "n": n})
+                    quotient = f"(HDiv.hDiv $n {divisor})"
+                    step = f"(Neg.neg (Nat.cast {quotient}))"
+                    self.assertEqual(m.ev(mirror.parse(f"(Op.constInt {step})")).data, [-(n // 2)])
+                    self.assertEqual(m.ev(mirror.parse(f"(Op.constNat {quotient})")).data, [n // 2])
+                    self.assertEqual(m.ev(mirror.parse(f"(Op.const {quotient})")).data, [Fraction(n, 2)])
+                    self.assertEqual(m.ev(mirror.parse(f"(Op.const (Nat.cast {quotient}))")).data, [n // 2])
 
     def test_gpu_plan_skips_only_the_nonterminating_loop(self):
         with tempfile.TemporaryDirectory() as tmp:

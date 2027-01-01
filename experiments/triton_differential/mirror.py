@@ -29,7 +29,7 @@ def lst(x):
     while isinstance(x, list) and x[0] == 'List.cons': out.append(x[1]); x = x[2]
     return out
 def head(x): return x[0] if isinstance(x, list) else x
-def num(x, args=None):
+def num(x, args=None, *, real=False):
     if isinstance(x, str) and re.fullmatch(r'\d+', x): return int(x)
     h = head(x)
     if h == 'DSL.CallValue.integer32' or (isinstance(x, str) and x.startswith('$')):
@@ -37,16 +37,21 @@ def num(x, args=None):
         if args is None or name not in args: raise Unsupported('argument ' + name)
         return args[name]
     # Resolve parameters inside the expression, e.g. Int.toNat (- -↑n).
-    def child(i): return num(x[i], args)
-    if h in ('Int.ofNat', 'Nat.cast', 'Int.cast', 'IntCast.intCast', 'NatCast.natCast'): return child(1)
+    def child(i): return num(x[i], args, real=real)
+    # The dump omits the type argument of HDiv.hDiv. An integer cast starts
+    # an integer subexpression even when its result is used as a real.
+    if h in ('Int.ofNat', 'Nat.cast', 'Int.cast', 'IntCast.intCast', 'NatCast.natCast'): return num(x[1], args)
     if h == 'Int.toNat': return max(0, child(1))
     if h == 'Int.negSucc': return -child(1) - 1
     if h in ('Neg.neg', 'Int.neg'): return -child(1)
-    if h == 'HPow.hPow': return child(1) ** child(2)
+    if h == 'HPow.hPow': return child(1) ** num(x[2], args)
     if h == 'HMul.hMul': return child(1) * child(2)
     if h == 'HAdd.hAdd': return child(1) + child(2)
     if h == 'HSub.hSub': return child(1) - child(2)
-    if h == 'HDiv.hDiv': return Fraction(child(1)) / child(2)
+    if h == 'HDiv.hDiv':
+        a, b = child(1), child(2)
+        if b == 0: raise Unsupported('division by zero in a constant')
+        return Fraction(a) / b if real else a // b
     if h == 'OfScientific.ofScientific':
         m, neg, e = child(1), x[2] == 'Bool.true', child(3)
         return Fraction(m, 10 ** e) if neg else Fraction(m * 10 ** e)
@@ -203,7 +208,7 @@ class Machine:
             if h == 'ComputeExpr.fma': return lift(lambda x, y, z: x * y + z, s.ev(a[3]), s.ev(a[4]), s.ev(a[5]))
             raise Unsupported(h)
         op = h[3:]
-        if op == 'const': return T((), [Fraction(s.n(a[0]))])
+        if op == 'const': return T((), [Fraction(num(a[0], s.args, real=True))])
         if op in ('constNat', 'constInt'): return T((), [s.n(a[0])])
         if op == 'ptrBase': return T((), [(s.region(a[0]), 0)])
         if op in ('ptrAdd', 'ptrAddInt', 'ptrSub'):
