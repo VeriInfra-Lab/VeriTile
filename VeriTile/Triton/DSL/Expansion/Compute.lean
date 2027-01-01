@@ -13,6 +13,7 @@ open Lean
 namespace VeriTile.Triton.DSL
 
 def ensureComputeArithComposable (ctx : String) (e : EOut) : MacroM Unit := do
+  if let `(Op.posInf) := e.term then return
   match e.computeTerm, e.computeDType? with
   | some _, some .fp32 | some _, some .real => pure ()
   | some ce, _ =>
@@ -65,6 +66,7 @@ def valueAtShape (ctx : String) (e : EOut) (shape : SInfo) : MacroM EOut := do
   keepFloatingPrecision ctx (← coerceShape e.term e.shape shape ctx) e e.dtype shape
 
 def ensureComputeCmpComposable (ctx : String) (e : EOut) : MacroM Unit := do
+  if let `(Op.posInf) := e.term then return
   match e.computeTerm, e.computeDType? with
   | some _, some .fp32 | some _, some .real => pure ()
   | some ce, _ =>
@@ -162,13 +164,13 @@ partial def pythonFloatLiteral : TSyntax `tritonExpr → Bool
 /-- An integer value beside a Python float or an fp32 value in a comparison,
 `tl.maximum`, `tl.minimum` or `tl.where`: Triton converts the integer to fp32
 and the operation is an fp32 one. -/
-def integerBesideFP32 (integerStx : TSyntax `tritonExpr) (integer : EOut)
+def integerBesideFP32 (env : Env) (integerStx : TSyntax `tritonExpr) (integer : EOut)
     (otherStx : TSyntax `tritonExpr) (other : EOut) : MacroM Bool := do
   unless (integer.dtype == .nat || integer.dtype == .int || integer.dtype == .int32 ||
       integer.dtype == .int8) &&
-    other.dtype == .real &&
+    (other.dtype == .fp32 || other.dtype == .real &&
       (pythonFloatLiteral otherStx || (namedPythonFloat? otherStx).isSome ||
-        other.computeDType? == some .fp32) do return Bool.false
+        other.computeDType? == some .fp32 || (env.oneTypeOf? otherStx) matches some (.tensor .fp32))) do return Bool.false
   -- A Lean value written `$(c)` takes its type from the other operand.
   match integerStx with
   | `(tritonExpr| $(($_:term : Int))) => return Bool.true
@@ -1250,6 +1252,13 @@ partial def compareOperands (expandExpr : ExprExpander) (env : Env) (ctx : Strin
   if a'.dtype == .bool || b'.dtype == .bool then
     return ← compareOperands expandExpr env ctx op (← if a'.dtype == .bool then x.boolToInt32 else pure x)
       (← if b'.dtype == .bool then y.boolToInt32 else pure y)
+  -- An fp32 value that is stored as one is compared with a computed value or an integer
+  -- through its exact real value.
+  let asComputed (other e : EOut) : MacroM EOut := do
+    unless e.dtype == .fp32 && [DInfo.real, .nat, .int, .int8, .int32].contains other.dtype do return e
+    return { ← coerceFloatOperand .real e with computeDType? := some .fp32 }
+  let a' ← asComputed b' a'
+  let b' ← asComputed a' b'
   let a' ← antiquoteBesideNarrow b' a a'
   let b' ← antiquoteBesideNarrow a' b b'
   -- A bf16 or fp16 tensor beside a Python number or an fp32 tensor is compared
@@ -1265,9 +1274,9 @@ partial def compareOperands (expandExpr : ExprExpander) (env : Env) (ctx : Strin
     e.dtype == .fp32 || e.dtype == .real && (floatLiteral stx || e.computeDType? == some .fp32 ||
       (e.computeDType?.isNone && ((pythonDoubleMarker? e.term).isSome ||
         (match e.term with | `(Op.const $_) => Bool.true | _ => Bool.false))))
-  if ← integerBesideFP32 a a' b b' then
+  if ← integerBesideFP32 env a a' b b' then
     return ← again (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
-  if ← integerBesideFP32 b b' a a' then
+  if ← integerBesideFP32 env b b' a a' then
     return ← again a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
   if narrow a' && fp32Side b b' then
     return ← again (← `(tritonExpr| tl.cast($a, tl.float32))) b
@@ -1311,11 +1320,6 @@ partial def compareOperands (expandExpr : ExprExpander) (env : Env) (ctx : Strin
       pure a'
   let a' ← comparisonConstant b' a'
   let b' ← comparisonConstant a' b'
-  -- An fp32 value that is stored as one is compared with a computed value
-  -- through its exact real value.
-  let asComputed (other e : EOut) : MacroM EOut := do
-    unless e.dtype == .fp32 && other.dtype == .real do return e
-    return { ← coerceFloatOperand .real e with computeDType? := some .fp32 }
   let a' ← asComputed b' a'
   let b' ← asComputed a' b'
   if let some (a2, b2) ← convertSignedBesideUnsigned env ctx a b a' b' (minWidth := 8) then
@@ -1359,9 +1363,9 @@ partial def extremum (expandExpr : ExprExpander) (env : Env) (ctx : String) (cmp
   let signed (d : DInfo) : Bool := d == .int || d == .int8 || d == .int32
   let b' ← if signed a'.dtype then literalInIntegerContext a'.dtype b b' else pure b'
   let a' ← if signed b'.dtype then literalInIntegerContext b'.dtype a a' else pure a'
-  if pythonFloatLiteral b && (← integerBesideFP32 a a' b b') then
+  if pythonFloatLiteral b && (← integerBesideFP32 env a a' b b') then
     return ← again (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
-  if pythonFloatLiteral a && (← integerBesideFP32 b b' a a') then
+  if pythonFloatLiteral a && (← integerBesideFP32 env b b' a a') then
     return ← again a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
   let a' ← antiquoteBesideNarrow b' a a'
   let b' ← antiquoteBesideNarrow a' b b'

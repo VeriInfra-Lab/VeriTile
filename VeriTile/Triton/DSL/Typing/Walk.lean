@@ -350,12 +350,68 @@ private def effect {α} (s : TypeState) (action : Typing α) : Typing α := do
   Typing.effect do Typing.needs (← Typing.family s.control)
   Typing.effect action
 
+/-- A number that is the same for two expressions or statements with the same text. -/
+partial def textHash : Syntax → UInt64
+  | .node _ kind args => args.foldl (fun found arg => mixHash found (textHash arg)) (hash kind)
+  | .atom _ text => hash text
+  | .ident _ _ name _ => hash name
+  | .missing => 7
+
+/-- The types of the expressions in one place, by their text. -/
+structure KnownTypes where
+  ctx : Context
+  state : TypeState
+  facts : Facts
+  types : Std.HashMap UInt64 (Syntax × Result Typed) := {}
+
+/-- The places whose expressions were typed last by `withKnownTypes`, the newest first. -/
+private initialize knownTypes : IO.Ref (List KnownTypes) ← IO.mkRef []
+
+private unsafe def KnownTypes.isAt (known : KnownTypes) (ctx : Context) (s : TypeState) (facts : Facts) : Bool :=
+  ptrAddrUnsafe known.state == ptrAddrUnsafe s && ptrAddrUnsafe known.ctx == ptrAddrUnsafe ctx &&
+    ptrAddrUnsafe known.facts == ptrAddrUnsafe facts
+
+/-- `compute ()` at this point of the program. The compiler may move a pure computation to its first use, which is
+where the table is taken, and the computation reads the table. -/
+@[noinline] private def now {α : Type} (compute : Unit → α) : BaseIO α := do return compute ()
+
+private unsafe def keptTypeImpl (ctx : Context) (s : TypeState) (facts : Facts) (e : Node)
+    (compute : Unit → Result Typed) : Result Typed := unsafeBaseIO do
+  let known :: _ ← knownTypes.get | return compute ()
+  unless known.isAt ctx s facts && e.raw.getNumArgs > 1 do return compute ()
+  let key := textHash e.raw
+  if let some (text, type) := known.types[key]? then
+    if text.structEq e.raw then return type
+  let type ← now compute
+  knownTypes.modify fun
+    | known :: rest =>
+        if known.isAt ctx s facts then { known with types := known.types.insert key (e.raw, type) } :: rest else known :: rest
+    | [] => []
+  return type
+
+/-- `compute ()`, which is the type of `e`. In a place of `withKnownTypes` it is computed once. -/
+@[implemented_by keptTypeImpl]
+private def keptType (_ctx : Context) (_s : TypeState) (_facts : Facts) (_e : Node) (compute : Unit → Result Typed) :
+    Result Typed := compute ()
+
+private unsafe def withKnownTypesImpl {α : Type} (ctx : Context) (s : TypeState) (facts : Facts) (compute : Unit → α) : α :=
+  unsafeBaseIO do
+    knownTypes.modify fun known =>
+      let (here, others) := known.partition (·.isAt ctx s facts)
+      here.head?.getD { ctx, state := s, facts } :: others.take 15
+    now compute
+
+/-- `compute ()`, which types expressions in this place. The lowering asks for the type of each part of an
+expression, so the types of the parts are kept: a long condition would be typed again for each of them. -/
+@[implemented_by withKnownTypesImpl]
+def withKnownTypes {α : Type} (_ctx : Context) (_s : TypeState) (_facts : Facts) (compute : Unit → α) : α := compute ()
+
 partial def typeExpr (ctx : Context) (s : TypeState) (facts : Facts) (e : Node) : Result Typed :=
   match viewExpr e ctx.descriptors with
   | .error error => .one (.error { error, place := e.raw })
   | .ok view => typeView view
 where
-  sub (x : Node) : Result Typed := typeExpr ctx s facts x
+  sub (x : Node) : Result Typed := keptType ctx s facts x fun _ => typeExpr ctx s facts x
   run (action : Typing TTy) : Result Typed := bounded e (action.value facts e.raw)
   /-- For a value that may be one of the operands. -/
   runTyped (action : Typing Typed) : Result Typed := bounded e (action.valueTyped facts e.raw)
