@@ -165,6 +165,25 @@ example (U L : RegionName) (b : Bool) : (chosenValue U L b).surfaceBody = (trito
       tl.store(L, z // 2)
   }).surfaceBody := rfl
 
+/-- So is a number that Python computes from such a choice. -/
+def computedChoice (U I : RegionName) (b : Bool) : ComputeKernel := triton (U : *u32, I : *i32) {
+  tl.atomic_add(U + 8, -(3000000000 if b else 7))
+  v = (2000000000 if b else 7) * 2
+  tl.store(I, v)
+}
+
+example (U I : RegionName) (b : Bool) : (computedChoice U I b).surfaceBody = (triton (U : *u32, I : *i32) {
+    if b:
+      tl.atomic_add(U + 8, -3000000000)
+    else:
+      tl.atomic_add(U + 8, -7)
+    if b:
+      v = 4000000000
+    else:
+      v = 14
+    tl.store(I, v)
+  }).surfaceBody := rfl
+
 /-- The same for the atomics that convert their operand. -/
 def chosenMaximum (I U : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32, U : *u32) {
   tl.atomic_max(I + 8, 7 if b else -3000000000)

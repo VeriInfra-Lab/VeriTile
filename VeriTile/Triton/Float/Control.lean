@@ -55,15 +55,15 @@ theorem forLoop_invariant {idx : RegName} {n : Nat} {body : List ComputeStmt}
   simpa only [step] using loop_invariant M hstep 0 (Nat.zero_le _) s hs
 
 theorem range_zero (idx : RegName) (cur stop : Nat) (body : List ComputeStmt)
-    (s : State α) : range M idx cur stop 0 body s = none := by
+    (s : State α) (h : cur < stop) : range M idx cur stop 0 body s = none := by
   rw [range]
-  simp
+  simp [h]
 
 theorem range_done (idx : RegName) (cur stop stride : Nat) (body : List ComputeStmt)
-    (s : State α) (hd : stride ≠ 0) (h : stop ≤ cur) :
+    (s : State α) (h : stop ≤ cur) :
     range M idx cur stop stride body s = some s := by
   rw [range]
-  simp [hd, Nat.not_lt.mpr h]
+  simp [Nat.not_lt.mpr h]
 
 theorem range_step (idx : RegName) (cur stop stride : Nat) (body : List ComputeStmt)
     (s : State α) (hd : stride ≠ 0) (h : cur < stop) :
@@ -88,7 +88,7 @@ theorem range_invariant {idx : RegName} {stop stride : Nat} {body : List Compute
     | h k ih =>
       intro i s hk hs
       by_cases hdone : stop ≤ i
-      · exact ⟨i, s, range_done M idx i stop stride body s hd hdone, hdone, hs⟩
+      · exact ⟨i, s, range_done M idx i stop stride body s hdone, hdone, hs⟩
       · have hlt : i < stop := by omega
         obtain ⟨t, ht, hp⟩ := hstep i s hlt hs
         obtain ⟨last, u, hu, hlast, hpu⟩ := ih (stop - (i + stride)) (by omega)

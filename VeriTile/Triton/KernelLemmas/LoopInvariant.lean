@@ -155,7 +155,7 @@ theorem forRangeAux_inv
       intro cur s hk hP
       by_cases hdone : stop ≤ cur
       · refine ⟨cur, s, ?_, hdone, hP⟩
-        exact stepForRangeAux.step_ge hstep hdone
+        exact stepForRangeAux.step_ge hdone
       · have hlt : cur < stop := Nat.lt_of_not_ge hdone
         obtain ⟨s', h_body, hP'⟩ := h_step cur s hlt hP
         have hmeasure : stop - (cur + step) < k := by omega
@@ -252,7 +252,7 @@ theorem forRange_single_step
     stepStmt (.forRange idx start stop step body) s_init = some s_body := by
   rw [stepForRangeAux.forRange_unfold, stepForRangeAux.step_lt hstep hlt,
       hBody]
-  simp [Option.bind, stepForRangeAux.step_ge hstep hle]
+  simp [Option.bind, stepForRangeAux.step_ge hle]
 
 /-- Single-iteration variant for `forRangeDyn` after the dynamic bounds have
 been resolved. Use when start/stop/step come from runtime register values
@@ -276,7 +276,7 @@ theorem forRangeDyn_single_step
   simp only [Option.bind]
   show stepForRangeAux idx start stop step body s_init = some s_body
   rw [stepForRangeAux.step_lt hstep hlt, hBody]
-  simp [Option.bind, stepForRangeAux.step_ge hstep hle]
+  simp [Option.bind, stepForRangeAux.step_ge hle]
 
 /-- **Master invariant principle for dynamic `forRangeDyn`.**
 

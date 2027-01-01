@@ -3183,7 +3183,7 @@ def Stmt.forLoopTraceSafe (bounds : RegionBounds) (idx : RegName)
 /-- Per-execution safety through a `forRange` unrolling. -/
 def Stmt.forRangeTraceSafe (bounds : RegionBounds) (idx : RegName)
     (cur stop step : Nat) (body : List Stmt) (s : BlockState) : Prop :=
-  if step = 0 then True
+  if cur < stop ∧ step = 0 then True
   else if cur < stop then
     Stmt.TraceSafeList bounds body (s.setReg idx .nat [] (Tile.scalar cur)) ∧
     (match stepStmts body (s.setReg idx .nat [] (Tile.scalar cur)) with
@@ -3196,7 +3196,7 @@ def Stmt.forRangeTraceSafe (bounds : RegionBounds) (idx : RegName)
 
 def Stmt.forRangeIntTraceSafe (bounds : RegionBounds) (idx : RegName)
     (cur stop : Int) (step : Nat) (body : List Stmt) (s : BlockState) : Prop :=
-  if step = 0 then True
+  if cur < stop ∧ step = 0 then True
   else if cur < stop then
     Stmt.TraceSafeList bounds body (s.setReg idx .int [] (Tile.scalar cur)) ∧
     (match stepStmts body (s.setReg idx .int [] (Tile.scalar cur)) with

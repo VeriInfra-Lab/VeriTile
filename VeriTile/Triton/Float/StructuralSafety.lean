@@ -347,7 +347,7 @@ decreasing_by all_goals omega
 def rangeSafe {α : Type} [Inhabited α] (M : Algebra α)
     (bounds : RegionName → Nat) (idx : RegName) (cur stop stride : Nat)
     (body : List ComputeStmt) (s : State α) : Prop :=
-  if stride = 0 then True else if cur < stop then
+  if cur < stop ∧ stride = 0 then True else if cur < stop then
     traceSafeList M bounds body (s.setReg idx .nat [] (fun _ => cur)) ∧
     match run M body (s.setReg idx .nat [] (fun _ => cur)) with
     | some t => rangeSafe M bounds idx (cur + stride) stop stride body t
@@ -360,7 +360,7 @@ decreasing_by all_goals omega
 def rangeIntSafe {α : Type} [Inhabited α] (M : Algebra α)
     (bounds : RegionName → Nat) (idx : RegName) (cur stop : Int) (stride : Nat)
     (body : List ComputeStmt) (s : State α) : Prop :=
-  if stride = 0 then True else if cur < stop then
+  if cur < stop ∧ stride = 0 then True else if cur < stop then
     traceSafeList M bounds body (s.setReg idx .int [] (fun _ => cur)) ∧
     match run M body (s.setReg idx .int [] (fun _ => cur)) with
     | some t => rangeIntSafe M bounds idx (cur + stride) stop stride body t

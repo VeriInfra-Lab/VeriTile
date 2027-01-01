@@ -287,7 +287,7 @@ noncomputable def stepForRangeAux
     (idx : RegName) (cur stop step : Nat) (body : List Stmt) :
     BlockState → Option BlockState
   | s =>
-      if step = 0 then none
+      if cur < stop ∧ step = 0 then none
       else if cur < stop then
         match stepStmts body (s.setReg idx .nat [] (Tile.scalar cur)) with
         | some s' => stepForRangeAux idx (cur + step) stop step body s'
@@ -300,7 +300,7 @@ noncomputable def stepForRangeIntAux
     (idx : RegName) (cur stop : Int) (step : Nat) (body : List Stmt) :
     BlockState → Option BlockState
   | s =>
-      if step = 0 then none
+      if cur < stop ∧ step = 0 then none
       else if cur < stop then
         match stepStmts body (s.setReg idx .int [] (Tile.scalar cur)) with
         | some s' => stepForRangeIntAux idx (cur + step) stop step body s'
@@ -462,16 +462,18 @@ end stepForLoopAux
 
 namespace stepForRangeAux
 
-@[simp] theorem step_zero_step {idx} {cur stop} {body} {s} :
+/-- A loop that runs has no value with the step 0: Triton compiles it, and it does
+not terminate. An empty one runs nothing, whatever its step. -/
+@[simp] theorem step_zero_step {idx} {cur stop} {body} {s} (h : cur < stop) :
     stepForRangeAux idx cur stop 0 body s = none := by
   unfold stepForRangeAux
-  simp
+  simp [h]
 
 @[simp] theorem step_ge {idx} {cur stop step} {body} {s}
-    (hstep : step ≠ 0) (h : stop ≤ cur) :
+    (h : stop ≤ cur) :
     stepForRangeAux idx cur stop step body s = some s := by
   unfold stepForRangeAux
-  simp [hstep, Nat.not_lt.mpr h]
+  simp [Nat.not_lt.mpr h]
 
 @[simp] theorem step_lt {idx} {cur stop step} {body} {s}
     (hstep : step ≠ 0) (h : cur < stop) :
@@ -500,7 +502,7 @@ theorem step_one_iter {idx} {cur stop step} {body} {s}
   rw [step_lt hstep hlt]
   cases hbody : stepStmts body (s.setReg idx .nat [] (Tile.scalar cur))
   · simp [Option.bind]
-  · simp [Option.bind, step_ge hstep hle]
+  · simp [Option.bind, step_ge hle]
 
 @[simp] theorem forRangeDyn_unfold {idx} {start stop step} {body} {s} :
     stepStmt (.forRangeDyn idx start stop step body) s
@@ -516,16 +518,18 @@ end stepForRangeAux
 
 namespace stepForRangeIntAux
 
-@[simp] theorem step_zero_step {idx} {cur stop} {body} {s} :
+/-- A loop that runs has no value with the step 0: Triton compiles it, and it does
+not terminate. An empty one runs nothing, whatever its step. -/
+@[simp] theorem step_zero_step {idx} {cur stop} {body} {s} (h : cur < stop) :
     stepForRangeIntAux idx cur stop 0 body s = none := by
   unfold stepForRangeIntAux
-  simp
+  simp [h]
 
 @[simp] theorem step_ge {idx} {cur stop step} {body} {s}
-    (hstep : step ≠ 0) (h : stop ≤ cur) :
+    (h : stop ≤ cur) :
     stepForRangeIntAux idx cur stop step body s = some s := by
   unfold stepForRangeIntAux
-  simp [hstep, Int.not_lt.mpr h]
+  simp [Int.not_lt.mpr h]
 
 @[simp] theorem step_lt {idx} {cur stop step} {body} {s}
     (hstep : step ≠ 0) (h : cur < stop) :
@@ -1075,20 +1079,20 @@ theorem stepForRangeAux_pid {idx : RegName} {cur stop step : Nat}
     {body : List Stmt} {s s' : BlockState}
     (h : stepForRangeAux idx cur stop step body s = some s') :
     s'.pid = s.pid := by
-  by_cases hstep : step = 0
-  · subst hstep
-    rw [stepForRangeAux.step_zero_step] at h
-    simp_all
-  · by_cases hlt : cur < stop
+  by_cases hlt : cur < stop
+  · by_cases hstep : step = 0
+    · subst hstep
+      rw [stepForRangeAux.step_zero_step hlt] at h
+      simp_all
     · rw [stepForRangeAux.step_lt hstep hlt] at h
       cases hbody : stepStmts body (s.setReg idx .nat [] (Tile.scalar cur)) <;>
         simp [hbody] at h
       rename_i mid
       exact (stepForRangeAux_pid h).trans
         ((stepStmts_pid hbody).trans (BlockState.setReg_pid s idx .nat [] (Tile.scalar cur)))
-    · have hge : stop ≤ cur := Nat.le_of_not_gt hlt
-      rw [stepForRangeAux.step_ge hstep hge] at h
-      simp_all
+  · have hge : stop ≤ cur := Nat.le_of_not_gt hlt
+    rw [stepForRangeAux.step_ge hge] at h
+    simp_all
 termination_by (sizeOf body + 1, stop - cur)
 decreasing_by all_goals (subst_vars; simp_wf; omega)
 
@@ -1096,20 +1100,20 @@ theorem stepForRangeIntAux_pid {idx : RegName} {cur stop : Int} {step : Nat}
     {body : List Stmt} {s s' : BlockState}
     (h : stepForRangeIntAux idx cur stop step body s = some s') :
     s'.pid = s.pid := by
-  by_cases hstep : step = 0
-  · subst hstep
-    rw [stepForRangeIntAux.step_zero_step] at h
-    simp_all
-  · by_cases hlt : cur < stop
+  by_cases hlt : cur < stop
+  · by_cases hstep : step = 0
+    · subst hstep
+      rw [stepForRangeIntAux.step_zero_step hlt] at h
+      simp_all
     · rw [stepForRangeIntAux.step_lt hstep hlt] at h
       cases hbody : stepStmts body (s.setReg idx .int [] (Tile.scalar cur)) <;>
         simp [hbody] at h
       rename_i mid
       exact (stepForRangeIntAux_pid h).trans
         ((stepStmts_pid hbody).trans (BlockState.setReg_pid s idx .int [] (Tile.scalar cur)))
-    · have hge : stop ≤ cur := Int.le_of_not_gt hlt
-      rw [stepForRangeIntAux.step_ge hstep hge] at h
-      simp_all
+  · have hge : stop ≤ cur := Int.le_of_not_gt hlt
+    rw [stepForRangeIntAux.step_ge hge] at h
+    simp_all
 termination_by (sizeOf body + 1, (stop - cur).toNat)
 decreasing_by all_goals (subst_vars; simp_wf; omega)
 

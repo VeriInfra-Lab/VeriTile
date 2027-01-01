@@ -17,20 +17,21 @@ theorem rangeInt_backend_congruence (A B : Algebra α)
       ∀ bounds, rangeIntSafe A bounds idx start stop stride code initial ↔ rangeIntSafe B bounds idx start stop stride code initial := by
   induction start using (measure (fun i : Int => (stop-i).toNat)).wf.induction generalizing initial with
   | h cur ih =>
-    by_cases zero : stride = 0
+    by_cases zero : cur < stop ∧ stride = 0
     · simp [rangeInt,rangeIntSafe_unfold,zero]
     by_cases inside : cur < stop
-    · have less : (stop-(cur+stride : Int)).toNat < (stop-cur).toNat := by omega
+    · have moves : ¬ stride = 0 := fun h => zero ⟨inside, h⟩
+      have less : (stop-(cur+stride : Int)).toNat < (stop-cur).toNat := by omega
       have next := ih (cur+stride) less
       constructor
       · rw [rangeInt,rangeInt]
-        simp only [zero,if_false,inside,if_true,runs]
+        simp only [moves,and_false,if_false,inside,if_true,runs]
         cases h : run B code (initial.setReg idx .int [] (fun _=>cur)) with
         | none => rfl
         | some t => exact (next t).1
       · intro bounds
         rw [rangeIntSafe_unfold,rangeIntSafe_unfold]
-        simp only [zero,if_false,inside,if_true,runs,safe]
+        simp only [moves,and_false,if_false,inside,if_true,runs,safe]
         cases h : run B code (initial.setReg idx .int [] (fun _=>cur)) with
         | none => rfl
         | some t => exact and_congr Iff.rfl ((next t).2 bounds)
@@ -45,20 +46,21 @@ theorem range_backend_congruence (A B : Algebra α)
       ∀ bounds, rangeSafe A bounds idx start stop stride code initial ↔ rangeSafe B bounds idx start stop stride code initial := by
   induction start using (measure (fun i : Nat => stop-i)).wf.induction generalizing initial with
   | h cur ih =>
-    by_cases zero : stride = 0
+    by_cases zero : cur < stop ∧ stride = 0
     · simp [range,rangeSafe_unfold,zero]
     by_cases inside : cur < stop
-    · have less : stop-(cur+stride) < stop-cur := by omega
+    · have moves : ¬ stride = 0 := fun h => zero ⟨inside, h⟩
+      have less : stop-(cur+stride) < stop-cur := by omega
       have next := ih (cur+stride) less
       constructor
       · rw [range,range]
-        simp only [zero,if_false,inside,if_true,runs]
+        simp only [moves,and_false,if_false,inside,if_true,runs]
         cases h : run B code (initial.setReg idx .nat [] (fun _=>cur)) with
         | none => rfl
         | some t => exact (next t).1
       · intro bounds
         rw [rangeSafe_unfold,rangeSafe_unfold]
-        simp only [zero,if_false,inside,if_true,runs,safe]
+        simp only [moves,and_false,if_false,inside,if_true,runs,safe]
         cases h : run B code (initial.setReg idx .nat [] (fun _=>cur)) with
         | none => rfl
         | some t => exact and_congr Iff.rfl ((next t).2 bounds)

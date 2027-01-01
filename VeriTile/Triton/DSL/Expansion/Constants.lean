@@ -332,15 +332,16 @@ def maxConditions : Nat := 8
 when the kernel is compiled, as a choice of the results: `(0.1 if c else 0.2) * 3` is
 `0.1 * 3 if c else 0.2 * 3`. Python computes on the numbers of the path in double
 precision before Triton gives the result a type. A condition decides all the choices
-under it together. `none` where no path computes on a written float or divides by a
-written zero: the operations on the choices then give the same numbers. -/
+under it together. `none` where no path computes on a written float, divides by a
+written zero or gives an integer outside int32, whose type is that of its value: the
+operations on the choices then give the same numbers. -/
 partial def decideChoices? (kinds : List (String × Kind)) (e : TSyntax `tritonExpr) :
     MacroM (Option (TSyntax `tritonExpr)) := do
   unless (operands? e).isSome && (← isNumber e) do return none
   let some (condition, _) ← undecided? e.raw | return none
   if (conditions e.raw).length > maxConditions then return none
-  let (results, computesFloat) ← decided condition e
-  return if computesFloat then some results else none
+  let (results, perPath) ← decided condition e
+  return if perPath then some results else none
 where
   /-- The operands of an operation on Python numbers. -/
   operands? : TSyntax `tritonExpr → Option (List (TSyntax `tritonExpr))
@@ -373,24 +374,25 @@ where
   undecided? (raw : Syntax) : MacroM (Option (TSyntax `tritonExpr × Bool)) := do
     if let some (_, c, _) := choiceParts? ⟨raw⟩ then return some (testOf c)
     raw.getArgs.toList.findSomeM? undecided?
-  /-- Whether Python computes on a written float in an expression without choices, or
-  has no value for it. -/
-  computesFloat (e : TSyntax `tritonExpr) : Bool :=
-    dividesByZero e.raw || (pythonConstant? e).any (·.1) || ((literalCondition? e).isSome &&
+  /-- Whether Python computes on a written float in an expression without choices, has
+  no value for it, or gives an integer outside int32. -/
+  ownValue (e : TSyntax `tritonExpr) : Bool :=
+    dividesByZero e.raw || (pythonConstant? e).any (fun (isFloat, value, _) =>
+      isFloat || value < -(2 ^ 31) || 2 ^ 31 ≤ value) || ((literalCondition? e).isSome &&
       ((operands? e).getD []).any fun operand => (pythonConstant? operand).any (·.1))
   decided (condition e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr × Bool) := do
     let path (holds : Bool) : MacroM (TSyntax `tritonExpr × Bool) := do
       let chosen : TSyntax `tritonExpr := ⟨← chooseUnder condition holds e.raw⟩
       match ← undecided? chosen.raw with
       | some (next, _) => decided next chosen
-      | none => return (⟨← foldPythonLiterals chosen.raw⟩, computesFloat chosen)
-    let (first, firstFloat) ← path Bool.true
-    let (second, secondFloat) ← path Bool.false
-    let anyFloat := firstFloat || secondFloat
+      | none => return (⟨← foldPythonLiterals chosen.raw⟩, ownValue chosen)
+    let (first, firstOwn) ← path Bool.true
+    let (second, secondOwn) ← path Bool.false
+    let anyOwn := firstOwn || secondOwn
     match literalCondition? first, literalCondition? second with
-    | some Bool.true, some Bool.true => return (← `(tritonExpr| true), anyFloat)
-    | some Bool.false, some Bool.false => return (← `(tritonExpr| false), anyFloat)
-    | _, _ => return (← `(tritonExpr| ($first if $condition else $second)), anyFloat)
+    | some Bool.true, some Bool.true => return (← `(tritonExpr| true), anyOwn)
+    | some Bool.false, some Bool.false => return (← `(tritonExpr| false), anyOwn)
+    | _, _ => return (← `(tritonExpr| ($first if $condition else $second)), anyOwn)
 
 /-- A comparison of written numbers, one of them a float, as `True` or `False`: Python
 compares the two as doubles. -/

@@ -707,11 +707,11 @@ partial def withoutSign : TSyntax `tritonExpr → TSyntax `tritonExpr
   | `(tritonExpr| -$e:tritonExpr) => withoutSign e
   | e => e
 
-/-- Whether `e` is a choice of written integers, on constexprs, with one outside
-int32. The chosen integer has its own type in Triton. -/
+/-- Whether `e` is a choice of Python integers, on constexprs, of which a written one is
+outside int32. The chosen integer has its own type in Triton. -/
 def wideChoice (env : Env) (e : TSyntax `tritonExpr) : Bool :=
   let branches := indexNeedsFit.choices e
-  Constants.isChoice e && certainPythonInteger env e && branches.all (literalInteger? · |>.isSome) &&
+  Constants.isChoice e && certainPythonInteger env e &&
     branches.any fun branch => (literalInteger? branch).any fun value => value < -(2 ^ 31) || 2 ^ 31 ≤ value
 
 /-- The values of an atomic, without its pointer and its keywords. Triton makes a

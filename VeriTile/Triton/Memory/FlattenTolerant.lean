@@ -350,7 +350,7 @@ theorem FlatAlloc.stepForRangeAuxR_flatten_deadPtrTail (A : FlatAlloc)
         t.ObsAgree (A.flattenState s_fin) ∧ RegsDefEq t s_fin
   | cur, s, hP, hu, s_fin, hrun => by
       rw [stepForRangeAuxR] at hrun
-      by_cases hz : step = 0
+      by_cases hz : cur < stop ∧ step = 0
       · rw [if_pos hz] at hrun
         cases hrun
       · rw [if_neg hz] at hrun
@@ -395,7 +395,7 @@ theorem FlatAlloc.stepForRangeAuxR_flatten_deadPtrTail (A : FlatAlloc)
                 rw [stepForRangeAuxR, if_neg hz, if_pos hlt, hset, hbridge]
                 exact ht
               · -- final iteration: strict core, tolerant tail; loop ends
-                rw [stepForRangeAuxR, if_neg hz, if_neg hfin] at hrun
+                rw [stepForRangeAuxR, if_neg (fun h => hfin h.1), if_neg hfin] at hrun
                 have hs1fin : s1 = s_fin := Option.some.inj hrun
                 rw [stepStmtsR_append R core tail] at hbody
                 cases hcore : stepStmtsR R core
@@ -432,7 +432,7 @@ theorem FlatAlloc.stepForRangeAuxR_flatten_deadPtrTail (A : FlatAlloc)
                       hflatBody]
                     show stepForRangeAuxR R idx (cur + step) stop step
                         (A.flattenStmts (core ++ tail)) u' = some u'
-                    rw [stepForRangeAuxR, if_neg hz, if_neg hfin]
+                    rw [stepForRangeAuxR, if_neg (fun h => hfin h.1), if_neg hfin]
         · rw [if_neg hlt, Option.some.injEq] at hrun
           subst hrun
           exact ⟨A.flattenState s,

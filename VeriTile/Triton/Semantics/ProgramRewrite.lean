@@ -28,7 +28,7 @@ theorem constant_branch (condition : Bool) (body after : List Stmt) (s : BlockSt
   cases stepStmts body s <;> rfl
 
 /-- Lift a checked body rewrite through every reached range iteration,
-including a zero stride, which has no value, and bounds that produce no iterations. -/
+including a zero stride, which has no value where the loop runs, and bounds that produce no iterations. -/
 theorem range_congr (index : RegName) (cur stop stride : Nat)
     (lhs rhs : List Stmt) (hbody : ∀ s, stepStmts lhs s = stepStmts rhs s)
     (s : BlockState) :
@@ -36,14 +36,16 @@ theorem range_congr (index : RegName) (cur stop stride : Nat)
       stepForRangeAux index cur stop stride rhs s := by
   by_cases hz : stride = 0
   · subst stride
-    simp only [stepForRangeAux.step_zero_step]
+    by_cases hc : cur < stop
+    · simp only [stepForRangeAux.step_zero_step hc]
+    · simp only [stepForRangeAux.step_ge (Nat.le_of_not_gt hc)]
   · have hs : 0 < stride := Nat.pos_of_ne_zero hz
     by_cases hc : cur < stop
     · rw [stepForRangeAux.step_lt hz hc, stepForRangeAux.step_lt hz hc, hbody]
       cases stepStmts rhs (s.setReg index .nat [] (Tile.scalar cur)) with
       | none => rfl
       | some st => exact range_congr index (cur + stride) stop stride lhs rhs hbody st
-    · rw [stepForRangeAux.step_ge hz (by omega), stepForRangeAux.step_ge hz (by omega)]
+    · rw [stepForRangeAux.step_ge (by omega), stepForRangeAux.step_ge (by omega)]
 termination_by stop - cur
 decreasing_by omega
 

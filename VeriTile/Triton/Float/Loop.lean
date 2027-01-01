@@ -37,11 +37,12 @@ theorem range_congr_on_reachable {α : Type} [Inhabited α] (M : Algebra α)
     | h cur ih =>
       intro s hr
       rw [range, range]
-      by_cases hz : stride = 0
+      by_cases hz : cur < stop ∧ stride = 0
       · simp [hz]
       simp only [hz, if_false]
       by_cases hc : cur < stop
       · simp only [hc, if_true]
+        have hz : stride ≠ 0 := fun h => hz ⟨hc, h⟩
         rw [← hbody cur s hr hz hc]
         cases he : run M lhs (s.setReg idx .nat [] (fun _ => cur)) with
         | none => rfl
@@ -79,11 +80,12 @@ theorem rangeInt_congr_on_reachable {α : Type} [Inhabited α] (M : Algebra α)
     | h cur ih =>
       intro s hr
       rw [rangeInt, rangeInt]
-      by_cases hz : stride = 0
+      by_cases hz : cur < stop ∧ stride = 0
       · simp [hz]
       simp only [hz, if_false]
       by_cases hc : cur < stop
       · simp only [hc, if_true]
+        have hz : stride ≠ 0 := fun h => hz ⟨hc, h⟩
         rw [← hbody cur s hr hz hc]
         cases he : run M lhs (s.setReg idx .int [] (fun _ => cur)) with
         | none => rfl
