@@ -57,12 +57,17 @@ def helperLocal (register : String) : String :=
     | _ :: rest@(_ :: _) => String.intercalate "_" rest
     | _ => "…"
 
+/-- The variable of which `Typing/PythonNames.lean` made this register. -/
+def reusedIndex? (register : String) : Option String :=
+  ["__py_", "__tensor_", "__kind_"].findSome? fun front =>
+    if register.startsWith front then some (register.drop front.length).toString else none
+
 /-- A name or word as the author wrote it: a pass spells `True` as Lean does and
 names the registers it adds. -/
 def authorWord (word : String) : String :=
   if word == "true" then "True" else if word == "false" then "False"
   else if word.startsWith "__veritile_statement_jit_" then helperLocal word
-  else if word.startsWith "__" then (tupleComponent? word).getD "…" else word
+  else if word.startsWith "__" then (tupleComponent? word <|> reusedIndex? word).getD "…" else word
 
 /-- The words of a text by `authorWord`. -/
 def authorText (text : String) : String := Id.run do

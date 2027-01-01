@@ -371,7 +371,7 @@ def heldValuePrefix : String := "__held_value_"
 def mayBeUndecided (name : String) : Bool := isAuthorVariable name || name.startsWith heldValuePrefix
 
 /-- A variable as its author reads it. -/
-def variableShown (name : String) : String := s!"`{(ErrorText.tupleComponent? name).getD (ErrorText.helperLocal name)}`"
+def variableShown (name : String) : String := s!"`{(ErrorText.tupleComponent? name <|> ErrorText.reusedIndex? name).getD (ErrorText.helperLocal name)}`"
 
 mutual
 

@@ -304,7 +304,6 @@ where
 elab_rules : term
   | `(lowered_triton { $stmts:tritonStmt* }) => withPlainNames stmts fun stmts => do
       liftMacroM <| ConstexprAnnotations.check [] (stmts.map (·.raw))
-      liftMacroM <| SourceBinding.rejectReusedIndices (stmts.toList.map (·.raw))
       -- The walk sees the text before a pass puts a constant in the place of a test
       -- for `None` or of an annotated constexpr.
       let kernel ← Walk.checkKernel (← stmts.mapM fun st => do return ⟨← lowerConversions st.raw⟩)

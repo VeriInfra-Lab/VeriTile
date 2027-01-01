@@ -60,7 +60,8 @@ def assignedInLoop (loop : Syntax) : List String :=
 
 /-- Whether a statement is a `tl.static_range` loop, in either spelling. -/
 def isStaticLoop (raw : Syntax) : Bool :=
-  (raw.getNumArgs ≥ 1 && raw[0].isAtom && raw[0].getAtomVal.trimAscii.toString == "tl.static_range") ||
+  (raw.getNumArgs ≥ 1 && raw[0].isAtom &&
+      ["tl.static_range", "tl.__python_range"].contains (raw[0].getAtomVal.trimAscii.toString)) ||
     (RangeForms.staticLoop? raw).isSome
 
 /-- Whether a kept `tl.static_range` loop is short enough to be written out. -/
@@ -773,6 +774,20 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
   | st :: rest => withRef (match st with
       | `(tritonStmt| $_:ident = $value:tritonExpr) => value.raw
       | _ => st.raw) do
+      -- The register of a Python integer (`Typing/PythonNames.lean`).
+      let register? := match st with
+        | `(tritonStmt| tl.__python $register:ident = $value:tritonExpr) => some (register, value, DInfo.nat)
+        | `(tritonStmt| tl.__python_signed $register:ident = $value:tritonExpr) => some (register, value, DInfo.int)
+        | _ => none
+      if let some (register, value, carrier) := register? then
+        let term ← pythonRegisterValue env (carrier == .nat) value
+        let name := register.getId.eraseMacroScopes.toString
+        let (alg, compute, after, hasCompute) ← expandStmts (markPythonIndex (env.push (name, carrier, SInfo.scalar, none)))
+          pinned intPinned fpSource facts rest
+        let dtype ← if carrier == .nat then `(TileDType.nat) else `(TileDType.int)
+        let register := Syntax.mkStrLit name
+        return (#[← `(Stmt.assign $dtype [] $register $term)] ++ alg,
+          #[← `(ComputeStmt.assign $dtype [] $register (ComputeExpr.alg $term))] ++ compute, after, hasCompute)
       let entryEnv := env
       let visit := env.visit st PythonForms.writtenNames
       -- A read of a variable whose type a compile-time condition decides. The statements

@@ -1,6 +1,7 @@
 import VeriTile.Triton.Checked.Declare
 import VeriTile.Triton.DSL.Typing.Condition
 import VeriTile.Triton.DSL.Typing.LastIndex
+import VeriTile.Triton.DSL.Typing.PythonNames
 import VeriTile.Triton.DSL.Typing.Position
 import VeriTile.Triton.DSL.SourceBinding
 
@@ -325,6 +326,9 @@ private initialize lastChecked : IO.Ref (Option (Given × Accepted)) ← IO.mkRe
 (`TypeState.work`): about two seconds. The condition of a larger kernel does not have these numbers. -/
 private def largestWork : Nat := 4000
 
+/-- So much may the tables take for a kernel that reuses the index name of a loop around it: about half a minute. -/
+private def largestReusedWork : Nat := 13000
+
 /-- The condition of the kernel, as an expression from `check` or as the statements that the walk writes. -/
 private def conditionStatements (ctx : Context) (slots : List (Name × Family Slot)) (constants : Constants) (statements : Array (TSyntax `tritonStmt))
     (requirement : Requirement) : TermElabM (Array (TSyntax `tritonStmt) × Option Checked.KernelTest) := do
@@ -333,8 +337,8 @@ private def conditionStatements (ctx : Context) (slots : List (Name × Family Sl
   | .always => return (#[], none)
   | .never byTriton =>
       if byTriton then throwError "Triton rejects this kernel for every value of its constexprs"
-      else throwError "this kernel has no value for any value of its constexprs: where Triton accepts it, a constexpr is \
-        so large that it has another type than usual, and the DSL does not have the kernel with this type"
+      else throwError "this kernel has no value for any value of its constexprs: Triton rejects it, or accepts it only where a \
+        constexpr is so large that it has another type than usual, and the DSL does not have the kernel with this type"
   | .on test => return (#[], some test)
   | .uncovered reason => return (← liftMacroM (requirement.conditions reason), none)
 
@@ -364,8 +368,14 @@ def checkKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM Checked :
   return { ← accepted.write statements with types := .mk fun _ => .start ctx slots statements.toList }
 where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Constants) (statements : Array (TSyntax `tritonStmt)) :
     TermElabM Accepted := do
-  let state := walkKernel ctx slots statements.toList
-  let errors := state.firstErrors
+  -- A loop reuses the index name of a loop around it.
+  let isMarked := statements.any (RangeForms.isMark ·.raw)
+  let limits := if isMarked then { ctx with largestWork := largestReusedWork, reusesIndex := Bool.true } else ctx
+  let state := walkKernel limits slots statements.toList
+  let errors? := if limits.stops state then none else state.firstErrorsWithin? limits.largestWork
+  let some errors := errors?
+    | throwError "loops of this kernel reuse the index names of loops around them, and its names then have so many values that the DSL \
+        cannot follow them; use other names for the indices"
   if let some failure := state.rejection? (errors := errors) then
     throwErrorAt failure.place "{failure.error.message}"
   let unbound := state.unboundReads errors
@@ -387,7 +397,8 @@ where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Co
     -- The tables of this walk are not smaller than those of the usual one.
     let whole? : Option (TypeState × _) := do
       if state.work > largestWork then none
-      let whole := walk { ctx with largestWork } Bool.true
+      let whole := walk { limits with largestWork } Bool.true
+      if { limits with largestWork }.stops whole then none
       return (whole, ← whole.firstErrorsWithin? (some largestWork))
     let visited (_ : Unit) : TypeState := match whole? with
       | some (whole, _) => whole
@@ -413,13 +424,14 @@ where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Co
       | some requirement => do
           let (written, condition) ← conditionStatements ctx slots constants statements requirement
           pure (some (written ++ requirement.statements), condition)
+    if isMarked then return { unbound, statements := some (← liftMacroM (pythonNames ctx slots (names.find? ·) (required.getD statements))), condition }
     let some new ← liftMacroM (lastIndices ctx slots (names.find? ·) excluded indices (required.getD statements))
       | return { unbound, statements := required, condition }
     -- The condition of the kernel may exclude one of the cases of a statement.
     -- A number that is not usual leads to no other part.
     let again (_ : Unit) : TypeState := walkKernel ctx slots new.toList (visits := Bool.true)
     return { unbound, statements := some (← liftMacroM (withoutExcluded again excluding new)).1, condition }
-  if needed then return ← condition ()
+  if needed || isMarked then return ← condition ()
   -- A read of an index after its loop is a number that the DSL writes, so the kernel has the
   -- condition that this number fits.
   let (names, _) ← forms ()

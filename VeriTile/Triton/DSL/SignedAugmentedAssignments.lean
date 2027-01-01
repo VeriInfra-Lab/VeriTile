@@ -39,7 +39,11 @@ private partial def writes (raw : Syntax) : List Name :=
       | some i=>(args.take i).flatMap ids
       | none=>[]
     else []
-  own++raw.getArgs.toList.flatMap writes
+  -- Python leaves the index of a `tl.static_range` loop in its name.
+  let index:=match args with
+    | head::name::_=>if head.isAtom && head.getAtomVal.trimAscii.toString=="for" then ids name else []
+    | _=>[]
+  own++index++raw.getArgs.toList.flatMap writes
 
 private partial def lower (types : Types) (body : Array (TSyntax `tritonStmt)) :
     MacroM (Array (TSyntax `tritonStmt) × Types) := do
