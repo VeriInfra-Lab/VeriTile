@@ -333,10 +333,23 @@ private partial def assigning? (name : Name) (statements : List Syntax) : Option
       return (suites st).findSome? (assigning? name) |>.getD st
   return none
 
+/-- An unresolved first assignment needs a copy of the continuation for each
+extra path. Count the unrolled iterations in those copies by their marked
+index assignments. Literal tests have already selected a single path. -/
+private def countCopies (st : Syntax) (rest : List Syntax) (extra : Nat) :
+    StateRefT Nat TermElabM Unit := do
+  let iterations := rest.countP fun s => s.getNumArgs == 3 && s[0].isIdent && isPythonIndexLiteral s[2]
+  let total := (← get) + iterations * extra
+  if total > RangeForms.maxIterations then
+    throwErrorAt st "tl.static_range: conditional assignment to a constexpr argument would copy more than \
+      {RangeForms.maxIterations} unrolled iterations. Use a condition decided by the index and literals, \
+      or assign the argument before the loop"
+  set total
+
 mutual
 /-- The statements of one suite with every name resolved. -/
-partial def bindStatements (scope : Scope) (statements : List Syntax) :
-    TermElabM (Array Syntax) := do
+private partial def bindSuite (scope : Scope) (statements : List Syntax) :
+    StateRefT Nat TermElabM (Array Syntax) := do
   let st :: rest := statements | return #[]
   let st ← if (suites st).isEmpty then liftMacroM (startChosenPointers scope.pointers st) else pure st
   let assigned := (assignedNames st).eraseDups
@@ -347,7 +360,7 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
   if inner.isEmpty then
     let args := st.getArgs
     let some (equal, operator) := assignment? args
-      | return #[← liftMacroM (bindConstants scope st)] ++ (← bindStatements after rest)
+      | return #[← liftMacroM (bindConstants scope st)] ++ (← bindSuite after rest)
     let mut st := st
     -- `X -= 1` for a pointer argument `X`, which `+=` reads itself.
     if !["", "+"].contains operator && args[0]!.isIdent && scope.pointers.contains args[0]!.getId then
@@ -364,7 +377,7 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
     let mut out := args.extract 0 (equal + 1)
     for value in args.extract (equal + 1) args.size do
       out := out.push (← liftMacroM do bindConstants scope (← startPointers scope.pointers value))
-    return #[st.setArgs out] ++ (← bindStatements after rest)
+    return #[st.setArgs out] ++ (← bindSuite after rest)
   let index := loopIndex? st
   let first := (scope.arguments.map (·.1)).filter fun name => assigned.contains name && index != some name
   -- For such a name each check and each copy of the constexpr is left to `Typing/PythonNames.lean`.
@@ -375,7 +388,7 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
   -- rest of the iteration and all later iterations onto both paths.
   if isIf && !first.isEmpty then
     if let some suite ← liftMacroM (knownSuite? st) then
-      return ← bindStatements scope (suite ++ rest)
+      return ← bindSuite scope (suite ++ rest)
   let static := if isIf then (branches st).1.all (isStatic scope ·.1) else isStaticRange st
   if !static then
     -- Triton carries a name through run-time control flow with one type.
@@ -388,10 +401,11 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
   -- constexpr, so what follows is written once for each path.
   if isIf && first.any fun name => !alwaysAssigns name [st] && needsArgument name rest then
     let (conditions, last) := branches st
+    countCopies st rest conditions.length
     let scopeOf (suite : List Syntax) := suite ++ rest
-    let mut result ← bindStatements scope (scopeOf last)
+    let mut result ← bindSuite scope (scopeOf last)
     for (condition, suite) in conditions.reverse do
-      let suite ← bindStatements scope (scopeOf suite)
+      let suite ← bindSuite scope (scopeOf suite)
       result := #[(← liftMacroM <| withRef st <| ifStatement scope condition suite result).raw]
     return result
   -- Initializing a loop register turns a constexpr into a tensor. An empty
@@ -402,20 +416,22 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
   unless rebound.isEmpty do
     let some (i, bounds, body) := RangeForms.staticLoop? st | throwUnsupportedSyntax
     let values? ← liftMacroM (RangeForms.staticValues? bounds)
-    if let some [] := values? then return ← bindStatements scope rest
-    if values?.isNone && !used.isEmpty then enters? := some (← liftMacroM (RangeForms.enters st bounds))
-    -- Even a nonempty range need not reach a conditional assignment. A
-    -- read before the first assignment also needs the original constexpr.
-    -- Bind such iterations in order, as for a constexpr annotation.
+    if let some [] := values? then return ← bindSuite scope rest
+    -- A later statement that assigns on every path says nothing about the
+    -- first assignment. Resolve the index before checking a guarded write,
+    -- even when a later runtime branch overwrites it or no read follows.
+    if let some values := values? then
+      if values.length ≤ RangeForms.maxIterations && rebound.any fun name => inner.any (needsArgument name) then
+        let written ← liftMacroM (writeIterations i values body)
+        return ← bindSuite scope (written ++ rest)
     if let some name := used.find? fun name =>
         inner.any fun suite => readsFirst name suite || !alwaysAssigns name suite then
-      let unsupported {α : Type} : TermElabM α := throwErrorAt st
+      throwErrorAt st
         "`{name}` is a constexpr argument that this loop may read before assigning it or leave unchanged. \
         Use a literal range of at most {RangeForms.maxIterations} iterations or assign `{name}` before the loop"
-      let some values := values? | unsupported
-      if values.length > RangeForms.maxIterations then unsupported
-      let written ← liftMacroM (writeIterations i values body)
-      return ← bindStatements scope (written ++ rest)
+    if values?.isNone && !used.isEmpty then
+      enters? := some (← liftMacroM (RangeForms.enters st bounds))
+      countCopies st rest 1
   let decided := static || isIf &&
     (branches st).1.all (isStatic {scope with runtime := scope.runtime.filter (!scope.indices.contains ·)} ·.1)
   if !decided then
@@ -455,9 +471,9 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
     else index.toList.filter fun name => !(inner.any fun suite => suite.any fun st => (assignedNames st).contains name)
   let after := {after with indices := stays ++ after.indices, mixed := (if isIf then stays else []) ++ after.mixed}
   out := out.push (← bindCompound scope scopeInside st)
-  out := out ++ (← bindStatements after rest)
+  out := out ++ (← bindSuite after rest)
   if let some condition := enters? then
-    let empty ← bindStatements scope rest
+    let empty ← bindSuite scope rest
     return #[(← liftMacroM <| withRef st <| ifStatement scope condition.raw out empty).raw]
   return out
 
@@ -472,12 +488,13 @@ private partial def ifStatement (scope : Scope) (condition : Syntax) (yes no : A
   else `(tritonStmt| if $condition:tritonExpr { $yes* } else { $no* })
 
 /-- A statement with suites: its header reads the names of `outside`. -/
-private partial def bindCompound (outside inside : Scope) (raw : Syntax) : TermElabM Syntax := withRef raw do
+private partial def bindCompound (outside inside : Scope) (raw : Syntax) :
+    StateRefT Nat TermElabM Syntax := withRef raw do
   let args := raw.getArgs
   let mut out := #[]
   for i in [0:args.size] do
     if isSuite args i then
-      out := out.push (args[i]!.setArgs (← bindStatements inside args[i]!.getArgs.toList))
+      out := out.push (args[i]!.setArgs (← bindSuite inside args[i]!.getArgs.toList))
     else if i == 1 && (loopIndex? raw).isSome then out := out.push args[i]!
     else
       let condition := i > 0 && ["if", "elif"].contains (atomText args[i-1]!)
@@ -487,6 +504,10 @@ private partial def bindCompound (outside inside : Scope) (raw : Syntax) : TermE
         | none => liftMacroM (bindConstants outside args[i]!))
   return raw.setArgs out
 end
+
+/-- Resolve a kernel body with a fresh count of copied iterations. -/
+def bindStatements (scope : Scope) (statements : List Syntax) : TermElabM (Array Syntax) :=
+  (bindSuite scope statements).run' 0
 
 /-- Whether a loop has the index name of a loop around it, and one of the two is a `tl.static_range`
 loop. For Triton the name is then the number of the inner loop for the rest of the iteration, and

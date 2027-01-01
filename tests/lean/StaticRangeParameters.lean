@@ -205,6 +205,87 @@ example (O : RegionName) (k n : Nat) : ComputeKernel := triton (O : *i64) {
   tl.store(O, k)
 }
 
+/-- The first iteration makes the argument a tensor before the runtime
+branch. Both arms overwrite it, but the order of the assignments matters. -/
+def guardedInit (O : RegionName) (_k : Nat) : ComputeKernel := triton (O : *i64) {
+  for i in tl.static_range(1):
+    if i == 0:
+      _k = i
+    if tl.program_id(0) == 0:
+      _k = 1
+    else:
+      _k = 2
+  tl.store(O, _k)
+}
+
+example (O : RegionName) (k : Nat) : guardedInit O k = (triton (O : *i64) {
+  i = 0
+  _k = 0
+  if tl.program_id(0) == 0:
+    _k = 1
+  else:
+    _k = 2
+  tl.store(O, _k)
+} : ComputeKernel) := rfl
+
+/-- The call entry checks the first assignment even if no read follows. -/
+example (O : RegionName) (_k n : Nat) : ComputeKernel :=
+  with_triton_call {sig with constexpr := ["_k", "n"]} call_args [] in triton {
+    for i in tl.static_range(1):
+        if i == 0:
+            _k = i
+        if tl.program_id(0) == 0:
+            _k = 1
+        else:
+            _k = 2
+    _k = n
+    tl.store(O, _k)
+  }
+
+/-- error: `k` is a constexpr argument, and Triton does not let an `if`, `for` or `while` that it decides at run time change it into a variable; assign it before the statement (`k = k + 0`), or declare it in the header as an argument of the call -/
+#guard_msgs (error) in
+example (O : RegionName) (k : Nat) : ComputeKernel := triton (O : *i64) {
+  for i in tl.static_range(1):
+    if i == 1:
+      k = i
+    if tl.program_id(0) == 0:
+      k = 1
+    else:
+      k = 2
+  tl.store(O, k)
+}
+
+/-- A short loop can still distinguish the original argument from a
+tensor when a parameter decides which iteration assigns it. -/
+def selected (O : RegionName) (k n : Nat) : ComputeKernel := triton (O : *i64) {
+  for i in tl.static_range(2):
+    if i == n:
+      k = 3
+  tl.store(O, k * 2147483647)
+}
+
+example (s : BlockState) :
+    ∃ t, execR TritonConfig.default.model (selected "O" 3 2).toAlgKernel s = some t ∧
+      t.readMemValue .int "O" 0 = 6442450941 := by
+  kernel_simp [selected, execR, stepStmtsR, stepStmtR, evalOpR, TritonConfig.model,
+    NumericDType.mul, IntCheck.fitAll, IntCheck.fit, IntType.i32, IntType.hi, IntType.lo]
+
+example (s : BlockState) :
+    ∃ t, execR TritonConfig.default.model (selected "O" 3 1).toAlgKernel s = some t ∧
+      t.readMemValue .int "O" 0 = 2147483645 := by
+  kernel_simp [selected, execR, stepStmtsR, stepStmtR, evalOpR, TritonConfig.model,
+    NumericDType.mul, IntCheck.fitAll, IntCheck.fit, IntType.i32, IntType.hi, IntType.lo,
+    IntType.wrap_def, Tile.bop]
+
+/-- error: tl.static_range: conditional assignment to a constexpr argument would copy more than 64 unrolled iterations. Use a condition decided by the index and literals, or assign the argument before the loop -/
+#guard_msgs (error) in
+example (O : RegionName) (k n : Nat) : ComputeKernel := triton (O : *i64) {
+  for i in tl.static_range(32):
+    if i == n:
+      k = i
+  tl.store(O, k * 2147483647)
+}
+
 /-- At the unrolling limit, binding both continuations of every literal
 test used to take minutes. Only the last iteration assigns the argument. -/
 example (O : RegionName) (_k : Nat) :

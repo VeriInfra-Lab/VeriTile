@@ -2157,8 +2157,11 @@ Supported stores:
   path. Only an assignment in the source turns the argument into a tensor.
   In particular, a runtime `if` in the first iteration cannot make that
   change, even if both branches assign an int32. An earlier assignment
-  such as `k = k + 0` makes the change before the branch. A condition on a
-  `tl.static_range` index alone is decided at compile time
+  such as `k = k + 0` makes the change before the branch. In a literal
+  `tl.static_range(1)`, `if i == 0: k = i` also makes the change before a
+  following runtime branch. The DSL resolves the index and checks the
+  assignments in source order, even if both arms overwrite `k`. Changing
+  the test to `i == 1` skips the assignment and makes that branch illegal
   (`tests/lean/StaticRangeParameters.lean`).
 - **A loop-carried variable keeps one type.** Triton 3.7.1 rejects a
   variable that enters a `range` or `while` loop and leaves its body with
@@ -2707,6 +2710,7 @@ such an argument by its value at each call (int32, int64 or uint64), so that tex
 | `p.dtype.element_ty == T` for a floating `T`, where the element type is a parameter of the kernel (`*DTYPE`) | The answer differs for each value of the parameter, and one Lean definition covers all of them. | A call signature with `floatingPointers` gives one kernel for each answer. |
 | `tl.static_range(a, b, s)` with a step that is a name | The loop is counted when the kernel is read. | a number as the step |
 | A runtime branch can be the first assignment to a constexpr argument for some values of a symbolic loop bound or flag | Triton rejects the change of type when it visits that branch. The DSL rejects the definition even if a particular bound leaves the loop empty or a flag selects an earlier assignment. | Use a literal bound, or bind the intended tensor before the branch. |
+| A conditional first assignment to a constexpr argument that requires more than 64 extra copies of unrolled iterations in one kernel, e.g. `if i == n: k = i` in `tl.static_range(32)` with a constexpr parameter `n` and a later read of `k` | Triton knows `n` at compilation. The DSL must keep both the Python integer and tensor paths for different values of `n`. Copying the remaining iterations at each test can exhaust Lean's elaboration limit. The DSL counts the extra iterations across branches and rejects the kernel before exceeding this budget. | Use an index test decided by literals, or initialize a tensor before the loop if tensor arithmetic is intended even when no assignment runs. |
 | A `tl.static_range` with symbolic bounds or more than 64 iterations that reassigns a constexpr argument and reads it before assigning it, or reads it afterwards when an iteration can skip the assignment | The first read can see a Python number and a later one a tensor. A nested empty loop can leave the argument unchanged. The DSL needs to bind these iterations separately. | Use a literal range of at most 64 iterations, or assign the intended tensor before the loop. |
 | A constexpr annotation (`s: tl.constexpr = v`) inside a `tl.static_range` loop whose count is a name, or more than 64 | Triton unrolls the loop, and the annotated name has another value and another set of earlier definitions in each iteration; the DSL writes the iterations out, which needs a number. | the value in place of the name; with a written count Triton rejects an annotation that is reached in more than one iteration |
 | `return` inside a `tl.static_range` loop whose count is a name, or more than 64 | Triton unrolls the loop and compiles each iteration under the paths that reach it; the DSL writes the iterations out, which needs a number. | a number as the count |
