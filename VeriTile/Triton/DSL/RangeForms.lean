@@ -123,12 +123,7 @@ def iterations (i : Ident) (values : List Int) (body : Array (TSyntax `tritonStm
     out := (out.push assign) ++ body
   return out
 
-/-- The statements a multi-argument `tl.static_range` loop stands for. -/
-def unroll (loop : Syntax) (i : Ident) (start stop : TSyntax `tritonExpr)
-    (step : Option (TSyntax `tritonExpr)) (body : Array (TSyntax `tritonStmt)) :
-    MacroM (Array Syntax) := do
-  let a ← bound start
-  let b ← bound stop
+private def stepValue (loop : Syntax) (step : Option (TSyntax `tritonExpr)) : MacroM Int := do
   let c : Int ← match step with
     | none => pure 1
     | some step => match ← bound step with
@@ -136,6 +131,15 @@ def unroll (loop : Syntax) (i : Ident) (start stop : TSyntax `tritonExpr)
       | .constant _ => Macro.throwErrorAt step "tl.static_range: the step is an integer literal"
   if c == 0 then
     Macro.throwErrorAt loop "tl.static_range: the step must not be zero (Python rejects range() with a zero step)"
+  return c
+
+/-- The statements a multi-argument `tl.static_range` loop stands for. -/
+def unroll (loop : Syntax) (i : Ident) (start stop : TSyntax `tritonExpr)
+    (step : Option (TSyntax `tritonExpr)) (body : Array (TSyntax `tritonStmt)) :
+    MacroM (Array Syntax) := do
+  let a ← bound start
+  let b ← bound stop
+  let c ← stepValue loop step
   match a, b with
   | .literal a, .literal b =>
       let count := literalCount a b c
@@ -186,6 +190,20 @@ def staticLoop? (raw : Syntax) : Option (Ident × List (TSyntax `tritonExpr) × 
   | `(tritonStmt| for $i:ident in tl.static_range($a:tritonExpr, $b:tritonExpr, $c:tritonExpr) { $body:tritonStmt* }) =>
       some (i, [a, b, c], body)
   | _ => none
+
+/-- Whether a range with a symbolic bound runs, in the scope before the loop. -/
+def enters (raw : Syntax) (bounds : List (TSyntax `tritonExpr)) : MacroM (TSyntax `tritonExpr) :=
+    withRef raw do
+  match bounds with
+  | [stop] => `(tritonExpr| 0 < $stop)
+  | [start, stop] => `(tritonExpr| $start < $stop)
+  | [start, stop, step] =>
+      if (← stepValue raw (some step)) < 0 then `(tritonExpr| $start > $stop)
+      else `(tritonExpr| $start < $stop)
+  | _ =>
+      let `(tritonStmt| for $_:ident in tl.static_range($($n:term)) { $_* }) := (⟨raw⟩ : TSyntax `tritonStmt)
+        | Macro.throwUnsupported
+      `(tritonExpr| $(($n : Nat)) != 0)
 
 /-- Reject a `tl.static_range` whose bounds read a runtime argument of the kernel.
 Its value is a tensor, and so is what the kernel assigns to its name; the index
