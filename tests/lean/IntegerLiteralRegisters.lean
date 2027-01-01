@@ -230,7 +230,7 @@ example (I U L : RegionName) (n : Nat) (b : Bool) :
 /-- The first statement where Triton rejects the kernel for `n > 3`: the kernel has no value
 there. -/
 def atMostThree (n : Nat) : ComputeStmt :=
-  .ifThen (.lt .nat .nil (.natRequire (.le .nat .nil (.constNat n) (.constNat 3)) (.constNat 1)) (.constNat 0)) []
+  .ifThen (.lt .nat .nil (.natRequire (.constBool (decide (n < 4))) (.constNat 1)) (.constNat 0)) []
 
 /-- Triton rejects the loop where `n > 3` holds, and compiles it elsewhere. -/
 def carriedType (I L : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32, L : *i64) {

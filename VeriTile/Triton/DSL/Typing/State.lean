@@ -412,6 +412,17 @@ def Visited.asserted : Nat := 5
 /-- The condition of an `if` with an error. -/
 def Visited.failed : Nat := 6
 
+/-- Triton comes to the `if` with this test in some of the cases, and takes this arm in none of them. If the test has
+an error in one of them, the arms stay. -/
+def Visited.leavesArm (visited : Std.HashSet Visited) (test : Lean.Syntax) (truth : Bool) : Bool :=
+  let sees (truth : Bool) : Bool := (Visited.of? test (Visited.arm truth)).all visited.contains
+  sees (!truth) && !sees truth && !(Visited.of? test Visited.failed).any visited.contains
+
+/-- Triton comes to the `tl.static_range` loop in some of the cases, and the loop has no iteration in any of them. -/
+def Visited.leavesBody (visited : Std.HashSet Visited) (loop : Lean.Syntax) : Bool :=
+  let sees (part : Nat) : Bool := (Visited.of? loop part).all visited.contains
+  sees Visited.loop && !sees Visited.loopBody
+
 structure TypeState where
   /-- A name that is not here is not bound. -/
   names : Lean.NameMap (Family Slot) := {}

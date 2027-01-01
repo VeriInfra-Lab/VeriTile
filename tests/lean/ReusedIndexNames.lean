@@ -416,7 +416,7 @@ example (X L : RegionName) (a : Int) (n : Nat) (m : Nat) (k : Nat) (b : Bool) : 
 /-! ## Rejected kernels -/
 
 /-! Triton rejects these two for every value of the constants. -/
-/-- error: `h` is the index of a loop inside another loop with the same index name, and one path of this `if` makes it a tensor, and the other one leaves a Python integer in it; Triton rejects the kernel for all constants for which this is so; use another name for one of the indices -/
+/-- error: Triton rejects this kernel for every value of its constexprs -/
 #guard_msgs (error) in
 example (L : RegionName) (a : Int) (n : Nat) (m : Nat) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   x = n

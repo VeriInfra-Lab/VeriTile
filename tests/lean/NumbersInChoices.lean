@@ -432,7 +432,7 @@ example (X : RegionName) (b : Bool) : (triton (X : *fp32) {
     for j in range(3):
         v = v * f
     tl.store(X, v)
-  }).surfaceBody[0]? = some (requires (.boolNot (.constBool b))) := rfl
+  }).surfaceBody[0]? = some (requires (.constBool (decide (b = Bool.false)))) := rfl
 
 /-- The paths of an `if` on a tensor join for each value of the constexpr. -/
 example (G : RegionName) (b : Bool) : (triton (G : *fp64) {
@@ -442,7 +442,7 @@ example (G : RegionName) (b : Bool) : (triton (G : *fp64) {
     else:
         v = g
     tl.store(G, v * 0.7)
-  }).surfaceBody[0]? = some (requires (.constBool b)) := rfl
+  }).surfaceBody[0]? = some (requires (.constBool (decide (b = Bool.true)))) := rfl
 
 /-- A block pointer to fp64 takes no fp32 number. -/
 example (G : RegionName) (b : Bool) : (triton (G : *fp64) {
