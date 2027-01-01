@@ -1571,7 +1571,7 @@ def recordPointerTypes (env nextEnv : Env) (st : TSyntax `tritonStmt) : MacroM E
       | .augmented _ => (match pointerType? env name with | some type => [type] | none => [])
       | _ => []
     match types with
-    | [type] => nextEnv := insertRecord (pointerTypeRecord name type) name nextEnv
+    | [type] => nextEnv := insertNote (.pointer type) name nextEnv
     | [] =>
       if !env.any (·.1 == name) then
         Macro.throwErrorAt st s!"`{name}` has no value that the DSL can read here: it was the index of a loop, or \
@@ -1607,7 +1607,7 @@ partial def choosePointerPerProgram? (env : Env) (st : TSyntax `tritonStmt) :
         else raw.getArgs.findSome? chosen?
     | none => raw.getArgs.findSome? chosen?
   let some pointer := chosen? st.raw | return none
-  let earlier := (env.filter fun entry => entry.1.startsWith "__chosen_pointer_").length
+  let earlier := env.countNames "__chosen_pointer_"
   let held := mkIdent (Name.mkSimple ("__chosen_pointer_" ++ toString earlier))
   let value ← `(tritonExpr| $held:ident)
   let first ← `(tritonStmt| $held:ident = $pointer:tritonExpr)
@@ -1699,9 +1699,6 @@ def choicePaths? (env : Env) (st : TSyntax `tritonStmt) (choice? : Option Syntax
     return ⟨st.raw.setArgs args⟩
   return some (condition, ← path Bool.true, ← path Bool.false)
 
-/-- The record that the choices in a statement are being tried as they stand. -/
-def choicesInPlaceKey : String := "the choices of this statement stand in place"
-
 /-- A statement that makes a choice of written integers a tensor, one of them
 outside int32 (`wideChoice`), as an `if`: Triton gives the chosen integer its own
 type, and the statements after it read the variable at that type. -/
@@ -1736,7 +1733,7 @@ the type of the binding in force, which is known when the statement is expanded.
 def argumentsOfOneType (declared : Inference.RegionDTypes)
     (regions : List (String × TSyntax `tritonDType)) (body : List (TSyntax `tritonStmt)) :
     List (String × TSyntax `tritonDType) := Id.run do
-  let start := Inference.declaredPointers declared
+  let start : Env := { entries := Inference.declaredPointers declared }
   let assignments := body.flatMap fun st => assignmentsIn st.raw
   let mut types : List (String × List PointerType) := []
   -- The types a name may have grow with the types of the names it is read from.
@@ -1947,7 +1944,7 @@ def reading (env : Env) (args : Array (TSyntax `tritonExpr)) (reads? : Option (T
     match e with
     | `(tritonExpr| $i:ident) =>
         let name := i.getId.eraseMacroScopes.toString
-        unless env.any fun entry => entry.1 == name || entry.1 == pointerArgumentKey name do
+        unless env.any (·.1 == name) || env.pointerArguments.contains name do
           terms := terms.push i
     | _ => terms := terms.push (← expandExpr env e).term
   if terms.isEmpty then return stmt

@@ -182,7 +182,7 @@ def expandCheckStatement (site : StatementSite) (otherwise : MacroM StatementOut
         Macro.throwErrorAt cond
           "tl.static_assert: an integer is not a compile-time condition; Triton rejects this"
       let pointer := match cond with
-        | `(tritonExpr| $i:ident) => site.env.any (·.1 == pointerArgumentKey i.getId.toString)
+        | `(tritonExpr| $i:ident) => site.env.pointerArguments.contains i.getId.toString
         | _ => Bool.false
       if pointer || floatConstantSyntax cond || certainPythonInteger site.env cond then
         Macro.throwErrorAt cond "tl.static_assert: a number or a pointer is not a compile-time condition; Triton rejects this"

@@ -157,15 +157,14 @@ private partial def withPlainNames (stmts : Array (TSyntax `tritonStmt))
 /-- The numbers and flags of the surrounding Lean context, which are the
 constexpr arguments of the kernel, and its pointer arguments. -/
 private def collectLocalConstants (pointers : List String) : TermElabM Env := do
-  let mut out : Env := pointers.map fun name => (pointerArgumentKey name, DInfo.nat, SInfo.scalar, none)
+  let mut out : Env := { pointerArguments := pointers }
   for decl in (← getLCtx) do
     unless decl.isImplementationDetail || pointers.contains decl.userName.toString do
       let type ← whnfR (← instantiateMVars decl.type)
-      let key? := if type.isConstOf ``Nat || type.isConstOf ``Int then some integerConstantKey
-        else if type.isConstOf ``Real then some realConstantKey
-        else if type.isConstOf ``Bool then some boolConstantKey else none
-      if let some key := key? then
-        out := (key decl.userName.toString, DInfo.nat, SInfo.scalar, none) :: out
+      let name := decl.userName.toString
+      if type.isConstOf ``Nat || type.isConstOf ``Int then out := { out with integerConstants := name :: out.integerConstants }
+      else if type.isConstOf ``Real then out := { out with realConstants := name :: out.realConstants }
+      else if type.isConstOf ``Bool then out := { out with boolConstants := name :: out.boolConstants }
   return out
 
 /-- The run-time arguments that the body declares (`tl.param x : tl.float32`).
@@ -367,7 +366,8 @@ elab_rules : term
       let stmts : Array (TSyntax `tritonStmt) ← liftMacroM <| stmts.mapM fun st =>
         return ⟨← Constants.evaluate numbers st.raw⟩
       let signedByteReads := (← getOptions).getBool signedByteReadsOption
-      let expanded ← liftMacroM do
+      let report ← TypeReport.log?
+      let expanded ← try liftMacroM do
         let resolved ← (expandDescriptorForms (kernelVariables stmts) (mkNullNode (stmts.map (·.raw)))).run' #[]
         let resolved ← resolved.replaceM fun node => pure ((constantIndices.find? (·.1 == node)).map (·.2))
         let resolved ← bindTupleVariables ((runtimeArguments stmts).map (·.toString))
@@ -391,7 +391,10 @@ elab_rules : term
           finiteStmts.map fun st => ⟨rewriteIdentAliases natEqAliases st.raw⟩
         -- `tl.source_integer` is consumed by the next pass; the variables it
         -- declares are runtime arguments, which the expansion must know.
-        let runtimeIntegers : Env := constants ++ stmtList.flatMap fun st => declaredRuntimeIntegers st.raw
+        let runtimeIntegers := stmtList.flatMap fun st => declaredRuntimeIntegers st.raw
+        -- They have their types from the start, since that pass drops the declarations.
+        let types := kernel.types.map fun position => stmtList.foldlM (init := position) fun position st =>
+          if st.raw.isOfKind ``tritonSourceInteger then (position.visit st (PythonForms.writtenNames st.raw)).after else pure position
         let stmtList ← RandomProfile.prepare stmtList
         -- Pre-pass: collect `region <name> = <dtype>` directives so the
         -- macro can default `tl.load(R + offs)` / `tl.store(R + offs, _)`
@@ -416,13 +419,14 @@ elab_rules : term
               st.raw.getKind == ``tritonSourceFiniteHelper)) }
         -- The declarations are the oldest entries: an argument is a pointer to
         -- its declared type until the program assigns the name.
-        let environment := runtimeIntegers ++ Inference.declaredPointers declared
+        let environment := { constants with
+          runtimeIntegers, entries := Inference.declaredPointers declared, types, report }
         let expandIn (env : Env) := do
           let (_, terms, _, _) ←
             expandStmts env pinned intPinned fpSource [] stmtList
           return terms
         let checked ← if ← Returns.needsCheck stmtList then
-            let terms ← expandIn ((Returns.checkKey, .nat, .dims [], none) :: environment)
+            let terms ← expandIn { environment with checksReturns := Bool.true }
             pure (some (← normalizePrecisionScopes none (← `(ComputeKernel.mk [] [] [$terms,*])).raw))
           else pure none
         let computeStmtTerms ← expandIn environment
@@ -436,6 +440,7 @@ elab_rules : term
                     (ins.toArray, outs.toArray)
         let result ← `(ComputeKernel.mk [$insArr,*] [$outsArr,*] [$computeStmtTerms,*])
         return (← normalizePrecisionScopes none result.raw, checked)
+      finally TypeReport.write report
       let (expanded, checked) := expanded
       if let some checked := checked then
         let e ← elabTerm checked none

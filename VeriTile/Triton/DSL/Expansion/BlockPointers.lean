@@ -228,19 +228,15 @@ partial def lostValue (value : Name → Name) (lostName : Name → Bool) (static
   | `(tritonExpr| $i:ident) => lostName i.getId.eraseMacroScopes
   | _ => word (e.raw.getArg 0) == "tl.advance(" && go ⟨e.raw.getArg 1⟩
 
-/-- The entry that says which block pointer a variable holds: the number of the
-binding that it is a copy of. -/
-def copyKey (name : String) : String := "block pointer copy: " ++ name
-
 /-- The block pointer that `name` holds: variables that are copies of one have
 one value. -/
 def pointerValue (env : Env) (name : Name) : Name := Id.run do
   let text := name.toString
-  let mut rest := env
+  let mut rest := env.entries
   repeat
     let entry :: after := rest | break
-    if entry.1 == copyKey text then
-      if let .dims [n] := entry.2.2.1 then return .num `pointer (n.raw.isNatLit?.getD 0)
+    if entry.1.name == text then
+      if let .copy n := entry.1.note then return .num `pointer n
     if entry.1 == text then return .num `pointer after.length
     rest := after
   return name
@@ -249,7 +245,7 @@ def pointerValue (env : Env) (name : Name) : Name := Id.run do
 copy of the pointer `value`. -/
 def markCopy (name : String) (value : Name) (env : Env) : Env :=
   match value with
-  | .num _ n => (copyKey name, .nat, .dims [⟨(Syntax.mkNumLit (toString n)).raw⟩], none) :: env
+  | .num _ n => env.note name (.copy n)
   | _ => env
 
 end VeriTile.Triton.DSL.BlockPointers
