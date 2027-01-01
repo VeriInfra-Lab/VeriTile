@@ -199,7 +199,7 @@ theorem boolSquares_value (s : BlockState) :
       t.readMemValue .int "O" 0 = 2 ∧ t.readMemValue .int "O" 1 = 2 ∧
       t.readMemValue .int "O" 2 = 4 := by
   kernel_simp [boolSquares]
-  exact ⟨rfl, rfl⟩
+  rfl
 
 /-- Beside an integer tensor it takes the type of the tensor. -/
 def boolBesideTensor (I O C : RegionName) (b : Bool) : ComputeKernel :=

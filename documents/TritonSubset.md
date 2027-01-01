@@ -1580,14 +1580,17 @@ Supported stores:
   `tl.fma` turns a Python literal into a tensor before promotion, so it is
   not weakly typed as in `x * 2.0`: a float literal is fp32 and makes the
   operation fp32, and an integer literal is int32, which gives fp16 beside
-  fp16 and fp32 beside bf16. An integer literal beside both bf16 and fp16
-  operands is rejected: Triton's result type then depends on operand order.
-- A `tl.fma` result must be assigned to a variable before it is used in
-  another expression or a `.to` conversion (`r = tl.fma(a, b, c)`, then
-  `r * 2.0`). The fused operation is kept as one node, so it is not rewritten
-  into separately rounded arithmetic. Triton accepts the nested form; this is
-  a restriction of the DSL, which reports it, and the assigned form has the
-  same meaning.
+  fp16 and fp32 beside bf16. Beside both, the order of the operands decides,
+  as in Triton: `tl.fma(2, bf, h)` is fp32 and `tl.fma(h, bf, 2)` is fp16.
+- A `tl.fma` result, or `%` of floats, inside another expression or stored to another
+  type is assigned to a variable of its own before the statement:
+  `r = tl.fma(a, b, c) * 2.0` is read as `t = tl.fma(a, b, c)`, then
+  `r = t * 2.0`. The fused operation is kept as one node, so it is not rewritten
+  into separately rounded arithmetic. In a branch of a choice on constexprs
+  this is done where that branch is chosen.
+- **A Python Bool in arithmetic is the number 0 or 1**: `True * x` and
+  `(n > 3) * x` beside a bf16 `x` are bf16, as `1 * x` is, and `b + 0.5` is a
+  Python float. A Bool tensor is converted instead: beside a bf16 tensor both become fp32.
 - An integer tensor (any non-scalar integer value, or a signed integer
   register) combined with a Python float is converted to fp32 and the result
   is fp32. `tl.where` on two Python literals of which one is a float builds an
@@ -2681,8 +2684,6 @@ is a reason to support it.
 | `range(a, b, c)` with three tensors of 8 or 16 bits | Triton gives the index that narrow type; the loop statement of the core language has an int32 or an int64 index. | convert a bound with `.to(tl.int32)` |
 | `tl.atomic_and`, `tl.atomic_or`, `tl.atomic_xor` on a float element | They update the bit pattern; a float value of the model is a real number, an infinity or NaN. | |
 | `tl.maximum(x, float("inf"))` | The operation with a written infinity has no form in the model; `tl.minimum(x, float("inf"))` has one. | `i = float("inf")`, then `tl.maximum(x, i)` |
-| `tl.fma` with an integer literal beside a bf16 and an fp16 operand | Triton's result type then depends on the order of the operands. | a float literal |
-| A `tl.fma` result, or `%` of fp16, bf16 or fp32 values, used inside a larger expression (`tl.fma(a, b, c) * 2.0`, `x % 3.0 + 1.0`) or stored to fp16 or bf16 | The fused operation is one node, so it is not rewritten into separately rounded arithmetic. | assign it to a variable first |
 | A length, a shape or a `tl.static_range` bound that is a subtraction of names or a Lean `Int`: `tl.arange(0, n - 1)`, `tl.zeros([k * 2], …)`, `tl.static_range(n - 1)` | A shape is a list of natural numbers, and such a number may be negative, which Triton rejects as a length. `range(n - 1)` is accepted. | `let m := n - 1` before the block, for natural `n`, and `m` in the kernel |
 | `tl.make_block_ptr` on a pointer to Bool memory (`*i1`) | Triton makes the elements of the block int8: a load gives int8 values and a store takes them. A cell of Bool memory holds a Bool here. | `tl.load` and `tl.store` with an offset, or `*i8` |
 | `tl.make_block_ptr` on a pointer variable or on an assigned parameter: `p = X + 4; tl.make_block_ptr(p, …)` | A block pointer names its buffer, and the buffer behind a variable may depend on the run. | the offset from the parameter in place: `tl.make_block_ptr(X + 4, …)` |
@@ -2750,7 +2751,7 @@ kernels with Triton 3.7.1 (2026-12-26). Each is rejected with an error:
 | `tl.uint_to_uniform_float` | An internal part of `tl.rand`, which is modeled as a whole. | `tl.rand`, `tl.rand4x` |
 | `tl.cast(x, dtype, bitcast=True)` between two 16-bit or two 64-bit types, and between two 8-bit types | The bit patterns are written down for the 32-bit types, and for int8 to `float8e5`. | |
 | `%` on fp64 | The remainder is defined at fp32. | |
-| Arithmetic whose operands are all Python constants, written with a function or `**`: `tl.add(1, 1)`, `2 ** 3`, `max(True, 1)`, which is `True`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, `//` and `%` of numbers (a float quotient below 2^51), `tl.cdiv` of integers, and `&`, `\|`, `^`, `~`, `<<` and `>>` of integers; `True` is 1 in them. | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
+| Arithmetic whose operands are all Python constants, written with a function or `**`: `tl.add(1, 1)`, `2 ** 3`, `max(True, 1)`, which is `True`, `int(1.5)`, `float(1.5)`, `math.sqrt(2.0)`; the same with constexpr names (`n ** 2`, `float(n)`, `int(r)`) and `r // 2` and `r % 2` of a constexpr float | Python computes it before the kernel exists. The DSL evaluates `+`, `-`, `*`, `/`, `min` and `max` of numbers and names, `//` and `%` of numbers (a float quotient below 2^51), `tl.cdiv` of integers, and `&`, `\|`, `^`, `~`, `<<` and `>>` of integers; `True` is 1 in them. `r // 2` and `r % 2` jump where a rounding error crosses a whole quotient: `1.0 % 0.1` is 0.0999… on Python's doubles and 0 on the real numbers. | the number, or a `let` before the block; below a call signature `C ** -0.5` and a default value `2.0 ** (127 - 15)` are read |
 | `-` and `~` of `c or t` and of `c and t`, for a constexpr Bool `c` and a Bool tensor `t` | Where `c` decides, the value is a Python Bool, whose negation is an integer; elsewhere it is a Bool tensor, whose negation is a Bool. One Lean definition covers both. | `v = c or t`, then `-v`; `-(True and t)` is accepted |
 | `<<`, `>>` of a Bool by a Bool | The shifts are defined on the integer types, and a Bool count of `True` is the full width, for which the result is undefined. | the value `.to(tl.int32)` |
 | `//` and `%` of two Bools | Arithmetic with a Bool as a number. | `.to(tl.int32)` first |

@@ -35,4 +35,26 @@ def integerProduct : ComputeKernel := triton {
 example : integerProduct.surfaceBody[1]? = some (.assign .int [] "c" (.alg
     (.where (.gt .nat .nil (.ref .nat [] "pid") (.constNat 1)) (.constInt 2) (.constInt 0)))) := rfl
 
+/-- A Python Bool is the number 0 or 1, so the product has the type of the tensor. -/
+example (X : RegionName) (b : Bool) : (triton (X : *bf16) {
+  x = tl.load(X)
+  y = True * x + x
+  z = x - (1 if b else 0)
+} : ComputeKernel) = triton (X : *bf16) {
+  x = tl.load(X)
+  y = 1 * x + x
+  z = x - b
+} := rfl
+
+/-- Python divides `True` by a constexpr as it divides 1, which is not a division in fp32. -/
+noncomputable example (X : RegionName) (r : ℝ) (k : Int) : (triton (X : *fp16) {
+  x = tl.load(X)
+  y = True / r + x
+  z = True / k * x
+} : ComputeKernel) = triton (X : *fp16) {
+  x = tl.load(X)
+  y = 1 / r + x
+  z = 1 / k * x
+} := rfl
+
 end VeriTile.Tests.BoolTimesFloatLiteral

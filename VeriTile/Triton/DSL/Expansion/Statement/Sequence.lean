@@ -515,15 +515,20 @@ def checkAtomicMask (env : Env) (fpSource : FPSourceContext) (facts : StaticBool
 
 /-! ### Operations that only an assignment computes
 
-`llrint` and a bitcast have no form in the exact expressions, so inside another
-expression there is nothing to read. Such an operation is assigned to a variable
+`llrint` and a bitcast have no form in the exact expressions, and `tl.fma` and `%` of
+floats are rounded once, which an operation inside another expression cannot say. So
+inside another expression there is nothing to read. Such an operation is assigned to a variable
 of its own before the statement, as a kernel may write it, and the variable is
 read in its place. An atomic of the same statement is in a variable of its own by
 then, so the order of the memory accesses is that of the statement. -/
 
 /-- Whether `raw` is an operation that only an assignment computes. -/
-def needsAssignment (raw : Syntax) : Bool :=
+def needsAssignment (env : Env) (raw : Syntax) : Bool :=
   match (⟨raw⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| tl.fma($_:tritonExpr, $_:tritonExpr, $_:tritonExpr)) => Bool.true
+  | `(tritonExpr| $_:tritonExpr % $_:tritonExpr) => match env.oneTypeOf? ⟨raw⟩ with
+      | some (.tensor type) => type.isFloat
+      | _ => Bool.false
   | `(tritonExpr| libdevice.llrint($_:tritonExpr)) | `(tritonExpr| tl.bitcast($_:tritonExpr, $_:tritonDType)) => Bool.true
   | e => (methodBitcast? e).isSome
 
@@ -533,12 +538,14 @@ def readsStandIn (term : Syntax) : Bool :=
     name.startsWith "__compute_" && name.endsWith "_unprojected__").isSome
 
 /-- The first operation in `raw` that needs an assignment and holds no other
-one, and `raw` with `value` in its place. -/
-partial def innerOperation? (value : Syntax) (raw : Syntax) : Option (Syntax × Syntax) :=
+one, and `raw` with `value` in its place. Triton computes only one branch of a choice on
+constexprs, so an operation in a branch stays there. -/
+partial def innerOperation? (env : Env) (value : Syntax) (raw : Syntax) : Option (Syntax × Syntax) :=
+  if Constants.isChoice ⟨raw⟩ then none else
   let args := raw.getArgs
   let inside := (List.range args.size).findSome? fun i =>
-    (innerOperation? value args[i]!).map fun (operation, new) => (operation, raw.setArg i new)
-  inside <|> if needsAssignment raw then some (raw, value) else none
+    (innerOperation? env value args[i]!).map fun (operation, new) => (operation, raw.setArg i new)
+  inside <|> if needsAssignment env raw then some (raw, value) else none
 
 /-- The place of the block of a statement, and the parts before it. -/
 def headerEnd (raw : Syntax) : Option Nat :=
@@ -670,7 +677,7 @@ partial def assignOperation? (env : Env) (pinned intPinned : List String) (fpSou
   if let some brace := headerEnd st.raw then
     -- The parts before the block: a condition, or the bounds of a loop.
     let some (i, operation, new) := (List.range brace).findSome? fun i =>
-        (innerOperation? value args[i]!).map fun (operation, new) => (i, operation, new)
+        (innerOperation? env value args[i]!).map fun (operation, new) => (i, operation, new)
       | return none
     let first ← assign operation
     let st : TSyntax `tritonStmt := ⟨st.raw.setArg i new⟩
@@ -682,12 +689,12 @@ partial def assignOperation? (env : Env) (pinned intPinned : List String) (fpSou
   -- The whole value of an assignment is computed there.
   let found? := match st with
     | `(tritonStmt| $_:ident = $whole:tritonExpr) =>
-        if needsAssignment whole.raw then
+        if needsAssignment env whole.raw then
           (List.range whole.raw.getNumArgs).findSome? fun i =>
-            (innerOperation? value whole.raw[i]).map fun (operation, new) =>
+            (innerOperation? env value whole.raw[i]).map fun (operation, new) =>
               (operation, st.raw.setArg 2 (whole.raw.setArg i new))
-        else innerOperation? value st.raw
-    | _ => innerOperation? value st.raw
+        else innerOperation? env value st.raw
+    | _ => innerOperation? env value st.raw
   let some (operation, new) := found? | return none
   let expands ← try
       let (_, compute, _, _) ← expandStmt env pinned intPinned fpSource facts st

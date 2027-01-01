@@ -76,12 +76,11 @@ theorem fused_not_unfused (rest : FP.Structural.Algebra Word)
     (FP.Value.ofBits .fp32 0x3f7ff800) (FP.Value.ofBits .fp32 0xbf800000)).toRat?) = _
   rw [FP.fp32_fma_witness.2]
 
-/-- error: tl.fma, and `%` of fp16, bf16 or fp32 values: assign the result to a variable before using it in another expression or conversion -/
-#guard_msgs in
-example : ComputeKernel := triton {
+/-- Inside another expression the fused operation has a variable of its own. -/
+example : ((triton {
   x = tl.cast(1.0, tl.float32)
   y = tl.fma(x, x, x) + x
-}
+} : ComputeKernel).surfaceBody.length) = 3 := rfl
 
 #axiomsClean source_fused_node
 #axiomsClean missing_empty_fma

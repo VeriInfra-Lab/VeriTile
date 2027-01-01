@@ -372,12 +372,22 @@ def fmaIntegerLiteralsBF16Explicit : ComputeKernel := triton {
 
 example : fmaIntegerLiteralsBF16 = fmaIntegerLiteralsBF16Explicit := rfl
 
-/-- error: tl.fma: an integer literal beside both bf16 and fp16 operands: Triton's result type then depends on the operand order; this is not modelled -/
-#guard_msgs (error) in
+/-- Beside both bf16 and fp16 the order of the operands decides: bf16 meets fp16
+first here, and the literal becomes fp16. -/
 def fmaIntegerLiteralMixedNarrow : ComputeKernel := triton {
   x = tl.zeros([4], dtype=tl.bfloat16)
   h = tl.zeros([4], dtype=tl.float16)
   y = tl.fma(x, h, 1)
+  z = tl.fma(1, x, h)
 }
+
+def fmaIntegerLiteralMixedNarrowExplicit : ComputeKernel := triton {
+  x = tl.zeros([4], dtype=tl.bfloat16)
+  h = tl.zeros([4], dtype=tl.float16)
+  y = tl.fma(x.to(tl.float16), h, tl.cast(1, tl.float16))
+  z = tl.fma(tl.cast(1, tl.float32), x.to(tl.float32), h.to(tl.float32))
+}
+
+example : fmaIntegerLiteralMixedNarrow = fmaIntegerLiteralMixedNarrowExplicit := rfl
 
 end VeriTile.Tests.StoreValueLoads
