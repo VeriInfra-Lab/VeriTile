@@ -2251,6 +2251,10 @@ partial def signedOperands? (env : Env) (stx : TSyntax `tritonExpr) :
 fp16, fp32, fp64. A number written in the kernel is not a tensor yet. -/
 partial def floatingType? (env : Env) (e : TSyntax `tritonExpr) :
     MacroM (Option (Nat × TSyntax `tritonDType)) := do
+  if let some type := env.oneTypeOf? e then
+    let .tensor elem := type | return none
+    return ← (["bf16", "fp16", "fp32", "fp64"].findIdx? (· == elem.name)).mapM fun rank => return (rank, ← floatDTypeOfRank rank)
+  -- The types differ with the constexprs.
   let type? ← floatingTypeIn? env e
   let name? := type?.bind fun type => ["bf16", "fp16", "fp32", "fp64"][type.1]?
   return env.guessed "floating" e (fun _ => name?) (value := type?) fun
