@@ -1,6 +1,7 @@
 import VeriTile.Triton
 import VeriTile.Triton.DSL.CallSignature
 import VeriTile.Triton.Source
+import tests.lean.UndefinedLoadLanes
 
 /-!
 A `range` step that is a tensor. Triton 3.7.1 counts down only for a step
@@ -56,5 +57,46 @@ def literalDown (A I : RegionName) (N : Nat) : ComputeKernel :=
     for i in range(16, 0, -4):
         tl.store(A + i, i)
   }
+
+/-! ## A negated constexpr step
+
+Triton tests the value of the step before it reverses the bounds. In particular,
+`-n` for `n = 0` has the same direction as `0`. -/
+
+def negatedConstant (O : RegionName) (a b n : Nat) : ComputeKernel := triton (O : *i32) {
+  for i in range(a, b, -n):
+    tl.store(O + i, 1)
+  tl.store(O, 2)
+}
+
+theorem zero_does_not_finish (M : TritonConfig) (s : BlockState) :
+    execR M.model (negatedConstant "O" 2 5 0).toAlgKernel s = none := by
+  cases M <;> kernel_simp [negatedConstant, execR, stepStmtsR, stepStmtR, evalOpR,
+    MachineModel.LoopEnds, IntMode.LoopEnds]
+  all_goals rw [stepForRangeAuxR]
+  all_goals rfl
+
+theorem zero_empty (M : TritonConfig) (s : BlockState) :
+    ∃ t, execR M.model (negatedConstant "O" 5 2 0).toAlgKernel s = some t ∧
+      t.readMemValue .int "O" 0 = 2 ∧
+      t.readMemValue .int "O" 5 = s.readMemValue .int "O" 5 := by
+  cases M <;> kernel_simp [negatedConstant, execR, stepStmtsR, stepStmtR, evalOpR,
+    MachineModel.LoopEnds, IntMode.LoopEnds]
+  all_goals rw [stepForRangeAuxR]
+  all_goals exact ⟨_, rfl, rfl, rfl⟩
+
+theorem nonzero_counts_down (M : TritonConfig) (s : BlockState) :
+    ∃ t, execR M.model (negatedConstant "O" 5 2 3).toAlgKernel s = some t ∧
+      t.readMemValue .int "O" 5 = 1 ∧ t.readMemValue .int "O" 0 = 2 := by
+  cases M <;> kernel_simp [negatedConstant, execR, stepStmtsR, stepStmtR, evalOpR,
+    MachineModel.LoopEnds, IntMode.LoopEnds]
+  all_goals rw [stepForRangeIntAuxR]
+  all_goals simp [NumericDType.sub, stepStmtsR, stepStmtR, evalOpR]
+  all_goals rw [stepForRangeIntAuxR]
+  all_goals exact ⟨_, rfl, rfl, rfl⟩
+
+#axiomsClean zero_does_not_finish
+#axiomsClean zero_empty
+#axiomsClean nonzero_counts_down
 
 end VeriTile.Tests.TensorRangeStep

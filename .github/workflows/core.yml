@@ -45,7 +45,7 @@ jobs:
           cache: pip
           cache-dependency-path: experiments/floating_point/requirements-cpu.txt
       - run: python -m pip install -r experiments/floating_point/requirements-cpu.txt
-      - run: python -B -m unittest scripts.test_two_gates scripts.test_two_gates_dot scripts.test_two_gates_dot_fp64 scripts.test_numerics_paper scripts.test_triton_reference_version
+      - run: python -B -m unittest scripts.test_two_gates scripts.test_two_gates_dot scripts.test_two_gates_dot_fp64 scripts.test_numerics_paper scripts.test_triton_reference_version scripts.test_triton_differential
       - name: Numerical gates, registries and reports
         run: >-
           python -B -m unittest

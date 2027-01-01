@@ -836,8 +836,10 @@ the form written out):
   cannot follow so (`tests/lean/ReusedIndexNames.lean`, [the corner cases](#rejected-corner-cases)). All other kernels
   are as before.
 - `for i in range(a, b, -c):` counts down from `a` by `c` while the
-  index is above `b`, as Triton 3.7.1 lowers a negative constant step. A
-  bound that is a signed value (`range(pid - 1)`, an int64 sum) gives a
+  index is above `b` when `c` is a positive Python integer. Triton 3.7.1
+  checks the value of the step before reversing the bounds. For a constexpr
+  `c = 0`, the loop still tests `a < b` (`tests/lean/TensorRangeStep.lean`).
+  A bound that is a signed value (`range(pid - 1)`, an int64 sum) gives a
   signed index of the promoted type of the bounds.
 - **A step that is a tensor.** Triton counts down only for a step that is a
   negative Python integer (a written integer or a constant of the kernel).
@@ -2161,8 +2163,8 @@ Supported stores:
   read, the kernel has no value for these. A `while` loop is different: its
   counter is advanced by the body and keeps its final value.
 - **A loop that runs with the step 0 has no value.** Triton compiles `range(a, b, 0)`
-  as it stands and, when `a < b`, the loop does not terminate. When `a >= b` it
-  runs nothing, whatever the step, in Triton and in the model.
+  as it stands and, when `a < b`, the loop does not terminate. When `a >= b`,
+  a zero step leaves the loop empty and execution continues after it.
 - **A `tl.static_range` index is a Python integer.** Triton unrolls the
   loop, so `j * 0.1`, `j + 0.5` and `j / 3` are Python double arithmetic and
   the result is a Python float. The DSL computes it in double precision and
@@ -2815,6 +2817,18 @@ rejected, not ignored.
 
 ### Accepted, without a value for some inputs
 
+- **Wide integers computed from a constexpr choice.** With `L` pointing to
+  int64 and `b = True`, Triton 3.7.1 stores 4000000000 at `L` for
+  `tl.atomic_xchg(L, (2000000000 if b else 7) << 1)`. The DSL keeps an
+  int32 check on the computed constant. This launch fails `Kernel.ConstantsFit`
+  and `execR` has no value. The same limitation applies to the operands
+  `max(3000000000 if b else 2, 7)` and `(3000000000 if b else 2) + True`.
+  For the shift, write `tl.atomic_xchg(L, 4000000000 if b else 14)`.
+  The DSL computes some expressions such as multiplication by 2
+  separately for each branch, but does not do so for these forms. A search
+  of VeriTileBench at `3e050ecc` found no kernel relying on this implicit
+  widening. For example, `triton_argmax` gives its shifted bounds an explicit
+  type with `tl.full`.
 - **`tl.extra.cuda.libdevice.llrint` and the bits of an fp32 tensor**
   (`x.to(tl.int32, bitcast=True)`, also to `tl.uint32`). The program keeps the
   operation, and a kernel that reaches it has no value in `io ⊨[M] f` and

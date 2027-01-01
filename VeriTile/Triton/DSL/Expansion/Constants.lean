@@ -703,14 +703,10 @@ partial def evaluateNumbers (kinds : List (String × Kind)) (raw : Syntax) : Mac
       | .nat => `(tritonExpr| $(($term : Nat)))
       | _ => `(tritonExpr| $(($term : Int))))).raw
   -- Triton reads the sign of a constexpr step when it compiles the loop: a
-  -- negative one counts down. `-m` for a natural `m` has its sign written.
+  -- strictly negative one counts down. Even `-m` for a natural `m` can be zero.
   if let `(tritonStmt| for $i:ident in range($start:tritonExpr, $stop:tritonExpr, $step:tritonExpr) { $body:tritonStmt* }) := raw then
-    let rec signWritten : TSyntax `tritonExpr → MacroM Bool
-      | `(tritonExpr| ($e:tritonExpr)) => signWritten e
-      | `(tritonExpr| -$e:tritonExpr) => return (← number? kinds e).any (·.kind == .nat)
-      | _ => return Bool.false
     if let some x ← number? kinds step then
-      if x.kind == .int && x.named && !(← signWritten step) then
+      if x.kind == .int && x.named then
         let step := x.term
         let start : TSyntax `tritonExpr := ⟨← evaluateNumbers kinds start.raw⟩
         let stop : TSyntax `tritonExpr := ⟨← evaluateNumbers kinds stop.raw⟩

@@ -53,9 +53,11 @@ python3 driver.py compare $WORK/batch1
 ```
 
 A launch is planned only when the model's addresses stay inside the test
-buffers. A kernel whose pointer the model reads as inside and Triton reads as
-outside stops the CUDA context, and the launches after it in the same worker
-are reported as Triton errors.
+buffers. When a loop would enter with step zero, the model records no value
+and the planner skips the launch. An empty loop with the same step leaves
+the launch in the plan. A kernel whose pointer the model reads as inside and
+Triton reads as outside stops the CUDA context, and the launches after it in
+the same worker are reported as Triton errors.
 
 ## Result of 2026-12-25
 
