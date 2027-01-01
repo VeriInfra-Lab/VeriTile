@@ -957,7 +957,7 @@ where
 
 /-- The statements without the values of the integer arguments. `A : i32 := a` is `A = $(a)`, then
 the type of `A`. The launch gives such a value, and Triton does not compile the kernel for it. -/
-private def parameters : List (TSyntax `tritonStmt) → List (TSyntax `tritonStmt)
+def parameters : List (TSyntax `tritonStmt) → List (TSyntax `tritonStmt)
   | first :: second :: rest =>
       let isValue := match viewStmt first, viewStmt second with
         | .ok (.assign (.name x) _), .ok (.argument y _) => x == y

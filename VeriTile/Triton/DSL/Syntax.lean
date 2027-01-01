@@ -651,8 +651,10 @@ the arguments of `tl.static_print`. `PythonReader` writes it. -/
 syntax tritonReads := "," &"reads" "=" "[" tritonExpr,* "]"
 syntax "tl.static_print(" str (tritonReads)? ")" : tritonStmt
 syntax "tl.static_assert(" tritonExpr ("," str)? ")" : tritonStmt
-/-- What the constexprs of the kernel must satisfy. `Typing/Required.lean` writes it. -/
+/-- What the constexprs of the kernel must satisfy. `Typing/Check.lean` writes it. -/
 syntax "tl.__required(" tritonExpr ")" : tritonStmt
+/-- The same where `check` does not give the condition, for this reason (`Typing/Required.lean`). -/
+syntax "tl.__required_unchecked(" str ", " tritonExpr ")" : tritonStmt
 syntax "tl.device_assert(" tritonExpr "," str (atomic("," &"mask" "=") tritonExpr)? (tritonReads)? ")" : tritonStmt
 syntax "tl.assume(" tritonExpr ")" : tritonStmt
 syntax "tl.device_print(" str (atomic("," tritonExpr notFollowedBy("=")))* (atomic("," &"hex" "=") tritonExpr)?

@@ -5,7 +5,8 @@ import VeriTile.Triton.DSL.StatementJitFunctions
 
 /-! A kernel that Triton 3.7.1 rejects for some values of its constexprs only
 (`DSL/Typing/Required.lean`). It is accepted, begins with the condition of the other values, and
-has no execution where the condition is false. -/
+has no execution where the condition is false. The condition is `check` for the constants, written
+shorter (`DSL/Typing/Condition.lean`). -/
 
 set_option linter.unusedVariables false
 
@@ -15,6 +16,9 @@ open VeriTile.Triton
 /-- The first statement of such a kernel. -/
 def requires (condition : Op .bool []) : ComputeStmt :=
   .ifThen (.lt .nat .nil (.natRequire condition (.constNat 1)) (.constNat 0)) []
+
+/-- The same, for a condition on the constants. -/
+abbrev requiresThat (P : Prop) [Decidable P] : ComputeStmt := requires (.constBool (decide P))
 
 /-! ## No execution for exactly these values -/
 
@@ -28,7 +32,7 @@ def tupleBeforeIf (L : RegionName) (b : Bool) (a : Int) : ComputeKernel := trito
 }
 
 example (L : RegionName) (b : Bool) (a : Int) :
-    (tupleBeforeIf L b a).surfaceBody.head? = some (requires (.boolNot (.constBool b))) := rfl
+    (tupleBeforeIf L b a).surfaceBody.head? = some (requiresThat (b = Bool.false)) := rfl
 
 /-- In the semantics of the equivalence proofs, the condition changes nothing where it holds. -/
 example {α : Type} [Inhabited α] (M : FP.Structural.Algebra α) (rest : List ComputeStmt) (s : FP.Structural.State α) :
@@ -57,10 +61,9 @@ example (L : RegionName) (n : Nat) :
     (triton (L : *i64) {
       if n > 3 and n < 9:
           tl.store(L, 1.5 & 1)
-    } : ComputeKernel).surfaceBody = [requires
-      (.boolOr .nil (.le .nat .nil (.constNat n) (.constNat 3)) (.ge .nat .nil (.constNat n) (.constNat 9)))] := rfl
+    } : ComputeKernel).surfaceBody = [requiresThat (n < 4 ∨ 8 < n)] := rfl
 
-example (L : RegionName) (r : ℝ) (k : Int) : ComputeKernel := triton (L : *i64) {
+noncomputable example (L : RegionName) (r : ℝ) (k : Int) : ComputeKernel := triton (L : *i64) {
   if r and k % 3 == 1:
       tl.store(L, 1.5 & 1)
 }
@@ -69,7 +72,7 @@ example (L : RegionName) (mode : String) :
     (triton (L : *i64) {
       if mode == "max":
           tl.store(L, 1.5 & 1)
-    } : ComputeKernel).surfaceBody.head? = some (requires (.boolNot (.constBool (mode == "max")))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (¬ mode = "max")) := rfl
 
 /-- The backend of Triton has no cast from fp64 to an 8-bit float. The condition asks for the dtype. -/
 example (d : FloatDType) (X Z : RegionName) :
@@ -78,8 +81,8 @@ example (d : FloatDType) (X Z : RegionName) :
       x = x.to(tl.float64)
       x = x.to(X.dtype.element_ty)
       tl.store(X, x)
-    } : ComputeKernel).surfaceBody.head? = some (requires
-      (.constBool ([FloatDType.real, .fp32, .fp16, .bf16].contains d))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat
+      (d ∈ [FloatDType.real, .fp32, .fp16, .bf16])) := rfl
 
 /-! ## Values that fail only together -/
 
@@ -104,7 +107,7 @@ example (L : RegionName) (n : Nat) (a : Int) :
       if A > 2:
           tl.static_assert(n == 3)
       tl.store(L, 1)
-    } : ComputeKernel).surfaceBody.head? = some (requires (.eq .nat .nil (.constNat n) (.constNat 3))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (n = 3)) := rfl
 
 /-! ## Parts that are left out -/
 
@@ -117,7 +120,7 @@ example (L : RegionName) (b : Bool) :
           tl.store(L, 2)
       if not b:
           y = 1
-    } : ComputeKernel).surfaceBody.head? = some (requires (.boolNot (.constBool b))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (b = Bool.false)) := rfl
 
 /-- An arm with a `tl.static_assert` that always fails goes, and its test stays in the condition. -/
 example (L : RegionName) (n : Nat) (b : Bool) (a : Int) :
@@ -127,8 +130,7 @@ example (L : RegionName) (n : Nat) (b : Bool) (a : Int) :
           x = y
           tl.static_assert(n == 2)
       tl.store(L, x & 1)
-    } : ComputeKernel).surfaceBody.head? = some (requires
-      (.boolOr .nil (.boolNot (.constBool b)) (.le .nat .nil (.constNat n) (.constNat 2)))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (n < 3 ∨ b = Bool.false)) := rfl
 
 /-- Triton looks for a `return` in the whole `if` at run time, also in an arm that it does not visit. -/
 example (L : RegionName) (a : Int) (b : Bool) : ComputeKernel := triton (L : *i64) {
@@ -153,7 +155,7 @@ example (L : RegionName) (n : Nat) : (triton (L : *i64) {
       if (1.5 if n > 3 else 0) or True:
           J: tl.constexpr = 1
       tl.store(L, 1)
-    } : ComputeKernel).surfaceBody.head? = some (requires (.le .nat .nil (.constNat n) (.constNat 3))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (n < 4)) := rfl
 
 /-! ## The index of a loop, and a constexpr -/
 
@@ -189,8 +191,7 @@ example (L : RegionName) (n : Nat) :
       for s in tl.static_range(n):
           pass
       tl.store(L, s)
-    } : ComputeKernel).surfaceBody.head? = some (requires (.boolAnd .nil (.ne .nat .nil (.constNat n) (.constNat 0))
-      (.constBool (decide ((n : Int) - 1 ≤ 18446744073709551615))))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (0 < n ∧ n ≤ 18446744073709551616)) := rfl
 
 /-- `K` has a value before its definition for `b = True`. -/
 def twoDefinitions (L : RegionName) (b : Bool) : ComputeKernel := triton (L : *i64) {
@@ -201,7 +202,7 @@ def twoDefinitions (L : RegionName) (b : Bool) : ComputeKernel := triton (L : *i
 }
 
 example (L : RegionName) (b : Bool) :
-    (twoDefinitions L b).surfaceBody.head? = some (requires (.boolNot (.constBool b))) := rfl
+    (twoDefinitions L b).surfaceBody.head? = some (requiresThat (b = Bool.false)) := rfl
 
 def signature : CallSignature where
   pointers := [("L", .i64)]
@@ -229,7 +230,7 @@ example (L : RegionName) (n : Nat) :
     (triton (L : *i64) {
       if n > 3:
           tl.store(L, missing)
-    } : ComputeKernel).surfaceBody = [requires (.le .nat .nil (.constNat n) (.constNat 3))] := rfl
+    } : ComputeKernel).surfaceBody = [requiresThat (n < 4)] := rfl
 
 /-! ## Masks and conditions -/
 
@@ -237,7 +238,7 @@ example (L : RegionName) (n : Nat) :
 example (I : RegionName) (n : Nat) (a : Int) :
     (triton (I : *i32, A : i32 := a) {
       tl.atomic_add(I, 1, mask=n > 3 and A > 0)
-    } : ComputeKernel).surfaceBody.head? = some (requires (.ge .nat .nil (.constNat n) (.constNat 4))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (4 ≤ n)) := rfl
 
 /-- For `n > 3` the condition is the constant `True`. -/
 example (I : RegionName) (n : Nat) : ComputeKernel := triton (I : *i32) {
@@ -271,7 +272,7 @@ example (I L : RegionName) (n : Nat) :
     (let m : Nat := n + 1
      triton (I : *i32, L : *i64) {
       tl.atomic_add(I, 1, mask=m > 3 and tl.load(L) > 0)
-    } : ComputeKernel).surfaceBody.head? = some (requires (.ge .nat .nil (.constNat n) (.constNat 3))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (3 ≤ n)) := rfl
 
 /-- The remainder has no value for `m = 0`. -/
 example (L : RegionName) (n m : Nat) :
@@ -279,9 +280,7 @@ example (L : RegionName) (n m : Nat) :
       if n == 1:
           tl.store(L, 1.5 & 1)
       tl.store(L, n % m)
-    } : ComputeKernel).surfaceBody.head? = some (requires
-      (.boolAnd .nil (.ne .nat .nil (.constNat n) (.constNat 1)) (.boolAnd .nil (.ne .nat .nil (.constNat m) (.constNat 0))
-        (.constBool (decide (Int.fmod n m ≤ 18446744073709551615)))))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat ((n = 0 ∨ 1 < n) ∧ ¬ m = 0 ∧ n % m ≤ 18446744073709551615)) := rfl
 
 /-- Python does not come to the remainder for `m = 0`, so this kernel has a value there. -/
 example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
@@ -291,7 +290,7 @@ example (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
 }
 
 /-- Each arm has three questions, and the condition does not write out their combinations. -/
-example (I U L : RegionName) (n : Nat) (r : ℝ) (a : Int) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64, A : i32 := a) {
+noncomputable example (I U L : RegionName) (n : Nat) (r : ℝ) (a : Int) : ComputeKernel := triton (I : *i32, U : *u32, L : *i64, A : i32 := a) {
   x = tl.load(I)
   if A > 0:
       if r > 0.5 and r < 1.25 and n > 0:
@@ -327,8 +326,7 @@ example (L : RegionName) (n : Nat) (b : Bool) (a : Int) :
       if n > 3:
           tl.static_assert(b)
       tl.store(L, 1)
-    } : ComputeKernel).surfaceBody.head? = some (requires
-      (.boolOr .nil (.constBool b) (.le .nat .nil (.constNat n) (.constNat 3)))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (n < 4 ∨ b = Bool.true)) := rfl
 
 /-- An assertion that is written as false has no term. Its arm goes. -/
 example (L : RegionName) (b : Bool) :
@@ -336,7 +334,7 @@ example (L : RegionName) (b : Bool) :
       if b:
           tl.static_assert(False)
       tl.store(L, 1)
-    } : ComputeKernel).surfaceBody = [requires (.boolNot (.constBool b)),
+    } : ComputeKernel).surfaceBody = [requiresThat (b = Bool.false),
       .store .int [] (.region L (.constNat 0)) (.alg (.castNatToInt (.constNat 1))) .none] := rfl
 
 /-- For `b = False` the test is a tensor. For `b = True` it is the constant `True`. -/
@@ -344,7 +342,7 @@ example (L : RegionName) (b : Bool) (a : Int) :
     (triton (L : *i64, A : i32 := a) {
       tl.static_assert(b or A > 0)
       tl.store(L, 1)
-    } : ComputeKernel).surfaceBody.head? = some (requires (.constBool b)) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (b = Bool.true)) := rfl
 
 /-! ## The index after its loop -/
 
@@ -461,30 +459,24 @@ example (L : RegionName) (n m k : Nat) :
 
 /-! ## A question about the index of a loop -/
 
-/-- Triton visits an iteration that has the error if `m` is one of the indices. The first four are
-numbers in the condition, and the others have a loop of their own. -/
+/-- Triton visits an iteration that has the error if `m` is one of the indices. -/
 example (L : RegionName) (n m : Nat) (b : Bool) :
     (triton (L : *i64) {
       for q in tl.static_range(n):
           if q == m and b:
               tl.store(L, missing)
       tl.store(L, 1)
-    } : ComputeKernel).surfaceBody[1]? = some (.forRange "__required_index_0" 4 n 1 [requires
-      (.boolOr .nil (.boolNot (.constBool b)) (.boolOr .nil (.le .nat .nil (.constNat n) (.constNat 4))
-        (.ne .int .nil (.sub .int .nil (.castNatToInt (.constNat m)) (.castNatToInt (.ref .nat [] "__required_index_0")))
-          (.constInt 0))))]) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (∀ k < n, ¬ m = k ∨ b = Bool.false)) := rfl
 
-/-- The first iteration has the start of the range as its index: with `n = m + 1` it is the only one. -/
+/-- An index of a range that goes down. -/
 example (L I : RegionName) (n m : Nat) (a : Int) :
     (triton (L : *i64, I : *i32, A : i32 := a) {
       for q in tl.static_range(n, m, -1):
           tl.atomic_add(I, 1, mask=(q == 1) or A > 0)
       tl.store(L, 1)
-    } : ComputeKernel).surfaceBody.head? = some (requires (.boolOr .nil (.ne .nat .nil (.constNat n) (.constNat 1))
-      (.ge .int .nil (.sub .int .nil (.castNatToInt (.constNat m)) (.castNatToInt (.constNat n))) (.constInt 0)))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (∀ k < n - m, ¬ (n : Int) - k = 1)) := rfl
 
-/-- An error that does not depend on the index is not in the loop, which may have no iteration. The
-error of the first iteration stands beside it. -/
+/-- The loop has no iteration for `n = 0`, and the name of its index no value then. -/
 example (L : RegionName) (n : Nat) (k : Int) :
     (triton (L : *i64) {
       for q in tl.static_range(n, 0, -1):
@@ -492,9 +484,7 @@ example (L : RegionName) (n : Nat) (k : Int) :
               tl.static_assert(k > 1)
       if q > 2:
           tl.store(L, 5)
-    } : ComputeKernel).surfaceBody.head? = some (requires (.boolAnd .nil
-      (.boolOr .nil (.ge .int .nil (.constInt k) (.constInt 2)) (.ne .nat .nil (.constNat n) (.constNat 5)))
-      (.ne .nat .nil (.constNat n) (.constNat 0)))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat ((∀ i < n, ¬ (n : Int) - i = 5 ∨ 2 ≤ k) ∧ 0 < n)) := rfl
 
 /-- Triton lets no run-time `if` make a number a tensor. After an empty loop, `A` is a tensor. -/
 example (L : RegionName) (n : Nat) (a w : Int) :
@@ -504,7 +494,7 @@ example (L : RegionName) (n : Nat) (a w : Int) :
       if W > 0:
           A = 7
       tl.store(L, A)
-    } : ComputeKernel).surfaceBody.head? = some (requires (.eq .nat .nil (.constNat n) (.constNat 0))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (n = 0)) := rfl
 
 /-- error: `q` is the index of a `tl.static_range` loop, and the DSL reads a constant of the kernel at this place; use another name for the index, or write its number here -/
 #guard_msgs in
@@ -686,8 +676,8 @@ def productAfterLoop (L : RegionName) (n R : Nat) : ComputeKernel := triton (L :
 }
 
 example (L : RegionName) (n R : Nat) :
-    (productAfterLoop L n R).surfaceBody.head? = some (requires (.boolAnd .nil (.ne .nat .nil (.constNat n) (.constNat 0))
-      (.constBool (decide ((R : Int) * ((n : Int) - 1) ≤ 18446744073709551615))))) := rfl
+    (productAfterLoop L n R).surfaceBody.head? = some (requiresThat
+      (0 < n ∧ -9223372036854775808 ≤ ((n * R : Nat) : Int) - R ∧ ((n * R : Nat) : Int) - R ≤ 18446744073709551615)) := rfl
 
 /-- `2 * 2 ^ 63` is one too many. -/
 example (L : RegionName) (s : BlockState) : exec (productAfterLoop L 3 9223372036854775808).toAlgKernel s = none := by
@@ -710,7 +700,7 @@ example (L : RegionName) (n R : Nat) :
           pass
       tl.store(L, (q * R) % 7)
     } : ComputeKernel).surfaceBody.head? =
-    some (requires (.ne .nat .nil (.constNat n) (.constNat 0))) := rfl
+    some (requiresThat (0 < n)) := rfl
 
 /-- The number has to fit the type of the tensor beside it. -/
 example (L I : RegionName) (n R : Nat) :
@@ -719,8 +709,8 @@ example (L I : RegionName) (n R : Nat) :
           pass
       tl.store(L, tl.load(I) + R)
       tl.store(L + 1, q)
-    } : ComputeKernel).surfaceBody.head? ≠ some (requires (.ne .nat .nil (.constNat n) (.constNat 0))) := by
-  simp [requires]
+    } : ComputeKernel).surfaceBody.head? =
+    some (requiresThat (R ≤ 2147483647 ∧ 0 < n ∧ n ≤ 18446744073709551616)) := rfl
 
 /-- In a loop the number of the last iteration counts, which is the largest one here. -/
 def shifts (L : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {
@@ -731,7 +721,7 @@ def shifts (L : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton (L : 
 }
 
 example (L : RegionName) (s : BlockState) : exec (shifts L 5 Bool.false).toAlgKernel s = none := by
-  simp [shifts, exec, stepStmts, stepStmt, evalOp]
+  simp +decide [shifts, exec, stepStmts, stepStmt, evalOp]
 
 /-! Loops around each other, with sums and products of their indices: the condition asks for the first and
 the last index of each loop, and the kernel is read within the usual limit of Lean. -/
@@ -807,27 +797,34 @@ def differences (L : RegionName) (n m R : Nat) (b : Bool) : ComputeKernel := tri
 
 example (L : RegionName) (s : BlockState) :
     exec (differences L 2 4 4611686018427387904 Bool.false).toAlgKernel s = none := by
-  simp [differences, exec, stepStmts, stepStmt, evalOp]
+  simp +decide [differences, exec, stepStmts, stepStmt, evalOp]
 
-/-- Three names that change places in nested loops have too many types with numbers of any size. The
-condition has only the values that fail for another reason. -/
-example (L I : RegionName) (n m : Nat) (b : Bool) :
-    (triton (L : *i64, I : *i32) {
-      if b:
-          t = 1
-      x = tl.load(I)
-      y = n
-      z = 0
-      for h in tl.static_range(m):
-          for j in tl.static_range(n):
-              for q in tl.static_range(4):
-                  if n % 2 == 0:
-                      z, x, y = x, y, z
-                  if h < m:
-                      z, y, x = y, x, z
-      tl.store(L + 1, t)
-      tl.store(L + 22, z)
-    } : ComputeKernel).surfaceBody.head? = some (requires (.constBool b)) := rfl
+/-- Three names that change places in nested loops have too many types for a formula. The condition of the
+kernel is `check` itself, which computes. -/
+def threeNames (L I : RegionName) (n m : Nat) (b : Bool) : ComputeKernel := triton (L : *i64, I : *i32) {
+  if b:
+      t = 1
+  x = tl.load(I)
+  y = n
+  z = 0
+  for h in tl.static_range(m):
+      for j in tl.static_range(n):
+          for q in tl.static_range(4):
+              if n % 2 == 0:
+                  z, x, y = x, y, z
+              if h < m:
+                  z, y, x = y, x, z
+  tl.store(L + 1, t)
+  tl.store(L + 22, z)
+}
+
+/-- The condition with which a kernel begins, for given constants. -/
+def firstCondition (k : ComputeKernel) : Option Bool := match k.surfaceBody.head? with
+  | some (.ifThen (.lt _ _ (.natRequire (.constBool b) _) _) _) => some b
+  | _ => none
+
+#guard firstCondition (threeNames "L" "I" 2 3 Bool.true) == some Bool.true
+#guard firstCondition (threeNames "L" "I" 2 3 Bool.false) == some Bool.false
 
 /-- The largest number of these loops is `n * m - 1`. -/
 def productInLoops (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *i64) {
@@ -838,21 +835,20 @@ def productInLoops (L : RegionName) (n m : Nat) : ComputeKernel := triton (L : *
           tl.store(L + 7, h * m + j)
 }
 
-/-- The run of its first statement, the condition. -/
-noncomputable def productFits (L : RegionName) (n m : Nat) (s : BlockState) : Option BlockState :=
-  stepStmts ((productInLoops L n m).toAlgKernel.body.take 1) s
+theorem productInLoops_condition (L : RegionName) (n m : Nat) : (productInLoops L n m).surfaceBody.head? = some (requiresThat
+    (n < 6 ∧ ∀ h < n, ∀ j < m, m * h + j ≤ 18446744073709551615)) := rfl
 
-example (L : RegionName) (s : BlockState) : (productFits L 2 9223372036854775808 s).isSome := by
-  simp [productFits, productInLoops, stepStmts, stepStmt, evalOp]
-
-example (L : RegionName) (s : BlockState) : productFits L 2 9223372036854775809 s = none := by
-  simp [productFits, productInLoops, stepStmts, stepStmt, evalOp]
-
-example (L : RegionName) (s : BlockState) : productFits L 3 9223372036854775808 s = none := by
-  simp [productFits, productInLoops, stepStmts, stepStmt, evalOp]
-
-example (L : RegionName) (s : BlockState) : productFits L 6 1 s = none := by
-  simp [productFits, productInLoops, stepStmts, stepStmt, evalOp]
+/-- So the kernel has a value if `n * m - 1` has 64 bits. -/
+example (n m : Nat) : (n < 6 ∧ ∀ h < n, ∀ j < m, m * h + j ≤ 18446744073709551615) ↔
+    n < 6 ∧ n * m ≤ 18446744073709551616 := by
+  refine and_congr_right fun h1 => ⟨fun h2 => ?_, fun h2 h hn j hj => ?_⟩
+  · rcases Nat.eq_zero_or_pos m with rfl | hm
+    · simp
+    · rcases Nat.eq_zero_or_pos n with rfl | hn
+      · simp
+      · have := h2 (n - 1) (by omega) (m - 1) (by omega)
+        interval_cases n <;> omega
+  · interval_cases n <;> interval_cases h <;> omega
 
 /-- The middle of three iterations has the largest number. It is not written with the first and the last. -/
 def largestInMiddle (L : RegionName) (n R : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {
@@ -864,7 +860,7 @@ def largestInMiddle (L : RegionName) (n R : Nat) (b : Bool) : ComputeKernel := t
 
 example (L : RegionName) (s : BlockState) :
     exec (largestInMiddle L 3 18446744073709551616 Bool.false).toAlgKernel s = none := by
-  simp [largestInMiddle, exec, stepStmts, stepStmt, evalOp]
+  simp +decide [largestInMiddle, exec, stepStmts, stepStmt, evalOp]
 
 /-- Outside int32 `x` is int64 from the start, and Triton compiles the loop. The kernel has the
 int32 `x` of the other `n`, so it needs `n = 0` as without such numbers. -/
@@ -875,7 +871,7 @@ example (L : RegionName) (n : Nat) (a : Int) :
           for s in tl.static_range(n):
               x -= tl.load(L)
       tl.store(L, x)
-    } : ComputeKernel).surfaceBody.head? = some (requires (.eq .nat .nil (.constNat n) (.constNat 0))) := rfl
+    } : ComputeKernel).surfaceBody.head? = some (requiresThat (n = 0)) := rfl
 
 /-- For a large `R` the arms of the `if` give `x` two types. -/
 def twoWidths (L I : RegionName) (n R : Nat) : ComputeKernel := triton (L : *i64, I : *i32) {
@@ -902,18 +898,32 @@ def shiftUnderIf (L : RegionName) (n m R : Nat) (b : Bool) : ComputeKernel := tr
   tl.store(L + 1, x)
 }
 
-def shiftCondition (n m R : Nat) (b : Bool) : Op .bool [] :=
-  .boolAnd .nil (.boolOr .nil (.ge .int .nil (.sub .int .nil (.castNatToInt (.constNat m)) (.castNatToInt (.constNat n))) (.constInt 0))
-    (.le .nat .nil (.shiftRight .nil (.constNat R) (.castIntToNat (.sub .int .nil
-      (.sub .int .nil (.castNatToInt (.constNat n)) (.castNatToInt (.constNat m))) (.constInt 1)))) (.constNat 9223372036854775807)))
-    (.constBool b)
-
 example (L : RegionName) (n m R : Nat) (b : Bool) :
-    (shiftUnderIf L n m R b).surfaceBody.head? = some (requires (shiftCondition n m R b)) := rfl
+    (shiftUnderIf L n m R b).surfaceBody.head? = some (requiresThat
+      ((n ≤ m ∨ R / 2 ^ ((n : Int) - m - 1).toNat ≤ 9223372036854775807) ∧ b = Bool.true)) := rfl
 
 example (L : RegionName) (R : Nat) (s : BlockState) :
     (exec (shiftUnderIf L 0 0 R Bool.true).toAlgKernel s).isSome = Bool.true := by
   simp [shiftUnderIf, exec, stepStmts, stepStmt, evalOp, NumericDType.sub]
+
+/-- The condition of the walk is written without the requirements of its operations. `check` does not answer
+this kernel: the count of the loop is a number of Lean, which does not say that Python divides. -/
+def shiftInMarked (L : RegionName) (n m R : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {
+  if b:
+      x = 1
+  for q in tl.static_range(7 // n):
+      tl.store(L + 2, 1)
+  if n > m:
+      tl.store(L, (R >> (n - m - 1)) * 2)
+  tl.store(L + 1, x)
+}
+
+example (L : RegionName) (n m R : Nat) (b : Bool) : ∃ reason condition,
+    (shiftInMarked L n m R b).surfaceBody.head? = some (conditionNotFromCheck reason condition) := ⟨_, _, rfl⟩
+
+example (L : RegionName) (R : Nat) (s : BlockState) :
+    (exec (shiftInMarked L 8 8 R Bool.true).toAlgKernel s).isSome = Bool.true := by
+  simp [shiftInMarked, exec, stepStmts, stepStmt, evalOp, NumericDType.sub]
 
 /-- So it is for the last index of a loop without an iteration. -/
 def shiftInLoop (L : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton (L : *i64) {

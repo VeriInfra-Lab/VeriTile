@@ -2837,7 +2837,23 @@ condition, as `tl.static_assert` gives one. The condition has a value for all co
 is false for the values that fail, except for the cases under
 [Accepted, although Triton rejects them](#accepted-although-triton-rejects-them), and the
 kernel has no execution then. A kernel that Triton compiles for all values has no
-such condition. Examples with a constexpr Bool `b` and a natural number `n`:
+such condition.
+
+The condition is the answer of `Checked.check` for the constants: the typing rules of Triton,
+run on this kernel. In a kernel it is `typesAccepted (n < 6)`, a short formula that Lean has proved equal to
+that answer. It is about types only. It does not say that Triton compiles the kernel:
+
+- The shapes of tensors are not in it. The expansion checks them as before.
+- `check` computes no doubles. If a test needs one that is computed from constants, such as `n * 0.5 > 1.5`,
+  the condition is the one that the DSL finds on its walk through the kernel. No theorem connects it
+  with `check`, and it has the mark `conditionNotFromCheck` with the reason. So does a count that divides by a
+  constant, `tl.static_range(n // m)`.
+- A name that gets its first value under `if q == 5:` or `if q % 2 == 0:`, for the index `q` of a `tl.static_range` loop, has no short
+  condition. It is `check` itself then: right, but long.
+- A condition that compares a real constant (`r > 0.5` for `r : ℝ`) has no code. The definition of such a kernel needs
+  `noncomputable`.
+
+Examples with a constexpr Bool `b` and a natural number `n`:
 
 - `if b: x = 1`, then a read of `x`. The kernel needs `b`.
 - `for s in tl.static_range(n): …`, then a read of `s`. The kernel needs `n != 0`, and `s` is
@@ -2847,10 +2863,9 @@ such condition. Examples with a constexpr Bool `b` and a natural number `n`:
   in one case and a tensor in the other (`s = A` before the loop, or `if b: s = 7` after it).
   Where it cannot follow the number, the kernel is rejected and the message asks for another name.
 - A question about the index of a `tl.static_range(n)` loop, as in
-  `for q in tl.static_range(n): tl.static_assert(q < m)`. The first iterations are numbers in
-  the condition, and a loop of its own asks about the others. If a question about the index has
-  no such form, the condition has only the cases that fail for every answer, and an `if` or an
-  assertion in the loop keeps its own check.
+  `for q in tl.static_range(n):` with an arm `if q * q == m:` that Triton rejects. The condition asks about every
+  iteration: `∀ k < n, ¬m = k * k`. A `tl.static_assert(q < m)` in the loop that every run comes to is itself
+  such a condition.
 - `if n > 5 and 5 // 0:`. Python does not read the division for `n ≤ 5`, and the kernel
   needs this. A name that the kernel never defines is such an error too, so a wrong name
   under `if n > 5:` gives no message.
@@ -2862,14 +2877,14 @@ such condition. Examples with a constexpr Bool `b` and a natural number `n`:
 - `for q in tl.static_range(n): …`, then `tl.store(L, q * R)`. The kernel needs `n != 0`, and
   also that `(n - 1) * R` is an integer of 64 bits, since Triton makes a tensor of it. Once the
   DSL gives a kernel a condition, the condition covers each number computed from constexprs that is
-  outside its type where it meets a tensor, each named zero that divides (but not in the
-  count of a `tl.static_range` loop), and each negative shift count. Python computes with integers of any size, so `(q * R) % 7` needs
-  nothing more. In a loop over `tl.static_range` the numbers of the first and the last
-  iteration count. A kernel with too many cases of such numbers has the condition without
-  them (see the limits below).
+  outside its type where it meets a tensor, each named zero that divides, and each negative
+  shift count. Python computes with integers of any size, so `(q * R) % 7` needs
+  nothing more. In a loop over `tl.static_range` the numbers of every iteration count:
+  `∀ k < n, …`. In a marked condition only those of the first and the last iteration do (see the limits below).
 
 An arm or a loop that Triton visits only for the values that fail is not in the kernel,
-so it need not have a term. `tests/lean/TypingRequired.lean` has these kernels.
+so it need not have a term. `tests/lean/TypingRequired.lean` and
+`tests/lean/CheckedCondition.lean` have these kernels.
 
 ### Accepted, although Triton rejects them
 
@@ -2897,20 +2912,16 @@ so it need not have a term. `tests/lean/TypingRequired.lean` has these kernels.
   (see below). Some of the cases are left:
   - `7 // n` for `n = 0`, also in `K: tl.constexpr = 7 // n`, if nothing else in the kernel
     fails for some constexprs only. A kernel to which the DSL gives a condition for another
-    reason has these cases in it too, except a divisor in the count of a `tl.static_range`
-    loop. A `tl.static_assert` that the kernel itself has is no such condition. A named
-    integer that does not fit the tensor beside it is the first point of this list.
-  - An error that depends on `**` or on the length of the shape of a tensor. The condition
-    then has only the cases in which the kernel fails for every value of these.
-  - A number that depends on the index of a `tl.static_range` loop with a named count and lies
-    outside 64 bits. The condition has the first and the last iteration, in loops around each
-    other those of each loop.
-  - A number outside its type and a named zero that divides, in a kernel with very many cases
-    of them, such as three names that change places in nested loops. The DSL works out the
-    types for all values of the constexprs in tables. If the tables with these numbers take more
-    than 4000 entries (`largestWork` in `DSL/Typing/Check.lean`, about two seconds), the condition
-    is made without these numbers. It still has the other values for which Triton rejects the
-    kernel. A kernel that is accepted only with these numbers in its condition is rejected then.
+    reason has these cases in it too. A `tl.static_assert` that the kernel itself has is no such
+    condition. A named integer that does not fit the tensor beside it is the first point of this list. The same
+    holds for each number computed from constexprs that is outside 64 bits: `x = n` for `n = 2 ** 64`.
+  - Cases of a kernel with the mark `conditionNotFromCheck` only. The walk finds this condition, and it leaves out:
+    an error that depends on `**` or on the length of the shape of a tensor, unless the kernel fails for
+    every value of these; a zero divisor in the count of a `tl.static_range` loop; a number that is outside 64 bits neither in the first nor in the last iteration of a
+    `tl.static_range` loop; and all numbers outside their type and named zeros that divide, if the tables
+    with them take more than 4000 entries (`largestWork` in `DSL/Typing/Check.lean`, about two seconds).
+    A kernel that is accepted only with these numbers in its condition is rejected then, also where
+    `check` has an answer.
 
 - **An operation that the backend of Triton does not have**, such as a cast of fp64 to
   an 8-bit float. Triton compiles a kernel that never uses the result, because it

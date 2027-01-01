@@ -6,13 +6,16 @@ import VeriTile.Triton.Core.PythonInteger
 A kernel that Triton rejects for some values of its constexprs only.
 
 The DSL reads one kernel for all values. So it accepts such a kernel, and the kernel has
-no value where Triton rejects it: `requiring` writes the other cases as the test of a
-`tl.__required`, which stands before the first statement and is a `tl.static_assert` for the kernel. A question that has no form in
+no value where Triton rejects it. It begins with a `tl.__required`, which is a `tl.static_assert`
+for the kernel. `requiring` says whether a kernel needs one.
+
+The condition itself comes from `check`, with a proof (`Typing/Condition.lean`). Where `check` has no
+answer, `Requirement.conditions` writes the cases of the walk as a test. A question that has no form in
 Python here, such as one about the index of a loop, does not appear in it. The test
 fails then only where the kernel is rejected for every answer.
 
 `without` leaves out the arms and loops that Triton visits only in the cases that the
-assertion excludes. So a part that Triton never compiles together with the rest does not have
+condition excludes. So a part that Triton never compiles together with the rest does not have
 to fit it.
 -/
 
@@ -371,19 +374,15 @@ come to at all stays as it is, and so does one without a place. -/
 private partial def without (visited : Std.HashSet Visited) (statements : Array (TSyntax `tritonStmt)) : MacroM (Array (TSyntax `tritonStmt)) :=
   return (← statements.mapM one).flatten
 where
-  sees (place : Syntax) (part : Nat) : Bool := (Visited.of? place part).all visited.contains
-  /-- The test has an error that the condition of the kernel does not exclude. It stays then. -/
-  fails (test : Syntax) : Bool := (Visited.of? test Visited.failed).any visited.contains
   /-- The arms that Triton visits. The last of them needs no condition if it is certain that
   one of them is taken. -/
   arms : List (Node × Body) → Body → List (Node × Body) × Body
     | [], otherwise => ([], otherwise)
     | (test, body) :: rest, otherwise =>
-        let (yes, no) := (sees test (Visited.arm Bool.true), sees test (Visited.arm Bool.false))
-        if yes && !no && !fails test then ([], body)
+        if Visited.leavesArm visited test Bool.false then ([], body)
         else
           let (more, last) := arms rest otherwise
-          if no && !yes && !fails test then (more, last) else ((test, body) :: more, last)
+          if Visited.leavesArm visited test Bool.true then (more, last) else ((test, body) :: more, last)
   write : List (Node × Body) → Body → MacroM (Array (TSyntax `tritonStmt))
     | [], otherwise => return otherwise
     | (test, body) :: rest, otherwise => withRef test do
@@ -397,7 +396,7 @@ where
         if left.length == given.length then return #[← inside st]
         (← write left last).flatMapM one
     | .ok (.staticFor ..) =>
-        if sees st.raw Visited.loop && !sees st.raw Visited.loopBody then return #[] else return #[← inside st]
+        if Visited.leavesBody visited st.raw then return #[] else return #[← inside st]
     | .ok (.while_ ..) | .ok (.for_ ..) => return #[← inside st]
     | .ok (.staticAssert _) =>
         let has (part : Nat) : Bool := (Visited.of? st.raw part).any visited.contains
@@ -418,20 +417,30 @@ private def hasParts (statements : Array (TSyntax `tritonStmt)) : Bool :=
     | .ok (.staticAssert _) | .ok (.branch ..) | .ok (.staticFor ..) | .ok (.while_ ..) | .ok (.for_ ..) => Bool.true
     | _ => Bool.false
 
-/-- The statements without the parts that Triton visits only for the constants of `excluding`. `state` is the
-one after a walk over them with `visits`. -/
+/-- The statements without the parts that Triton visits only for the constants of `excluding`, and the
+parts that are left. `state` is the one after a walk over them with `visits`. -/
 def withoutExcluded (state : Unit → TypeState) (excluding : List (Family Bool))
-    (statements : Array (TSyntax `tritonStmt)) : MacroM (Array (TSyntax `tritonStmt)) := do
-  if excluding.isEmpty || !hasParts statements then return statements
-  without ((state ()).visitedOutside excluding) statements
+    (statements : Array (TSyntax `tritonStmt)) : MacroM (Array (TSyntax `tritonStmt) × Std.HashSet Visited) := do
+  if excluding.isEmpty || !hasParts statements then return (statements, {})
+  let visited := (state ()).visitedOutside excluding
+  return (← without visited statements, visited)
 
-/-- The kernel with the assertion that it is not one of the cases that Triton rejects, or
+/-- What a kernel needs that Triton rejects for some constants. -/
+structure Requirement where
+  /-- The statements without the parts that only these constants need. -/
+  statements : Array (TSyntax `tritonStmt)
+  /-- What is left of the kernel (`Visited.leavesArm`). -/
+  visited : Std.HashSet Visited
+  /-- The condition as the walk knows it, for the reason that `check` has none. -/
+  conditions : String → MacroM (Array (TSyntax `tritonStmt))
+
+/-- What the kernel needs so that it is not one of the cases that Triton rejects, or
 nothing if the statements have these errors themselves. `state` is the one after a walk with `visits`
 that found `cases`. `names` and `dtype` give the syntax
-of the constants. The second part says of a name that the assertion has all cases in which a read
+of the constants. The second part says of a name that the condition has all cases in which a read
 of it finds no value, and the third part these cases. -/
 def requiring (state : Unit → TypeState) (cases : List TypeState.Rejected) (names : Name → Option Node)
-    (dtype : Name → Option Term) (statements : Array (TSyntax `tritonStmt)) : MacroM (Option (Array (TSyntax `tritonStmt)) × (Name → Bool) × List (Family Bool)) := do
+    (dtype : Name → Option Term) (statements : Array (TSyntax `tritonStmt)) : MacroM (Option Requirement × (Name → Bool) × List (Family Bool)) := do
   let unread (name : Name) : Bool := !cases.any (·.unbound.any (·.1 == name))
   -- The statements have the other errors themselves.
   unless cases.any (·.unstated.any id) do return (none, unread, (cases.map (·.all)).filter (·.any id))
@@ -461,31 +470,33 @@ def requiring (state : Unit → TypeState) (cases : List TypeState.Rejected) (na
       { rejected with all, unstated := certain rejected.unstated, parts := [all] }
     else rejected
   unless cases.any (·.unstated.any id) do return (none, unread, [])
-  let mut assertions : Array Node := #[]
-  let mut loops := #[]
-  -- A part that `without` leaves out takes its own assertions with it, so the test has all cases.
-  for rejected in cases.flatMap (·.parts.filter (·.any id)) do
-    -- The loops of a condition may have no iteration. So a case that does not ask for the index of one
-    -- of them is in a condition without this loop too.
-    let mut written : List (Family Bool) := []
-    for indices in choices (loopIndicesOf (rejected.nodes.toList.map (·.question))) do
-      let part := rejected.certain fun q => !(loopIndicesOf [q]).all indices.contains
-      if !part.any id || written.any (·.sameTable part) then continue
-      written := part :: written
-      let test ← required names dtype part
-      if indices.isEmpty then
-        unless assertions.contains test do assertions := assertions.push test
-      else
-        let some loop ← (around names indices (← `(tritonStmt| tl.__required($test:tritonExpr)))).run
-          | Macro.throwError "Triton rejects this kernel for some constexprs, and the DSL cannot write which ones"
-        loops := loops.push loop
-  let conditions ← match assertions.toList with
-    | [] => pure loops
+  let conditions (reason : String) : MacroM (Array (TSyntax `tritonStmt)) := do
+    let mark := Syntax.mkStrLit reason
+    let mut assertions : Array Node := #[]
+    let mut loops := #[]
+    -- A part that `without` leaves out takes its own assertions with it, so the test has all cases.
+    for rejected in cases.flatMap (·.parts.filter (·.any id)) do
+      -- The loops of a condition may have no iteration. So a case that does not ask for the index of one
+      -- of them is in a condition without this loop too.
+      let mut written : List (Family Bool) := []
+      for indices in choices (loopIndicesOf (rejected.nodes.toList.map (·.question))) do
+        let part := rejected.certain fun q => !(loopIndicesOf [q]).all indices.contains
+        if !part.any id || written.any (·.sameTable part) then continue
+        written := part :: written
+        let test ← required names dtype part
+        if indices.isEmpty then
+          unless assertions.contains test do assertions := assertions.push test
+        else
+          let some loop ← (around names indices (← `(tritonStmt| tl.__required_unchecked($mark:str, $test:tritonExpr)))).run
+            | Macro.throwError "Triton rejects this kernel for some constexprs, and the DSL cannot write which ones"
+          loops := loops.push loop
+    match assertions.toList with
+    | [] => return loops
     | first :: rest =>
         let test ← rest.foldlM both first
-        pure (#[← `(tritonStmt| tl.__required($test:tritonExpr))] ++ loops)
+        return (#[← `(tritonStmt| tl.__required_unchecked($mark:str, $test:tritonExpr))] ++ loops)
   let excluding := (cases.map (·.all)).filter (·.any id)
-  let kept ← withoutExcluded state excluding statements
-  return (some (conditions ++ kept), excluded, excluding)
+  let (kept, visited) ← withoutExcluded state excluding statements
+  return (some { statements := kept, visited, conditions }, excluded, excluding)
 
 end VeriTile.Triton.DSL.Walk

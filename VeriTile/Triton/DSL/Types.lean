@@ -371,7 +371,7 @@ where
   inFp8 (e5 : Bool) (x : Float) : Bool :=
     let x := x.toFloat32.toFloat
     x == 0 || if e5 then x.isNaN || x.isInf || representable x 3 (-16) 57344.0
-      else !x.isNaN && !x.isInf && representable x 4 (-10) 448.0
+      else !x.isNaN && !x.isInf && representable x 4 (-9) 448.0
 
 /-! ## Conversions -/
 

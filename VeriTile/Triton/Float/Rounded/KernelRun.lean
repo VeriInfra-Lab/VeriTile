@@ -27,6 +27,7 @@ end StrictRun
 /-- `NoOverflow` of a straight-line kernel: runs it with integers that must lie
 in their types, and proves every int32 range from the bounds in the context.
 Register writes stay folded: a lookup skips the other registers by name.
+`Tile.scalar_eta` would undo `Tile.scalar`, which the test of an `if` meets.
 The list names the kernel, the shape conditions and the facts about the
 backend that its floating operations need. -/
 macro "structural_no_overflow " "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
@@ -35,7 +36,7 @@ macro "structural_no_overflow " "[" ls:Lean.Parser.Tactic.simpLemma,* "]" : tact
     FP.Structural.exec, run, step, stepAlg, evalExpr, evalComputeOp, evalOp_unfold, Option.bind_some,
     numeric, numericLt, numericLe, numericEq, natLt, natLe, bop_eq, Broadcast.leftIndex, Broadcast.rightIndex,
     store, Region.cast, State.scatter_regs, State.masked_scatter_regs, State.masked_scatter_pids,
-    ComputeDType.eraseDType, TileShape.axisDim, TileShape.eraseAxis, Tile.scalar,
+    ComputeDType.eraseDType, TileShape.axisDim, TileShape.eraseAxis, Tile.scalar, -Tile.scalar_eta,
     fitAll_i32, fitNatAll_i32, $ls,*])
 
 /-- The row-major index of a one-dimensional window is the lane number. -/

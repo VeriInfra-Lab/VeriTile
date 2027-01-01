@@ -188,7 +188,7 @@ def addMaskedByChoice (O : RegionName) (n : Nat) (a : Int) : ComputeKernel := tr
 example (O : RegionName) (n : Nat) (a : Int) :
     (addMaskedByChoice O n a).surfaceBody[0]? =
       some (.ifThen (.lt .nat .nil
-        (.natRequire (.le .nat .nil (.constNat n) (.constNat 3)) (.constNat 1)) (.constNat 0)) []) := rfl
+        (.natRequire (.constBool (decide (n < 4))) (.constNat 1)) (.constNat 0)) []) := rfl
 
 /-- error: Triton rejects tl.atomic_max at a pointer to fp32 with mask=the Python bool `b`: at a tensor of pointers the mask must be an int1 tensor -/
 #guard_msgs in
