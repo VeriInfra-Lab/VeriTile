@@ -232,6 +232,7 @@ globs = [
 name = "CoreRegressions"
 globs = [
   "tests.lean.TensorRangeStep",
+  "tests.lean.StaticRangeParameters",
   "tests.lean.PythonBodyParsing",
   "tests.lean.DTypeResolution",
   "tests.lean.ConditionalCast",
@@ -719,6 +720,7 @@ globs = [
   "tests.lean.WelfordSourceContexts",
   "tests.lean.WhereLiteralDType",
   "tests.lean.TensorRangeStep",
+  "tests.lean.StaticRangeParameters",
   "tests.lean.PastedSourceKeywords",
   "tests.lean.LoadMethods",
 ]

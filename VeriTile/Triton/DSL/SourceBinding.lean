@@ -278,6 +278,24 @@ def knownSuite? (raw : Syntax) : MacroM (Option (List Syntax)) := do
     | none => return none
   return some last
 
+/-- Write out a static loop before resolving names. A condition on its index
+must still be a Python condition when we bind the statements of an iteration. -/
+private def writeIterations (index : Ident) (values : List Int) (body : Array (TSyntax `tritonStmt)) :
+    MacroM (List Syntax) := do
+  let mut out := []
+  for value in values do
+    let mut iteration := []
+    let mut known := Bool.true
+    for st in body do
+      let assigned := (assignedNames st).contains index.getId
+      if known && !(assigned && !(suites st).isEmpty) then
+        iteration := iteration ++ [← RangeForms.replaceIndex index.getId value st]
+      else iteration := iteration ++ [st.raw]
+      known := known && !assigned
+    let written ← RangeForms.iterations index [value] (iteration.toArray.map (⟨·⟩))
+    out := out ++ written.toList.map (·.raw)
+  return out
+
 /-- Write out each `tl.static_range` loop with a constexpr annotation in it.
 Triton visits every iteration, with the paths that the index selects there, so
 the annotated value and the earlier definitions are those of the iteration. -/
@@ -300,17 +318,7 @@ partial def unrollAnnotated (statements : List Syntax) : MacroM (List Syntax) :=
     let some (index, bounds, body) := RangeForms.staticLoop? st | limit
     let some values ← RangeForms.staticValues? bounds | limit
     if values.length > RangeForms.maxIterations then limit
-    for value in values do
-      let mut iteration := []
-      let mut known := Bool.true
-      for st in body do
-        let assigned := (assignedNames st).contains index.getId
-        if known && !(assigned && !(suites st).isEmpty) then
-          iteration := iteration ++ [← RangeForms.replaceIndex index.getId value st]
-        else iteration := iteration ++ [st.raw]
-        known := known && !assigned
-      let written ← RangeForms.iterations index [value] (iteration.toArray.map (⟨·⟩))
-      out := out ++ (← unrollAnnotated (written.toList.map (·.raw)))
+    out := out ++ (← unrollAnnotated (← writeIterations index values body))
   return out
 
 private partial def assigning? (name : Name) (statements : List Syntax) : Option Syntax := Id.run do
@@ -375,6 +383,28 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
       let suite ← bindStatements scope (scopeOf suite)
       result := #[(← liftMacroM <| withRef st <| ifStatement scope condition suite result).raw]
     return result
+  -- Initializing a loop register turns a constexpr into a tensor. An empty
+  -- static range must skip that assignment as well as the body of the loop.
+  let mut enters? := none
+  let rebound := if !isIf && static then first.filter (!onlyIndex · st) else []
+  let used := rebound.filter fun name => readsFirst name rest || inner.any (readsFirst name)
+  unless used.isEmpty do
+    let some (i, bounds, body) := RangeForms.staticLoop? st | throwUnsupportedSyntax
+    let values? ← liftMacroM (RangeForms.staticValues? bounds)
+    if let some [] := values? then return ← bindStatements scope rest
+    if values?.isNone then enters? := some (← liftMacroM (RangeForms.enters st bounds))
+    -- Even a nonempty range need not reach a conditional assignment. A
+    -- read before the first assignment also needs the original constexpr.
+    -- Bind such iterations in order, as for a constexpr annotation.
+    if let some name := used.find? fun name =>
+        inner.any fun suite => readsFirst name suite || !alwaysAssigns name suite then
+      let unsupported {α : Type} : TermElabM α := throwErrorAt st
+        "`{name}` is a constexpr argument that this loop may read before assigning it or leave unchanged. \
+        Use a literal range of at most {RangeForms.maxIterations} iterations or assign `{name}` before the loop"
+      let some values := values? | unsupported
+      if values.length > RangeForms.maxIterations then unsupported
+      let written ← liftMacroM (writeIterations i values body)
+      return ← bindStatements scope (written ++ rest)
   let decided := static || isIf &&
     (branches st).1.all (isStatic {scope with runtime := scope.runtime.filter (!scope.indices.contains ·)} ·.1)
   if !decided then
@@ -408,7 +438,11 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
     else index.toList.filter fun name => !(inner.any fun suite => suite.any fun st => (assignedNames st).contains name)
   let after := {after with indices := stays ++ after.indices, mixed := (if isIf then stays else []) ++ after.mixed}
   out := out.push (← bindCompound scope scopeInside st)
-  return out ++ (← bindStatements after rest)
+  out := out ++ (← bindStatements after rest)
+  if let some condition := enters? then
+    let empty ← bindStatements scope rest
+    return #[(← liftMacroM <| withRef st <| ifStatement scope condition.raw out empty).raw]
+  return out
 
 private partial def ifStatement (scope : Scope) (condition : Syntax) (yes no : Array Syntax) :
     MacroM (TSyntax `tritonStmt) := do
