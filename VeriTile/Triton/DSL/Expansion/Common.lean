@@ -63,6 +63,8 @@ def EOut.agrees (e : EOut) (type : Types.TTy) : Bool :=
 
 /-- Recover the structural floating expression retained by an elaborated operand. -/
 def EOut.floatingTerm (e : EOut) : MacroM (TSyntax `term) := do
+  -- `float("inf")` has its encoding as the compute term.
+  if let `(Op.posInf) := e.term then return e.term
   match e.computeTerm with
   | none => pure e.term
   | some ce =>

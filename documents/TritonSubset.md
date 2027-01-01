@@ -921,7 +921,8 @@ the form written out):
   [`Core/FloatValue.lean`](../VeriTile/Triton/Core/FloatValue.lean)).
   `-float("inf")` lowers to `Op.negInf`; `+inf` and NaN are the expressions
   `Op.posInf = 0 - (-inf)` and `Op.nan = (-inf) - (-inf)`, so the operation
-  set has no new constructor.
+  set has no new constructor. `float("inf")` assigned or stored alone keeps its
+  binary32 encoding, a bitcast of 2139095040.
 - An integer converts to a floating type with `x.to(tl.float32)`; there is no
   exact conversion to a real number.
 - `tl.cast(x, tl.float64|tl.float32|tl.float16|tl.bfloat16)` changes the
@@ -1924,7 +1925,8 @@ Supported stores:
   beside an integer element type is an fp32 constant truncated toward zero
   (`fptosi`, `fptoui`): 2.5 is 2, -7.9 is -7, -0.5 is 0. A float the element
   type does not hold has no defined conversion (LLVM poison) and is rejected,
-  by the bounds of the storage type of the load. A tensor `other` is
+  by the bounds of the storage type of the load. A named Python float, such as
+  an `ℝ` constexpr, is converted as `tl.cast` converts it. A tensor `other` is
   converted as `tl.cast` to that storage type converts it: an integer to the
   low bits that the type holds or to the nearest float, a Bool to 0 or 1, and
   an fp32 value beside fp64 storage is computed in fp32 before it is widened.

@@ -873,9 +873,9 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
     return ← again a2 b2
   -- An integer branch beside a Python float or an fp32 branch is converted
   -- to fp32, and the result is fp32.
-  if ← integerBesideFP32 a a' b b' then
+  if ← integerBesideFP32 env a a' b b' then
     return ← again (← `(tritonExpr| ($a:tritonExpr).to(tl.float32))) b
-  if ← integerBesideFP32 b b' a a' then
+  if ← integerBesideFP32 env b b' a a' then
     return ← again a (← `(tritonExpr| ($b:tritonExpr).to(tl.float32)))
   let a' ← antiquoteBesideNarrow b' a a'
   let b' ← antiquoteBesideNarrow a' b b'
@@ -970,7 +970,10 @@ partial def expandWhereFromCond (env : Env) (c' : EOut)
   let bTerm ← coerceShape b'.term b'.shape target "tl.where else-branch"
   let algTerm ← `(Op.where $cTerm $aTerm $bTerm)
   let (computeTerm, precision) ← floatingComputeArith? "tl.where" algTerm a' b'
-  pure ⟨algTerm, a'.dtype, target, computeTerm, precision⟩
+  let out : EOut := ⟨algTerm, a'.dtype, target, computeTerm, precision⟩
+  -- A choice between two Python floats is an fp32 value like any other one.
+  if out.dtype == .fp32 then return { ← coerceFloatOperand .real out with computeDType? := some .fp32 }
+  return out
 
 partial def expandIteFromCond (env : Env) (c' : EOut)
     (x y : Operand) (static : Bool := Bool.false) : MacroM EOut := do
@@ -2102,7 +2105,7 @@ changes its type, and a choice of numbers takes the type of the variable. -/
 partial def updateIsOperation (env : Env) (i : Ident) (e : TSyntax `tritonExpr)
     (use : NumberUse := .arithmetic) : MacroM Bool := do
   if (env.find? (·.1 == i.getId.toString)).any (·.2.1 == .bool) then return Bool.true
-  if boolLiteralSyntax env e || pythonBoolean env e then return Bool.true
+  if boolLiteralSyntax env e || operandInteger? env e == some .bool then return Bool.true
   return (← typedNumberChoice? env use [← `(tritonExpr| $i:ident)] e).isSome
 
 /-- `typedNumberChoice?` at the operands of an expression. -/
@@ -4193,8 +4196,8 @@ partial def expandConversion (env : Env) (stx : TSyntax `tritonExpr) : MacroM EO
         return ⟨← `(Op.negInf), .real, SInfo.scalar, none, none⟩
       if value.getString == "-inf" then
         let dtype := mkIdent `dtype
-        return ← expandExpr env (← `(tritonExpr|
-          tl.bitcast(tl.full([], 2139095040, $dtype:ident=tl.uint32), tl.float32)))
+        return { ← expandExpr env (← `(tritonExpr|
+          tl.bitcast(tl.full([], 2139095040, $dtype:ident=tl.uint32), tl.float32))) with term := ← `(Op.posInf) }
       if value.getString == "nan" then
         return ⟨← `(Op.nan), .real, SInfo.scalar, none, none⟩
       Macro.throwError "float(...): only literal inf, -inf and nan are supported"
@@ -4204,11 +4207,11 @@ partial def expandConversion (env : Env) (stx : TSyntax `tritonExpr) : MacroM EO
       if value.getString == "-inf" then
         return ⟨← `(Op.negInf), .real, SInfo.scalar, none, none⟩
       if value.getString == "inf" then
-        -- Infinity has an exact binary32 encoding. Use the existing literal
-        -- backend, with no finite Real proxy or numerical identity assumption.
+        -- An assignment keeps the infinity as its binary32 encoding; `term` is its
+        -- value as an operand (`EOut.floatingTerm`).
         let dtype := mkIdent `dtype
-        return ← expandExpr env (← `(tritonExpr|
-          tl.bitcast(tl.full([], 2139095040, $dtype:ident=tl.uint32), tl.float32)))
+        return { ← expandExpr env (← `(tritonExpr|
+          tl.bitcast(tl.full([], 2139095040, $dtype:ident=tl.uint32), tl.float32))) with term := ← `(Op.posInf) }
       if value.getString == "nan" then
         return ⟨← `(Op.nan), .real, SInfo.scalar, none, none⟩
       Macro.throwError "float(...): only literal inf, -inf and nan are supported"

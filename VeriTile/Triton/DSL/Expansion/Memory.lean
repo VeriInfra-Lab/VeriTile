@@ -501,6 +501,19 @@ partial def expandLoad (expandExpr : ExprExpander)
                 (operandInteger? env other matches some (.tensor _ _) | some .python) then
               `(tritonExpr| tl.cast($other, tl.int8) != 0)
             else pure other
+          -- A Python float that is not written out is an fp32 constant, converted
+          -- to the element type (to a byte for int1).
+          let other ←
+            if (floatLiteral? other).isNone && (env.oneTypeOf? other matches some (.py (.float _))) then
+              match outDType with
+              | .bool => `(tritonExpr| tl.cast($other, tl.int8) != 0)
+              | .int8 => `(tritonExpr| tl.cast($other, tl.int8))
+              | .int32 => `(tritonExpr| tl.cast($other, tl.int32))
+              | .int | .nat => match storage? with
+                  | some type => `(tritonExpr| tl.cast($other, $type:tritonDType))
+                  | none => pure other
+              | _ => pure other
+            else pure other
           let other' ←
             match ← expandLoadOtherAs? outDType other (storage?.bind storageBounds?) with
             | some out => pure out

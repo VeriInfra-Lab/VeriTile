@@ -84,9 +84,9 @@ def boolIntoFP32 (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *f
 /-- A Bool stored through a floating pointer is stored as 1.0 or 0.0. -/
 example (X Y : RegionName) :
     (boolIntoFP32 X Y).surfaceBody[1]? = some (.store .real [] (.region Y (.constNat 0))
-      (.compute (.alg .fp32 (.castFloat .fp32 .real
+      (.compute (.alg .fp32 (.castFloat .real .real (.castFloat .fp32 .real
         (.where (.gt .real .nil (.ref .real [] "x") (.const 0))
-          (.constFloat .fp32 1.0) (.constFloat .fp32 0.0))))) .none) := rfl
+          (.constFloat .fp32 1.0) (.constFloat .fp32 0.0)))))) .none) := rfl
 
 def typedFP32IntoFP32 (X Y : RegionName) : ComputeKernel := triton (X : *bf16, Y : *fp32) {
   x = tl.load(X)
