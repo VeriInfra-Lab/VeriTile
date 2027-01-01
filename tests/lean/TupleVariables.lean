@@ -268,7 +268,7 @@ def bothUnknown (L : RegionName) : ComputeKernel := triton (L : *i64) {
   tl.store(L, 3)
 }
 
-/-- error: this loop reuses `s`, the index name of a loop around it, and one of the two is a `tl.static_range` loop. Triton then gives `s` the number of the inner loop, also in the rest of the outer one. The DSL does not follow this; use another name for one of the indices -/
+/-- error: `x` holds a tuple on one path of this statement and another kind of value, or a tuple of another length, on another path; Triton rejects this. Use another name -/
 #guard_msgs (error) in
 def indexAgain (L : RegionName) : ComputeKernel := triton (L : *i64) {
   for s in tl.static_range(2):

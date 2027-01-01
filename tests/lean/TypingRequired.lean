@@ -538,10 +538,8 @@ example (L : RegionName) (n : Nat) (b : Bool) :
 
 /-! ## An index name that a loop around has too
 
-Triton gives the name the number of the inner loop. The DSL rejects this if one of the loops is a `tl.static_range` loop. -/
+Triton gives the name the number of the inner loop (`tests/lean/ReusedIndexNames.lean`). -/
 
-/-- error: this loop reuses `q`, the index name of a loop around it, and one of the two is a `tl.static_range` loop. Triton then gives `q` the number of the inner loop, also in the rest of the outer one. The DSL does not follow this; use another name for one of the indices -/
-#guard_msgs in
 example (L : RegionName) (n : Nat) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for q in tl.static_range(n):
       for q in range(2):
@@ -549,8 +547,6 @@ example (L : RegionName) (n : Nat) (a : Int) : ComputeKernel := triton (L : *i64
       tl.store(L, A)
 }
 
-/-- error: this loop reuses `q`, the index name of a loop around it, and one of the two is a `tl.static_range` loop. Triton then gives `q` the number of the inner loop, also in the rest of the outer one. The DSL does not follow this; use another name for one of the indices -/
-#guard_msgs in
 example (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 := a) {
   for q in range(3):
       tl.store(L + q, 1)
@@ -558,8 +554,8 @@ example (L : RegionName) (a : Int) : ComputeKernel := triton (L : *i64, A : i32 
           pass
 }
 
-/-! Also with an `if`, another loop or another value of the name between them, and in a pasted kernel. -/
-/-- error: this loop reuses `n`, the index name of a loop around it, and one of the two is a `tl.static_range` loop. Triton then gives `n` the number of the inner loop, also in the rest of the outer one. The DSL does not follow this; use another name for one of the indices -/
+/-! The errors of such a kernel are those of Triton. -/
+/-- error: Triton rejects the values of `n` after this `if`: it was int32 before and becomes the Python integer 3 -/
 #guard_msgs in
 example (L : RegionName) (n : Nat) (a : Int) : ComputeKernel :=
     with_triton_call ({ pointers := [("L", .i64)], scalars := [("A", .i32)], constexpr := ["n"] } : CallSignature)
@@ -573,7 +569,7 @@ example (L : RegionName) (n : Nat) (a : Int) : ComputeKernel :=
       tl.store(L + n, 1)
 }
 
-/-- error: this loop reuses `s`, the index name of a loop around it, and one of the two is a `tl.static_range` loop. Triton then gives `s` the number of the inner loop, also in the rest of the outer one. The DSL does not follow this; use another name for one of the indices -/
+/-- error: Triton rejects the definition of `K`: it has a value already, and a constexpr is defined once -/
 #guard_msgs in
 example (L : RegionName) : ComputeKernel := triton (L : *i64) {
   for s in tl.static_range(2):

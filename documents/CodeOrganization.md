@@ -408,9 +408,12 @@ question about the index of a loop, the statement stands in a loop with the same
 number, a tensor, or one of them for some constants and the other for the rest. It writes the number in the
 place of the reads and a constexpr `if` where the two cases differ, and gives the index of the
 loop another name if the register of the name is needed for something else. It throws where it does not know
-the value. A loop that reuses the index name of a loop around it does not come to it:
-`rejectReusedIndices` in `DSL/SourceBinding.lean` rejects this in the source, before helper functions are
-expanded, if one of the two is a `tl.static_range` loop. A
+the value. A kernel in which a loop reuses the index name of a loop around it does not come to it.
+`markReusedIndices` in `DSL/SourceBinding.lean` finds this in the source, before a loop is written out, if one of the two is
+a `tl.static_range` loop, and puts the statement `tl.__python_indices` first. For a kernel with this mark, and for no other,
+`DSL/Typing/PythonNames.lean` takes the place of `LastIndex.lean`: it gives each index name a register for its Python integer
+(`tl.__python`), so the execution says what the name holds, and it works out only whether the name is a number, a tensor or
+nothing at each place. A
 rule asks about a zero divisor with `Role.divides`: the walk counts the error only for
 the condition of a kernel that has one for another reason (`Fact.allAnswers`). This is
 the one way to say that a kernel has no value for some constants: a check in the expansion
@@ -435,6 +438,7 @@ changes no kernel.
 `tests/lean/TypingPosition.lean` tests both.
 `tests/lean/TypingWalk.lean` tests the walk.
 `tests/lean/TypingRequired.lean` tests the condition of the kernels that fail for some values.
+`tests/lean/ReusedIndexNames.lean` tests the registers of reused index names.
 `tests/lean/TypingFamily.lean` tests the tables and states.
 `tests/lean/TypingView.lean` builds an example of every parser of `tritonExpr` and
 `tritonStmt` and fails if one has no view. A new parser in the form of a call needs

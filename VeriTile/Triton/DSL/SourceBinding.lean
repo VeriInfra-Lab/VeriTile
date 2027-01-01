@@ -34,12 +34,15 @@ structure Scope where
   indices : List Name := []
   /-- Those of them that a path of an `if` that Triton decides has assigned. -/
   mixed : List Name := []
+  /-- The index names of a kernel in which a loop reuses one (`markReusedIndices`). The checks of what these
+  names hold are those of `Typing/PythonNames.lean`. -/
+  followed : List Name := []
 
 private def Scope.assign (scope : Scope) (names : List Name) : Scope :=
   let keep (name : Name) := !names.contains name
   {constants := scope.constants.filter (keep ·.1), arguments := scope.arguments.filter (keep ·.1)
    pointers := scope.pointers.filter keep, runtime := names ++ scope.runtime
-   indices := scope.indices.filter keep, mixed := scope.mixed.filter keep}
+   indices := scope.indices.filter keep, mixed := scope.mixed.filter keep, followed := scope.followed}
 
 def atomText (raw : Syntax) : String :=
   if raw.isAtom then raw.getAtomVal.trimAscii.toString else ""
@@ -350,6 +353,9 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
     return #[st.setArgs out] ++ (← bindStatements after rest)
   let index := loopIndex? st
   let first := (scope.arguments.map (·.1)).filter fun name => assigned.contains name && index != some name
+  -- For such a name each check and each copy of the constexpr is left to `Typing/PythonNames.lean`.
+  let own := first
+  let first := first.filter (!scope.followed.contains ·)
   let isIf := atomText (st.getArg 0) == "if"
   let static := if isIf then (branches st).1.all (isStatic scope ·.1) else isStaticRange st
   if !static then
@@ -372,7 +378,7 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
   let decided := static || isIf &&
     (branches st).1.all (isStatic {scope with runtime := scope.runtime.filter (!scope.indices.contains ·)} ·.1)
   if !decided then
-    if let name :: _ := (scope.mixed.filter assigned.contains).filter (index != some ·) then
+    if let name :: _ := (scope.mixed.filter assigned.contains).filter fun name => index != some name && !scope.followed.contains name then
       throwErrorAt ((inner.findSome? (assigning? name)).getD st) "`{name}` is the index of a `tl.static_range` loop, \
         which an earlier `if` assigns on some of its paths only, and an `if`, `for` or `while` that the kernel \
         decides at run time assigns it here; Triton rejects this where it is still the index. Use another name"
@@ -394,7 +400,7 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
         let id := mkIdent name
         let value := (scope.arguments.lookup name).get!
         out := out.push (← withRef st `(tritonStmt| $id:ident = $value:tritonExpr)).raw
-    scopeInside := scopeInside.assign (first ++ index.toList)
+    scopeInside := scopeInside.assign (own ++ index.toList)
     if static then scopeInside := {scopeInside with indices := index.toList ++ scopeInside.indices}
   -- What the loop, and an `if` that Triton decides, can leave a number.
   let stays := if !decided then []
@@ -431,21 +437,31 @@ private partial def bindCompound (outside inside : Scope) (raw : Syntax) : TermE
   return raw.setArgs out
 end
 
-/-- Reject a loop that has the index name of a loop around it, if one of the two is a `tl.static_range`
+/-- Whether a loop has the index name of a loop around it, and one of the two is a `tl.static_range`
 loop. For Triton the name is then the number of the inner loop for the rest of the iteration, and
-after it too. No real kernel does this. `around` are the indices of the loops around the statements,
-and whether each is one of a `tl.static_range` loop. -/
-partial def rejectReusedIndices (statements : List Syntax) (around : List (Name × Bool) := []) : MacroM Unit := do
-  for st in statements do
+after it too. `around` are the indices of the loops around the statements, and whether each is one of
+a `tl.static_range` loop. -/
+partial def reusesIndex (statements : List Syntax) (around : List (Name × Bool) := []) : Bool :=
+  statements.any fun st =>
     let head := atomText (st.getArg 0)
     let isStatic := head == "tl.static_range" || isStaticRange st
     let index := (if head == "tl.static_range" && (st.getArg 1).isIdent then [(st.getArg 1).getId] else (loopIndex? st).toList)
-    for name in index do
-      if around.any fun (outer, static) => outer == name && (static || isStatic) then
-        Macro.throwErrorAt st s!"this loop reuses `{name.eraseMacroScopes}`, the index name of a loop around it, and one of the two is a \
-          `tl.static_range` loop. Triton then gives `{name.eraseMacroScopes}` the number of the inner loop, also in the rest of the outer \
-          one. The DSL does not follow this; use another name for one of the indices"
-    for suite in suites st do rejectReusedIndices suite (index.map (·, isStatic) ++ around)
+    (index.any fun name => around.any fun (outer, static) => outer == name && (static || isStatic)) ||
+      (suites st).any (reusesIndex · (index.map (·, isStatic) ++ around))
+
+/-- The statements with the mark `tl.__python_indices` if a loop reuses an index name. This is the only
+place that decides about it: no other kernel gets the registers of `Typing/PythonNames.lean`. -/
+def markReusedIndices (statements : Array (TSyntax `tritonStmt)) : MacroM (Array (TSyntax `tritonStmt)) := do
+  if statements.any (RangeForms.isMark ·.raw) || !reusesIndex (statements.toList.map (·.raw)) then return statements
+  return #[← `(tritonStmt| tl.__python_indices)] ++ statements
+
+/-- The mark in a kernel that is written in the internal form. It stands before any loop is written out. -/
+@[macro tritonBlock]
+def markBlock : Macro := fun source => do
+  let `(lowered_triton { $statements:tritonStmt* }) := source | Macro.throwUnsupported
+  let marked ← markReusedIndices statements
+  if marked.size == statements.size then Macro.throwUnsupported
+  `(lowered_triton { $marked* })
 
 /-- The names that end the statements as the index of a finished loop: one of a
 `range` loop, or with `static` one of a `tl.static_range` loop. -/

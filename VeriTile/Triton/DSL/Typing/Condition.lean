@@ -675,6 +675,14 @@ private def proved (k : Kernel) (φ : Form) (values : Values) : MetaM (Expr × K
       mkLambdaFVars #[h] (test.beta (values.constants.map (·.2) ++ values.dtypes).toArray)
     return (result.expr, { theorem? := some (statement, proof), test := ← instantiateMVars test })
 
+/-- The formula `φ` holds for no constants, as far as `shorten` sees. -/
+private def holdsNever (φ : Form) (values : Values) : MetaM Bool := do
+  let types ← (values.constants.map (·.2) ++ values.dtypes).mapM (inferType ·)
+  withLocalDeclsD (types.toArray.zipIdx.map fun (type, i) => (Name.mkSimple s!"c{i}", fun _ => pure type)) fun xs => do
+    let constants := (values.constants.map (·.1)).toArray.zip (xs.take values.constants.length)
+    let whole ← statement { numbers := values.numbers, constants, dtypes := xs.drop values.constants.length } φ
+    return (← shorten whole).expr.isFalse
+
 /-- The condition is `check` itself. -/
 private def itself (k : Kernel) (values : Values) : MetaM KernelTest := do
   let (kernel, env) := (k.toExpr, ← values.env)
@@ -703,7 +711,9 @@ def conditionOf (reading : Reading) : MetaM KernelCondition := do
           before.restore
           trace[triton.condition] "the types are accepted for all values of the constants, which is proved"
           return .always
-        if statement.isFalse then before.restore; return .never (((forms needs).short k.known) matches .false)
+        if statement.isFalse then
+          before.restore
+          return .never (← holdsNever ((forms needs).short k.known) values)
         return .on test
       catch error =>
         -- This is no error of the kernel. Lean leaves a theorem that it does not accept as an axiom.

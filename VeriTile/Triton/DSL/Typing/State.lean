@@ -828,6 +828,13 @@ def visitLoop (before : TypeState) (facts : Facts) (place : Lean.Syntax)
 
 /-! ## Loops over `tl.static_range` -/
 
+/-- What a visit of the body of the loop `index` left in `name`, for the next visit (`PyExpr.carried`). -/
+def _root_.VeriTile.Triton.DSL.Slot.carried (index name : Lean.Name) (s : Slot) : Slot := match s with
+  | .held h trace => match h.type with
+      | .py (.int (.unknown e)) => if e.readsItself then .held { h with type := .py (.int (.unknown (e.carried index name))) } trace else s
+      | _ => s
+  | s => s
+
 /-- The state after a visit that stands for several indices. No family asks for
 the index any more (`Family.forgetIndex`). A number that is computed from it is
 computed from `last`, which stands for the index of a visit before.
@@ -846,7 +853,7 @@ def forget (index : Lean.Name) (place : Lean.Syntax) (last : PyExpr) (isNested :
                              control := before.control.forgetIndex index `control after.control }
   let state := (keys [after]).foldl (init := start) fun s name =>
     s.set name (Slot.settle { place := placeOf place, name }
-        ((before.slot name).forgetIndex index (name ++ `slot) ((after.slot name).map slot)))
+        ((before.slot name).forgetIndex index (name ++ `slot) ((after.slot name).map fun s => (slot s).carried index name)))
       ((before.write name).forgetIndex index (name ++ `write) (after.write name))
   let new := newFailures before after
   if new.isEmpty then state.addFailures after.failures
@@ -889,7 +896,8 @@ def visitStatic (before : TypeState) (facts : Facts) (place : Lean.Syntax) (name
     let settled (after : TypeState) : TypeState :=
       let settle (names : Lean.NameMap (Family Slot)) (other : Lean.Name) (write : Family Write) : Lean.NameMap (Family Slot) :=
         if write.results.all (· == Write.kept) then names
-        else names.insert other ((after.slot other).map fun slot => slot.withoutSources.filled { place := placeOf place, name := other })
+        else names.insert other ((after.slot other).map fun slot =>
+          (slot.carried index other).withoutSources.filled { place := placeOf place, name := other })
       { after with names := after.written.foldl settle after.names }
     let visit (i : PyInt) (s : TypeState) : Typing TypeState := fun facts _ =>
       let after := settled (body facts ((bind s i).visit facts place Visited.loopBody))
