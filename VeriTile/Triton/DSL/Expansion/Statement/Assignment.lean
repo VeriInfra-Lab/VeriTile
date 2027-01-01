@@ -178,7 +178,7 @@ def emitAssign (site : StatementSite) (dest : Ident) (e' : EOut) : MacroM (TSynt
     | none => `(ComputeExpr.alg $e'.term)
   pure (← `(Stmt.assign $dt $sh $nameLit $e'.term),
     ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
-    (dest.getId.toString, e'.dtype, e'.shape, e'.computeDType?) :: site.env,
+    site.env.push (dest.getId.toString, e'.dtype, e'.shape, e'.computeDType?),
     e'.computeTerm.isSome)
 
 /-- A Python float written in the kernel, or a choice of such floats. -/
@@ -302,7 +302,7 @@ def expandSelfAddAssign (site : StatementSite) (dest old : Ident) (rhs : TSyntax
     let rawName := old.getId.toString
     let userName := old.getId.getString!
     let erasedName := old.getId.eraseMacroScopes.toString
-    let some (envName, lhsDType, lhsShape, lhsComputeDType?) :=
+    let some ({ name := envName, .. }, lhsDType, lhsShape, lhsComputeDType?) :=
         site.env.find? (fun entry =>
           entry.1 == rawName || entry.1 == userName || entry.1 == erasedName)
       | do
@@ -323,7 +323,7 @@ def expandSelfAddAssign (site : StatementSite) (dest old : Ident) (rhs : TSyntax
           let term ← pointerAddTerm bc lhsTerm rhs'
           return (← `(Stmt.assign TileDType.ptr $outShapeTerm $nameLit $term),
             ← `(ComputeStmt.assign TileDType.ptr $outShapeTerm $nameLit (ComputeExpr.alg $term)),
-            (dest.getId.toString, .ptr, outShape, none) :: site.env,
+            site.env.push (dest.getId.toString, .ptr, outShape, none),
             Bool.false)
     let nameLit : TSyntax `term := Syntax.mkStrLit envName
     if lhsDType == .ptr then
@@ -341,8 +341,9 @@ def expandSelfAddAssign (site : StatementSite) (dest old : Ident) (rhs : TSyntax
       let term ← pointerAddTerm bc lhsTerm rhs'
       return (← `(Stmt.assign TileDType.ptr $outShapeTerm $nameLit $term),
         ← `(ComputeStmt.assign TileDType.ptr $outShapeTerm $nameLit (ComputeExpr.alg $term)),
-        (dest.getId.toString, .ptr, outShape, none) ::
-          (envName, .ptr, outShape, none) :: site.env,
+        site.env.prepend [
+          (dest.getId.toString, .ptr, outShape, none),
+          (envName, .ptr, outShape, none)],
         Bool.false)
     let lhsShapeTerm ← lhsShape.term
     let lhsDTypeTerm ← lhsDType.term
@@ -392,8 +393,9 @@ def expandSelfAddAssign (site : StatementSite) (dest old : Ident) (rhs : TSyntax
       | none => `(ComputeExpr.alg $e'.term)
     pure (← `(Stmt.assign $dt $sh $nameLit $e'.term),
       ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
-      (dest.getId.toString, e'.dtype, e'.shape, e'.computeDType?) ::
-        (envName, e'.dtype, e'.shape, e'.computeDType?) :: site.env,
+      site.env.prepend [
+        (dest.getId.toString, e'.dtype, e'.shape, e'.computeDType?),
+        (envName, e'.dtype, e'.shape, e'.computeDType?)],
       e'.computeTerm.isSome)
 
 /-- Statements that assign several names. -/
@@ -466,12 +468,13 @@ partial def expandTupleAssignment (site : StatementSite) (otherwise : MacroM Sta
       let valueCompute ← `(ComputeStmt.assign $outDType $outShapeTerm $valueLit $valueExpr)
       let indexCompute ← `(ComputeStmt.assign TileDType.nat $outShapeTerm $indexLit $indexExpr)
       let site.env' :=
-        (indexName.getId.eraseMacroScopes.toString, DInfo.nat, outShape, none) ::
-        (indexName.getId.getString!, DInfo.nat, outShape, none) ::
-          (indexName.getId.toString, DInfo.nat, outShape, none) ::
-          (valueName.getId.eraseMacroScopes.toString, e'.dtype, outShape, precision?) ::
-          (valueName.getId.getString!, e'.dtype, outShape, precision?) ::
-          (valueName.getId.toString, e'.dtype, outShape, precision?) :: site.env
+        site.env.prepend [
+          (indexName.getId.eraseMacroScopes.toString, DInfo.nat, outShape, none),
+          (indexName.getId.getString!, DInfo.nat, outShape, none),
+          (indexName.getId.toString, DInfo.nat, outShape, none),
+          (valueName.getId.eraseMacroScopes.toString, e'.dtype, outShape, precision?),
+          (valueName.getId.getString!, e'.dtype, outShape, precision?),
+          (valueName.getId.toString, e'.dtype, outShape, precision?)]
       pure (← `(Stmt.ifThen (Op.constBool Bool.true) [$valueStmt, $indexStmt]),
         ← `(ComputeStmt.ifThen (Op.constBool Bool.true) [$valueCompute, $indexCompute]),
         site.env', valueExpr?.isSome)
@@ -519,12 +522,13 @@ partial def expandTupleAssignment (site : StatementSite) (otherwise : MacroM Sta
       let valueCompute ← `(ComputeStmt.assign $outDType $outShapeTerm $valueLit $valueExpr)
       let indexCompute ← `(ComputeStmt.assign TileDType.nat $outShapeTerm $indexLit $indexExpr)
       let site.env' :=
-        (indexName.getId.eraseMacroScopes.toString, DInfo.nat, outShape, none) ::
-        (indexName.getId.getString!, DInfo.nat, outShape, none) ::
-          (indexName.getId.toString, DInfo.nat, outShape, none) ::
-          (valueName.getId.eraseMacroScopes.toString, e'.dtype, outShape, precision?) ::
-          (valueName.getId.getString!, e'.dtype, outShape, precision?) ::
-          (valueName.getId.toString, e'.dtype, outShape, precision?) :: site.env
+        site.env.prepend [
+          (indexName.getId.eraseMacroScopes.toString, DInfo.nat, outShape, none),
+          (indexName.getId.getString!, DInfo.nat, outShape, none),
+          (indexName.getId.toString, DInfo.nat, outShape, none),
+          (valueName.getId.eraseMacroScopes.toString, e'.dtype, outShape, precision?),
+          (valueName.getId.getString!, e'.dtype, outShape, precision?),
+          (valueName.getId.toString, e'.dtype, outShape, precision?)]
       pure (← `(Stmt.ifThen (Op.constBool Bool.true) [$valueStmt, $indexStmt]),
         ← `(ComputeStmt.ifThen (Op.constBool Bool.true) [$valueCompute, $indexCompute]),
         site.env', valueExpr?.isSome)
@@ -549,8 +553,9 @@ partial def expandTupleAssignment (site : StatementSite) (otherwise : MacroM Sta
       let (aStmt, aCompute) ← mkAssign lhs0 aOut
       let (bStmt, bCompute) ← mkAssign lhs1 b'
       let site.env' :=
-        (lhs1.getId.toString, b'.dtype, b'.shape, b'.computeDType?) ::
-        (lhs0.getId.toString, aOut.dtype, aOut.shape, aOut.computeDType?) :: site.env
+        site.env.prepend [
+          (lhs1.getId.toString, b'.dtype, b'.shape, b'.computeDType?),
+          (lhs0.getId.toString, aOut.dtype, aOut.shape, aOut.computeDType?)]
       pure (← `(Stmt.ifThen (Op.constBool Bool.true) [$aStmt, $bStmt]),
         ← `(ComputeStmt.ifThen (Op.constBool Bool.true) [$aCompute, $bCompute]),
         site.env', aOut.computeTerm.isSome || b'.computeTerm.isSome)
@@ -567,7 +572,7 @@ partial def expandTupleAssignment (site : StatementSite) (otherwise : MacroM Sta
         | none => `(ComputeExpr.alg $aOut.term)
       let stmt ← `(Stmt.assign $dt $sh $nameLit $aOut.term)
       let compute ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm)
-      let site.env' := (lhs0.getId.toString, aOut.dtype, aOut.shape, aOut.computeDType?) :: site.env
+      let site.env' := site.env.push (lhs0.getId.toString, aOut.dtype, aOut.shape, aOut.computeDType?)
       pure (stmt, compute, site.env', aOut.computeTerm.isSome)
   | `(tritonStmt| $lhs0:ident, $lhs1:ident := tl.broadcast($a:tritonExpr, $b:tritonExpr)) => do
       rejectCompileTimeConstant site.env "tl.broadcast" a
@@ -586,8 +591,9 @@ partial def expandTupleAssignment (site : StatementSite) (otherwise : MacroM Sta
       let (aStmt, aCompute) ← mkAssign lhs0 aOut
       let (bStmt, bCompute) ← mkAssign lhs1 b'
       let site.env' :=
-        (lhs1.getId.toString, b'.dtype, b'.shape, b'.computeDType?) ::
-        (lhs0.getId.toString, aOut.dtype, aOut.shape, aOut.computeDType?) :: site.env
+        site.env.prepend [
+          (lhs1.getId.toString, b'.dtype, b'.shape, b'.computeDType?),
+          (lhs0.getId.toString, aOut.dtype, aOut.shape, aOut.computeDType?)]
       pure (← `(Stmt.ifThen (Op.constBool Bool.true) [$aStmt, $bStmt]),
         ← `(ComputeStmt.ifThen (Op.constBool Bool.true) [$aCompute, $bCompute]),
         site.env', aOut.computeTerm.isSome || b'.computeTerm.isSome)
@@ -604,7 +610,7 @@ partial def expandTupleAssignment (site : StatementSite) (otherwise : MacroM Sta
         | none => `(ComputeExpr.alg $aOut.term)
       let stmt ← `(Stmt.assign $dt $sh $nameLit $aOut.term)
       let compute ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm)
-      let site.env' := (lhs0.getId.toString, aOut.dtype, aOut.shape, aOut.computeDType?) :: site.env
+      let site.env' := site.env.push (lhs0.getId.toString, aOut.dtype, aOut.shape, aOut.computeDType?)
       pure (stmt, compute, site.env', aOut.computeTerm.isSome)
   | `(tritonStmt| $outMean:ident, $outM2:ident, $outWeight:ident = triton_helpers.welford_reduce($x:tritonExpr, $mean:tritonExpr, $m2:tritonExpr, $weight:tritonExpr, $first:tritonExpr)) => do
       let values ← #[x, mean, m2, weight].mapM (site.expandExpr site.env)
@@ -637,8 +643,8 @@ partial def expandTupleAssignment (site : StatementSite) (otherwise : MacroM Sta
       -- Shape annotations emitted through the inline source can contain an
       -- extra `(dim : Nat)` wrapper. Both branches have the checked input
       -- shape definitionally; keep that original macro-time shape key.
-      let nextEnv := targets.foldl (fun result name =>
-        (name, DInfo.real, values[0]!.shape, some DInfo.fp32) :: result) nextEnv
+      let nextEnv := targets.foldl (fun result (name : String) =>
+        result.push (name, DInfo.real, values[0]!.shape, some DInfo.fp32)) nextEnv
       pure (alg, compute, nextEnv, hasCompute)
   | `(tritonStmt| $outMean:ident, $outM2:ident, $outWeight:ident = triton_helpers.welford($mean:tritonExpr, $m2:tritonExpr, $weight:tritonExpr, 1, tree=$($tree:term))) => do
       let values ← #[mean, m2, weight].mapM (site.expandExpr site.env)
@@ -672,7 +678,7 @@ partial def expandTupleAssignment (site : StatementSite) (otherwise : MacroM Sta
         alg := alg.push (← `(Stmt.assign .real [1] $nameLit $expr))
         compute := compute.push (← `(ComputeStmt.assign TileDType.real [1] $nameLit
           (ComputeExpr.compute (ComputeOp.alg ComputeDType.fp32 $expr))))
-        nextEnv := (name.getId.toString, DInfo.real, .dims [← `(1)], some DInfo.fp32) :: nextEnv
+        nextEnv := nextEnv.push (name.getId.toString, DInfo.real, .dims [← `(1)], some DInfo.fp32)
       pure (← `(Stmt.ifThen (Op.constBool Bool.true) [$alg,*]),
         ← `(ComputeStmt.ifThen (Op.constBool Bool.true) [$compute,*]), nextEnv, Bool.true)
   | `(tritonStmt| $_outMean:ident, $_outM2:ident, $_outWeight:ident = triton_helpers.welford($_mean:tritonExpr, $_m2:tritonExpr, $_weight:tritonExpr, $_axis:num, tree=$($_tree:term))) =>
@@ -727,7 +733,7 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
         | none => `(ComputeExpr.alg $e'.term)
       site.markUnsignedLoad p (← `(Stmt.assign $dt $sh $nameLit $e'.term),
         ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
-        (i.getId.toString, e'.dtype, e'.shape, e'.computeDType?) :: site.env,
+        site.env.push (i.getId.toString, e'.dtype, e'.shape, e'.computeDType?),
         e'.computeTerm.isSome)
   | `(tritonStmt| $i:ident = tl.load($p:tritonExpr $[, $kwargs:tritonMemKwarg]*)) => do
       let nameLit ← identAsStr i
@@ -743,7 +749,7 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
         | none => `(ComputeExpr.alg $e'.term)
       site.markUnsignedLoad p (← `(Stmt.assign $dt $sh $nameLit $e'.term),
         ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
-        (i.getId.toString, e'.dtype, e'.shape, e'.computeDType?) :: site.env,
+        site.env.push (i.getId.toString, e'.dtype, e'.shape, e'.computeDType?),
         e'.computeTerm.isSome)
   | `(tritonStmt| $i:ident = $j:ident + $rhs:tritonExpr) => do
       site.expandSelfAddAssign i j rhs
@@ -766,7 +772,7 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
         | none => `(ComputeExpr.alg $e'.term)
       pure (← `(Stmt.assign $dt $sh $nameLit $e'.term),
         ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
-        (i.getId.toString, e'.dtype, e'.shape, e'.computeDType?) :: site.env,
+        site.env.push (i.getId.toString, e'.dtype, e'.shape, e'.computeDType?),
         e'.computeTerm.isSome)
   | `(tritonStmt| $i:ident = $e:tritonExpr) => do
       let nameLit ← identAsStr i
@@ -777,9 +783,7 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
       -- takes its type where it is used; those uses read the literal. Where
       -- an `if` or a loop carries the variable, Triton makes it an int32
       -- tensor, so the register it leaves behind is an integer one.
-      let floatingRegister := match site.env with
-        | entry :: _ => entry.1 == floatingLiteralRegisterKey i.getId.toString
-        | [] => Bool.false
+      let floatingRegister := site.env.entries.head?.any (·.1 == { name := i.getId.toString, note := .floatingLiteralRegister })
       let literal? := if floatingRegister then none else pythonIntegerLiteralValue? e
       let e' ← match e'.dtype, literal? with
         -- One of an unsigned type is held as the values of that type are.
@@ -801,7 +805,7 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
           indexNeedsFit site.env e (integerTypeRange Bool.true 32).1 (integerTypeRange Bool.true 32).2
         else pure (namedPythonInteger site.env e)
       let e' ← if own && e'.computeTerm.isNone &&
-            !site.env.any (·.1 == runtimeIntegerKey i.getId.toString) then
+            (site.env.runtimeIntegers.lookup i.getId.toString).isNone then
           let fitted := match e'.term with
             | `(Op.natFit $_ $_) | `(Op.intFit $_ $_) => Bool.true
             | _ => Bool.false
@@ -822,7 +826,7 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
         | none => `(ComputeExpr.alg $e'.term)
       -- `tl.program_id`, `tl.num_programs` and a copy of a `range` index are
       -- int32 tensors in Triton, never Python integers.
-      let newEnv := (i.getId.toString, e'.dtype, e'.shape, e'.computeDType?) :: site.env
+      let newEnv := site.env.push (i.getId.toString, e'.dtype, e'.shape, e'.computeDType?)
       let newEnv :=
         if e'.dtype == .nat && tensorScalarSource site.env e then markTensorIndex newEnv else newEnv
       pure (← `(Stmt.assign $dt $sh $nameLit $e'.term),
@@ -883,7 +887,7 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
               | none => `(ComputeExpr.alg $e'.term)
             pure (← `(Stmt.assign $dt $sh $nameLit $e'.term),
               ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
-              (name, e'.dtype, e'.shape, e'.computeDType?) :: site.env,
+              site.env.push (name, e'.dtype, e'.shape, e'.computeDType?),
               e'.computeTerm.isSome)
       else site.expandStatement (← `(tritonStmt| $i:ident = $i:ident + ($e)))
   | `(tritonStmt| $i:ident -= $e:tritonExpr) => do
@@ -943,7 +947,7 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
         | none => `(ComputeExpr.alg $e'.term)
       pure (← `(Stmt.assign $dt $sh $nameLit $e'.term),
         ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
-        (name, e'.dtype, e'.shape, e'.computeDType?) :: site.env,
+        site.env.push (name, e'.dtype, e'.shape, e'.computeDType?),
         e'.computeTerm.isSome)
   | `(tritonStmt| $i:ident *= $e:tritonExpr) => do
       let nameLit ← identAsStr i
@@ -999,7 +1003,7 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
         | none => `(ComputeExpr.alg $e'.term)
       pure (← `(Stmt.assign $dt $sh $nameLit $e'.term),
         ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
-        (name, e'.dtype, e'.shape, e'.computeDType?) :: site.env,
+        site.env.push (name, e'.dtype, e'.shape, e'.computeDType?),
         e'.computeTerm.isSome)
   | `(tritonStmt| $i:ident /= $e:tritonExpr) => do
       let nameLit ← identAsStr i
@@ -1053,7 +1057,7 @@ def expandAssignmentStatement (site : StatementSite) (otherwise : MacroM Stateme
         | none => `(ComputeExpr.alg $e'.term)
       pure (← `(Stmt.assign $dt $sh $nameLit $e'.term),
         ← `(ComputeStmt.assign $dt $sh $nameLit $exprTerm),
-        (name, e'.dtype, e'.shape, e'.computeDType?) :: site.env,
+        site.env.push (name, e'.dtype, e'.shape, e'.computeDType?),
         e'.computeTerm.isSome)
   | _ => otherwise
 

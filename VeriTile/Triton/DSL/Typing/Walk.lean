@@ -1,6 +1,5 @@
 import VeriTile.Triton.DSL.Typing.State
 import VeriTile.Triton.DSL.Typing.View
-import VeriTile.Triton.DSL.Typing
 import VeriTile.Triton.DSL.ErrorText
 
 /-
@@ -16,6 +15,22 @@ be known while Triton compiles.
 -/
 
 open Lean
+
+namespace VeriTile.Triton.DSL
+
+/-- The source position given to the literal that an unrolled
+`tl.static_range` loop assigns to its index. -/
+def pythonIndexLiteralInfo : SourceInfo := .synthetic ⟨0⟩ ⟨0⟩ Bool.true
+
+partial def isPythonIndexLiteral (raw : Syntax) : Bool :=
+  match raw with
+  | .atom info _ => (match info with
+      | .synthetic pos endPos canonical => pos.byteIdx == 0 && endPos.byteIdx == 0 && canonical
+      | _ => Bool.false)
+  | .node _ _ args => args.any isPythonIndexLiteral
+  | _ => Bool.false
+
+end VeriTile.Triton.DSL
 
 namespace VeriTile.Triton.DSL.Walk
 open Types View
@@ -39,6 +54,10 @@ structure Context where
   inLoop : Bool := Bool.false
   /-- The program may run without the statement: a condition at run time decides about it. -/
   optional : Bool := Bool.false
+  /-- The state after a statement has the starts of its suites (`TypeState.starts`). -/
+  starts : Bool := Bool.false
+  /-- The statements are those of the lowering, which writes every conversion as `x.to(…)`, also of a Python number. -/
+  lowered : Bool := Bool.false
   /-- A walk whose tables take more than this stops (`TypeState.work`), and says nothing of the kernel then. -/
   largestWork : Option Nat := none
   /-- The kernel reuses the index name of a loop around it. The numbers that such a name has may be new ones in each
@@ -528,9 +547,10 @@ where
       return .tensor e
   | .castMethod x type rounding => one x fun x => do
       -- The value has to have the method before the type is of interest.
-      if x matches .py _ then discard <| castMethod x .fp32 rounding
+      let isNumber := !ctx.lowered && x matches .py _
+      if isNumber then discard <| castMethod x .fp32 rounding
       let e ← castTarget ctx s sub type
-      discard <| castMethod x e rounding
+      discard <| if ctx.lowered then cast x e rounding else castMethod x e rounding
       return .tensor e
   | .bitcast x type => one x fun x => do
       let e ← castTarget ctx s sub type
@@ -763,6 +783,14 @@ private def returnInLoop (place : Syntax) : Failure :=
   { error := { kind := .tritonRejects, subject := "a `return` inside a `for` or `while` loop"
                reason := "the loop has no way out before its end" }, place }
 
+/-- The visit of a suite, which notes its start if the starts are of interest. Those of the suites
+inside it are not. -/
+private def noting (ctx : Context) (part : Nat) (facts : Facts) (s : TypeState) (visit : Context → TypeState → TypeState) : TypeState :=
+  if !ctx.starts then visit ctx s else
+    let after := visit { ctx with starts := Bool.false } { s with starts := [] }
+    { after with starts := s.starts ++ [{ part, facts, names := s.names, control := s.control, returned := s.returned
+                                          inLoop := ctx.inLoop, optional := ctx.optional, depth := ctx.depth }] }
+
 mutual
 /-- The state after a statement. -/
 partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax `tritonStmt) (view : StmtView) : TypeState :=
@@ -856,7 +884,7 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
   | .branch arms otherwise => branches ctx facts s arms otherwise
   | .while_ test body =>
       s.visitLoop facts test.raw (.inr fun s => typeExpr ctx s facts test) fun s =>
-        visitAll { ctx with inLoop := Bool.true } facts s body.toList
+        noting { ctx with inLoop := Bool.true } Visited.loopBody facts s fun ctx s => visitAll ctx facts s body.toList
   | .for_ index start stop step body =>
       let number (x : Option Node) (usual : Int) : Result Typed := (x.map expr).getD (.one (.ok { type := python usual }))
       let (start, stop, step) := (number start 0, number stop 0, number step 1)
@@ -865,7 +893,7 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
         let stop ← .of stop
         return (← range start stop (← .of step)).index
       s.visitLoop facts place (.inl (index, type.runLimited facts place)) fun s =>
-        visitAll { ctx with inLoop := Bool.true } facts s body.toList
+        noting { ctx with inLoop := Bool.true } Visited.loopBody facts s fun ctx s => visitAll ctx facts s body.toList
   | .staticFor index start stop step body =>
       let given := (start.toList ++ stop.toList ++ step.toList).map expr
       let indices : Typing StaticRange := do
@@ -878,7 +906,7 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
       let number := (place.getPos?.map (·.byteIdx)).getD 0 * 256 + ctx.depth
       s.visitStatic facts place index number (indices.run facts place) (reads := body.any (mentions index ·.raw))
           (isNested := ctx.depth > 0 || body.any fun st => !(staticIndices st).isEmpty) fun facts s =>
-        visitAll { ctx with depth := ctx.depth + 1 } facts s body.toList
+        noting { ctx with depth := ctx.depth + 1 } Visited.loopBody facts s fun ctx s => visitAll ctx facts s body.toList
   | .staticAssert test =>
       let test := expr test
       let result := runUnit facts place do staticAssert (← .of test)
@@ -929,7 +957,8 @@ partial def branches (ctx : Context) (facts : Facts) (s : TypeState) (arms : Lis
       let ctx := { ctx with optional := ctx.optional || s.returned }
       s.visitIf facts test.raw (typeExpr ctx s facts test) (stops := stops) fun optional truth facts s =>
         let ctx := { ctx with optional := ctx.optional || optional }
-        if truth then visitAll ctx facts s body.toList else branches ctx facts s rest otherwise
+        noting ctx (Visited.arm truth) facts s fun ctx s =>
+          if truth then visitAll ctx facts s body.toList else branches ctx facts s rest otherwise
 
 /-- The state after a list of statements. -/
 partial def visitAll (ctx : Context) (facts : Facts) (s : TypeState) (statements : List (TSyntax `tritonStmt)) : TypeState :=
@@ -944,7 +973,7 @@ end
 /-! ## Kernels -/
 
 /-- The names that hold a tensor descriptor, and the helpers of the kernel. -/
-private partial def declarations (ctx : Context) (statements : List (TSyntax `tritonStmt)) : Context :=
+partial def declarations (ctx : Context) (statements : List (TSyntax `tritonStmt)) : Context :=
   statements.foldl (init := ctx) fun ctx st => match viewStmt st with
     | .ok view => of ctx view
     | .error _ => ctx
@@ -974,15 +1003,18 @@ def parameters : List (TSyntax `tritonStmt) → List (TSyntax `tritonStmt)
       if isValue then second :: parameters rest else first :: parameters (second :: rest)
   | rest => rest
 
+/-- What the names of the surrounding Lean context hold before the first statement. Two reads of one
+argument are one value. -/
+def startNames (names : List (Name × Family Slot)) : NameMap (Family Slot) :=
+  names.foldl (fun all (name, slot) => all.insert name (slot.map (Slot.filled { place := 0, name }))) {}
+
 /-- The state after the kernel. `names` is what the names of the surrounding Lean
 context hold. With `allAnswers`, a number that a constant can be, but usually is not, counts too: a
 zero that divides, or an integer that does not fit its type. With `visits`, the state has the parts of the
 kernel that Triton visits. -/
 def walkKernel (ctx : Context) (names : List (Name × Family Slot)) (statements : List (TSyntax `tritonStmt))
     (allAnswers visits : Bool := Bool.false) : TypeState :=
-  -- Two reads of one argument are one value.
-  let names := names.map fun (name, slot) => (name, slot.map (Slot.filled { place := 0, name }))
-  let start : TypeState := { names := names.foldl (fun all (name, slot) => all.insert name slot) {}, visits := if visits then some {} else none }
+  let start : TypeState := { names := startNames names, visits := if visits then some {} else none }
   visitAll (declarations ctx statements) (if allAnswers then [.allAnswers] else []) start (parameters statements)
 
 end VeriTile.Triton.DSL.Walk

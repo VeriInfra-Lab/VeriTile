@@ -1080,17 +1080,18 @@ def elementEntries (name : String) (type : ElementType) : RegionDTypes :=
 of the kernel that the program has not assigned, and the pointer variables
 with the type of their newest binding. -/
 def pointersInForce (env : Env) : RegionDTypes :=
-  let names := (env.filterMap fun entry => (readPointerTypeRecord? entry).map (·.1)).eraseDups
+  let names := (env.entries.filterMap fun entry =>
+    if entry.1.note matches .pointer _ then some entry.1.name else none).eraseDups
   names.flatMap fun name => match pointerType? env name with
     | some (.known type) => elementEntries name type
     | _ => []
 
 /-- The records of the declared pointer arguments. -/
-def declaredPointers (declared : RegionDTypes) : Env :=
+def declaredPointers (declared : RegionDTypes) : List Entry :=
   let names := (declared.filterMap fun entry =>
     if (entry.1.splitOn ": ").length == 1 then some entry.1 else none).eraseDups
   names.filterMap fun name => (elementType? declared name).map fun type =>
-    pointerTypeRecord name (.known type)
+    (Note.pointer (.known type)).of name
 
 private partial def operandNodes (raw : Syntax) : List Syntax :=
   raw.getArgs.toList.flatMap fun child =>

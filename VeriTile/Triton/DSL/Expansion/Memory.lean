@@ -241,7 +241,7 @@ def pythonNumberThroughFP32 (env : Env) (source : TSyntax `tritonExpr) (e : EOut
   | `(Op.const $v) =>
       if fp64 && integerLiteralTerm v then return e
       let constexprFloat := (namedPythonFloat? source).isSome ||
-        (source.raw[0].isIdent && env.any (·.1 == realConstantKey source.raw[0].getId.toString))
+        (source.raw[0].isIdent && env.realConstants.contains source.raw[0].getId.toString)
       let changed := match literalRational? v with
         | some (_, n, d) => match pythonFloatAsFP32? n d with
           | some v32 => !sameRational v32 (n, d)
@@ -742,7 +742,7 @@ def blockElementMismatch (env : Env) (v : TSyntax `tritonExpr) (v' : EOut) (elem
     | `(tritonExpr| $($_:term)) => Bool.true
     | `(tritonExpr| $i:ident) =>
         let name := i.getId.toString
-        !env.any fun entry => [name, pointerArgumentKey name, realConstantKey name].contains entry.1
+        !(env.any (·.1 == name) || env.pointerArguments.contains name || env.realConstants.contains name)
     | _ => Bool.false
   if unknown && !pythonFloat then return Bool.false
   let differs (width? : Option Nat) : Bool := match element.integer?, width? with

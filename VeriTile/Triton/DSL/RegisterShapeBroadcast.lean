@@ -43,7 +43,7 @@ private def receiverShape (before : Array (TSyntax `tritonStmt)) (name : Name) :
       Macro.throwError "register.shape requires typed call metadata"
     let regions:=Inference.collectRegionDTypes statements
     let context : FPSourceContext:={callSignature:=Bool.true,legacyPointerCasts:=Bool.false}
-    let (_,_,env,_) ← expandStmts (Inference.declaredPointers regions) (Inference.collectNatPinned statements)
+    let (_,_,env,_) ← expandStmts { entries := Inference.declaredPointers regions } (Inference.collectNatPinned statements)
       (Inference.collectIntPinned statements) context [] statements
     let (_, .dims dims) ← lookupEnv env name.toString
     dims.toArray.mapM fun dim=>do

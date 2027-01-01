@@ -7,7 +7,7 @@ Triton 3.7.1 compiles the statements of a suite up to its `return` and the
 statements after the `if` or the loop around it as written: a variable must be
 defined, with one type, on every path (`visit_compound_statement`,
 `visit_if_top_level`). Where `needsCheck` holds, the kernel is expanded and
-elaborated once in that reading, under `checkKey`, and the result is dropped.
+elaborated once in that reading, under `Env.checksReturns`, and the result is dropped.
 
 The kernel that runs is made of paths instead: a path that returns ends, and
 one that goes on holds the statements after its `if`. `paths` counts them. -/
@@ -83,10 +83,6 @@ def unroll? (st : TSyntax `tritonStmt) : MacroM (Option (List (TSyntax `tritonSt
     Macro.throwErrorAt st s!"`return` inside a `tl.static_range` loop: at most {RangeForms.maxIterations} \
       iterations are unrolled"
   return some (← RangeForms.iterations i values body).toList
-
-/-- The entry of the environment in the expansion that checks the program as it
-is written. -/
-def checkKey : String := "the statements are checked as written"
 
 /-- Whether the paths of the kernel hide statements that Triton compiles: with a
 `return` other than a plain `if c { return }` under a runtime condition. -/

@@ -20,15 +20,10 @@ open Lean
 
 /-- The kinds of the constexpr names an expression may read. -/
 def constantKinds (env : Env) : List (String × Constants.Kind) :=
-  env.filterMap fun entry =>
-    let name (key : String → String) : Option String :=
-      let mark := key ""
-      if entry.1.startsWith mark then some (entry.1.drop mark.length).toString else none
-    let kind? := ((name integerConstantKey).map fun n => (n, Constants.Kind.nat)) <|>
-      ((name realConstantKey).map fun n => (n, Constants.Kind.real)) <|>
-      ((name boolConstantKey).map fun n => (n, Constants.Kind.bool))
-    -- A variable of the kernel hides the constant of its name.
-    kind?.filter fun (n, _) => !env.any (·.1 == n)
+  let kinds := env.integerConstants.map (·, Constants.Kind.nat) ++ env.realConstants.map (·, Constants.Kind.real) ++
+    env.boolConstants.map (·, Constants.Kind.bool)
+  -- A variable of the kernel hides the constant of its name.
+  kinds.filter fun (n, _) => !env.any (·.1 == n)
 
 private def readsPythonInteger (env : Env) (raw : Syntax) : Bool :=
   (raw.find? fun node => node.isIdent && (envPythonInteger? env node.getId.toString).isSome).isSome
@@ -90,10 +85,8 @@ partial def withoutParentheses : TSyntax `tritonExpr → TSyntax `tritonExpr
 
 /-- The names at a statement, for `Constants.writeLogic`. -/
 def logicNames (env : Env) : Constants.Names where
-  kinds := constantKinds env ++ ((env.map (·.1)).eraseDups.filterMap fun name =>
-    if (name.splitOn ": ").length > 1 then none
-    else if nameIsPythonInteger env name then some (name, .int)
-    else none)
+  kinds := constantKinds env ++ ((boundNames env.entries).eraseDups.filterMap fun name =>
+    if nameIsPythonInteger env name then some (name, .int) else none)
   boolTensor? e := some <| (numberTensor? e).isNone
   tensorTruth? e := match numberTensor? e with
     | some Bool.true => some <$> `(tritonExpr| ($e != 0.0))
@@ -331,7 +324,7 @@ private partial def indexNumber? (env : Env) (e : TSyntax `tritonExpr) :
           let shape ← SInfo.scalar.term
           return some ⟨← `(Op.ref $type $shape $nameLit), dtype == .nat, none⟩
       | none =>
-          if env.any fun entry => entry.1 == realConstantKey name || entry.1 == boolConstantKey name then return none
+          if env.realConstants.contains name || env.boolConstants.contains name then return none
           let t : TSyntax `term := ⟨i.raw⟩
           return some ⟨← `(Op.constNat $t), Bool.true, none⟩
   | `(tritonExpr| $(($t:term : Int))) =>
@@ -475,7 +468,7 @@ private partial def indexCondition? (env : Env) (c : TSyntax `tritonExpr) :
   | `(tritonExpr| $a:tritonExpr >= $b:tritonExpr) => compared a b (← `(Op.ge))
   | _ =>
       if let `(tritonExpr| $i:ident) := c then
-        if named i && !env.any (·.1 == integerConstantKey i.getId.toString) then
+        if named i && !env.integerConstants.contains i.getId.toString then
           return some (← `(Op.constBool $i:ident))
       let some x ← indexNumber? env c | return none
       let value ← x.signed
@@ -656,7 +649,7 @@ def namedIntegersOfOwnType (env : Env) (stx : TSyntax `tritonExpr) : List (TSynt
       let number (e : TSyntax `tritonExpr) : Bool := python e || (pythonConstant? e).isSome ||
         match withoutParentheses e with
         | `(tritonExpr| $i:ident) =>
-            !env.any (·.1 == i.getId.toString) && env.any (·.1 == realConstantKey i.getId.toString)
+            !env.any (·.1 == i.getId.toString) && env.realConstants.contains i.getId.toString
         | _ => Bool.false
       if number a && number b then [] else named a ++ named b
   | `(tritonExpr| tl.maximum($a:tritonExpr, $b:tritonExpr))
@@ -738,7 +731,7 @@ def unwrittenInteger (env : Env) (e : TSyntax `tritonExpr) : Bool :=
 /-- Check every number that a statement computes from the index of a kept loop
 where it meets a tensor or becomes one, before the suites in the statement. -/
 partial def checkIndexNumbers (env : Env) (pointer : String → Bool) (raw : Syntax) : MacroM Unit := do
-  unless env.any (·.1.startsWith (pythonIndexKey "")) do return
+  unless env.any (·.1.note matches .pythonIndex ..) do return
   let args := raw.getArgs
   for i in [0:args.size] do
     let suite := i > 0 && args[i-1]!.isAtom && args[i-1]!.getAtomVal.trimAscii.toString == "{"

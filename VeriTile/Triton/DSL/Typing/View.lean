@@ -302,6 +302,9 @@ private def kindText (kind : SyntaxNodeKind) : String := match kind with
   | .str _ s => s
   | _ => ""
 
+/-- An argument of an access to the memory. -/
+def isMemoryArgument (stx : Syntax) : Bool := (kindText stx.getKind).startsWith "tritonMemKwarg"
+
 /-- Forms that are a part of another form: arguments, the calls of a tuple
 assignment, and a word that is one of several. -/
 private def isPart (kind : SyntaxNodeKind) : Bool :=

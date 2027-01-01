@@ -118,11 +118,11 @@ partial def expandMinReturnIndices (env : Env) (valueName indexName : TSyntax `i
   let indexExpr ← match index.computeTerm with
     | some x => pure x
     | none => `(ComputeExpr.alg $index.term)
-  let entries (n : TSyntax `ident) (o : EOut) : Env :=
+  let entries (n : TSyntax `ident) (o : EOut) : List Entry :=
     [(n.getId.eraseMacroScopes.toString, o.dtype, o.shape, o.computeDType?),
      (n.getId.getString!, o.dtype, o.shape, o.computeDType?),
      (n.getId.toString, o.dtype, o.shape, o.computeDType?)]
-  let env' := entries indexName index ++ entries valueName value ++ env
+  let env' := env.prepend (entries indexName index ++ entries valueName value)
   pure (← `(Stmt.ifThen (Op.constBool Bool.true)
             [Stmt.assign $vdt $vsh $valueLit $value.term, Stmt.assign $idt $ish $indexLit $index.term]),
     ← `(ComputeStmt.ifThen (Op.constBool Bool.true)
@@ -161,6 +161,8 @@ structure StatementSite where
   stx : TSyntax `tritonStmt
   /-- The pointers in force, with their element types. -/
   pointers : Inference.RegionDTypes
+  /-- What the walk of the types finds in the statement. -/
+  visit : Env.Visit
   /-- Expands another statement at this place. -/
   expandStatement : TSyntax `tritonStmt → MacroM StatementOut
   /-- Expands a list of statements, such as the body of a loop. -/
@@ -231,9 +233,8 @@ def preserveWideLoad (site : StatementSite) (p : TSyntax `tritonExpr) (e : EOut)
 /-- An earlier signed ABI binding must not override a later unsigned cast.
 Consult the most recent register binding before the flow-insensitive pins
 or older shadowed entries select a signed loop counter. -/
-def signedNames (site : StatementSite) := (site.intPinned ++ site.env.filterMap (fun entry =>
-  if entry.2.1 == DInfo.int || entry.2.1 == DInfo.int8 ||
-      entry.2.1 == DInfo.int32 then some entry.1 else none)).filter fun name =>
+def signedNames (site : StatementSite) := (site.intPinned ++ boundNames (site.env.entries.filter fun entry =>
+  entry.2.1 == DInfo.int || entry.2.1 == DInfo.int8 || entry.2.1 == DInfo.int32)).filter fun (name : String) =>
     match site.env.find? (fun entry => entry.1 == name) with
     | some current => current.2.1 != DInfo.nat
     | none => Bool.true

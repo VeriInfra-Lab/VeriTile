@@ -2,6 +2,7 @@ import VeriTile.Triton.Checked.Declare
 import VeriTile.Triton.DSL.Typing.Condition
 import VeriTile.Triton.DSL.Typing.LastIndex
 import VeriTile.Triton.DSL.Typing.PythonNames
+import VeriTile.Triton.DSL.Typing.Position
 import VeriTile.Triton.DSL.SourceBinding
 
 /-
@@ -286,6 +287,8 @@ structure Checked where
   unbound : List Failure
   /-- The kernel that is lowered, if it is not the one that was given. -/
   statements : Option (Array (TSyntax `tritonStmt))
+  /-- The place before the first statement, for the lowering. -/
+  types : Thunk Position := .pure {}
 
 /-- The same before the condition is written. -/
 private structure Accepted extends Checked where
@@ -362,7 +365,7 @@ def checkKernel (statements : Array (TSyntax `tritonStmt)) : TermElabM Checked :
         lastChecked.set (some (given, accepted))
         pure accepted
   Checked.declareData { slots, terms := types, constants := ← constants.get, statements }
-  accepted.write statements
+  return { ← accepted.write statements with types := .mk fun _ => .start ctx slots statements.toList }
 where check (ctx : Context) (slots : List (Name × Family Slot)) (constants : Constants) (statements : Array (TSyntax `tritonStmt)) :
     TermElabM Accepted := do
   -- A loop reuses the index name of a loop around it.

@@ -425,6 +425,17 @@ The walk sees the text before the passes that drop something from it: the tests 
 `None` (`PythonForms.lower`), an annotation `K: tl.constexpr = …`, of which
 `tl.evaluated …` stays, and a number for an argument that a helper function does not
 read (`JitArguments.place`).
+The expansion knows these types too. Its environment `Env` (`DSL/Typing.lean`) has the bindings with the notes about
+them (`Note`), a field for each fact about the whole kernel, and `types`, the place in the walk
+(`DSL/Typing/Position.lean`). Only `visit` changes that place: `expandStmts` takes it over each statement that it
+expands, and into the arms and the loop body of the statement with the starts that `visit` notes for them. So
+`Env.typeOf env e` gives what the check found, one type for each case. Where the walk has no
+answer, for example for a form that a pass wrote and `View` does not know, it gives the reason.
+Nothing is computed before somebody asks. The expansion still finds most types itself (`integerTypeIn`,
+`floatingType?`, `EOut.computeDType?`). The option `triton.typeReport` compares them with the walk: it
+appends a line for each difference to the file that it names (`DSL/Typing/Report.lean`), and
+changes no kernel.
+`tests/lean/TypingPosition.lean` tests both.
 `tests/lean/TypingWalk.lean` tests the walk.
 `tests/lean/TypingRequired.lean` tests the condition of the kernels that fail for some values.
 `tests/lean/ReusedIndexNames.lean` tests the registers of reused index names.
