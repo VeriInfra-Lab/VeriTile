@@ -2152,7 +2152,12 @@ Supported stores:
   the default configuration because the assignment made `k` an int32 tensor.
   For symbolic bounds the DSL checks the direction of the range before
   initializing the register and reads the original argument on the empty
-  path (`tests/lean/StaticRangeParameters.lean`).
+  path. Only an assignment in the source turns the argument into a tensor.
+  In particular, a runtime `if` in the first iteration cannot make that
+  change, even if both branches assign an int32. An earlier assignment
+  such as `k = k + 0` makes the change before the branch. A condition on a
+  `tl.static_range` index alone is decided at compile time
+  (`tests/lean/StaticRangeParameters.lean`).
 - **A loop-carried variable keeps one type.** Triton 3.7.1 rejects a
   variable that enters a `range` or `while` loop and leaves its body with
   another dtype, shape or floating precision (fp32 and fp64 are different
@@ -2699,6 +2704,7 @@ such an argument by its value at each call (int32, int64 or uint64), so that tex
 | `tl.make_block_ptr` on a pointer variable or on an assigned parameter: `p = X + 4; tl.make_block_ptr(p, …)` | A block pointer names its buffer, and the buffer behind a variable may depend on the run. | the offset from the parameter in place: `tl.make_block_ptr(X + 4, …)` |
 | `p.dtype.element_ty == T` for a floating `T`, where the element type is a parameter of the kernel (`*DTYPE`) | The answer differs for each value of the parameter, and one Lean definition covers all of them. | A call signature with `floatingPointers` gives one kernel for each answer. |
 | `tl.static_range(a, b, s)` with a step that is a name | The loop is counted when the kernel is read. | a number as the step |
+| A runtime branch can be the first assignment to a constexpr argument for some values of a symbolic loop bound or flag | Triton rejects the change of type when it visits that branch. The DSL rejects the definition even if a particular bound leaves the loop empty or a flag selects an earlier assignment. | Use a literal bound, or bind the intended tensor before the branch. |
 | A `tl.static_range` with symbolic bounds or more than 64 iterations that reassigns a constexpr argument and reads it before assigning it, or reads it afterwards when an iteration can skip the assignment | The first read can see a Python number and a later one a tensor. A nested empty loop can leave the argument unchanged. The DSL needs to bind these iterations separately. | Use a literal range of at most 64 iterations, or assign the intended tensor before the loop. |
 | A constexpr annotation (`s: tl.constexpr = v`) inside a `tl.static_range` loop whose count is a name, or more than 64 | Triton unrolls the loop, and the annotated name has another value and another set of earlier definitions in each iteration; the DSL writes the iterations out, which needs a number. | the value in place of the name; with a written count Triton rejects an annotation that is reached in more than one iteration |
 | `return` inside a `tl.static_range` loop whose count is a name, or more than 64 | Triton unrolls the loop and compiles each iteration under the paths that reach it; the DSL writes the iterations out, which needs a number. | a number as the count |

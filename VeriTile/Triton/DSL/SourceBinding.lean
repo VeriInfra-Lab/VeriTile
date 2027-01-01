@@ -128,6 +128,12 @@ private partial def readsFirst (name : Name) (statements : List Syntax) : Bool :
         if alwaysAssigns name [st] then return Bool.false
   return Bool.false
 
+/-- A direct assignment can overwrite an unread argument. An assignment
+under control flow still needs to check the type coming into the branch. -/
+private def needsArgument (name : Name) (statements : List Syntax) : Bool :=
+  readsFirst name statements ||
+    (statements.find? fun st => (assignedNames st).contains name).any fun st => !(suites st).isEmpty
+
 /-- Give a term the place of the source text it stands for. -/
 partial def placeAt (ref value : Syntax) : Syntax :=
   let info := SourceInfo.fromRef ref (canonical := Bool.true)
@@ -365,6 +371,11 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
   let own := first
   let first := first.filter (!scope.followed.contains ·)
   let isIf := atomText (st.getArg 0) == "if"
+  -- An unrolled index can decide this branch. Select it before copying the
+  -- rest of the iteration and all later iterations onto both paths.
+  if isIf && !first.isEmpty then
+    if let some suite ← liftMacroM (knownSuite? st) then
+      return ← bindStatements scope (suite ++ rest)
   let static := if isIf then (branches st).1.all (isStatic scope ·.1) else isStaticRange st
   if !static then
     -- Triton carries a name through run-time control flow with one type.
@@ -375,7 +386,7 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
         or declare it in the header as an argument of the call"
   -- A path on which the kernel does not assign the argument still has the
   -- constexpr, so what follows is written once for each path.
-  if isIf && first.any fun name => !alwaysAssigns name [st] && readsFirst name rest then
+  if isIf && first.any fun name => !alwaysAssigns name [st] && needsArgument name rest then
     let (conditions, last) := branches st
     let scopeOf (suite : List Syntax) := suite ++ rest
     let mut result ← bindStatements scope (scopeOf last)
@@ -387,12 +398,12 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
   -- static range must skip that assignment as well as the body of the loop.
   let mut enters? := none
   let rebound := if !isIf && static then first.filter (!onlyIndex · st) else []
-  let used := rebound.filter fun name => readsFirst name rest || inner.any (readsFirst name)
-  unless used.isEmpty do
+  let used := rebound.filter fun name => needsArgument name rest || inner.any (readsFirst name)
+  unless rebound.isEmpty do
     let some (i, bounds, body) := RangeForms.staticLoop? st | throwUnsupportedSyntax
     let values? ← liftMacroM (RangeForms.staticValues? bounds)
     if let some [] := values? then return ← bindStatements scope rest
-    if values?.isNone then enters? := some (← liftMacroM (RangeForms.enters st bounds))
+    if values?.isNone && !used.isEmpty then enters? := some (← liftMacroM (RangeForms.enters st bounds))
     -- Even a nonempty range need not reach a conditional assignment. A
     -- read before the first assignment also needs the original constexpr.
     -- Bind such iterations in order, as for a constexpr annotation.
@@ -430,8 +441,14 @@ partial def bindStatements (scope : Scope) (statements : List Syntax) :
         let id := mkIdent name
         let value := (scope.arguments.lookup name).get!
         out := out.push (← withRef st `(tritonStmt| $id:ident = $value:tritonExpr)).raw
-    scopeInside := scopeInside.assign (own ++ index.toList)
-    if static then scopeInside := {scopeInside with indices := index.toList ++ scopeInside.indices}
+    -- The register above is for carrying a value out of the loop. At the
+    -- first source assignment the argument is still a constexpr, even when
+    -- every path through a runtime branch assigns it.
+    scopeInside := scopeInside.assign (own.filter (!rebound.contains ·) ++ index.toList)
+    if static then
+      scopeInside := {scopeInside with
+        indices := index.toList ++ scopeInside.indices
+        runtime := scopeInside.runtime.filter (some · != index)}
   -- What the loop, and an `if` that Triton decides, can leave a number.
   let stays := if !decided then []
     else if isIf then scope.indices.filter fun name => assigned.contains name && !alwaysAssigns name [st]

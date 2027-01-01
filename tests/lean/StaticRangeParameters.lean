@@ -134,6 +134,88 @@ example (O : RegionName) (k : Nat) : ComputeKernel := triton (O : *i64) {
   tl.store(O, k)
 }
 
+/- Triton checks the initial type on entry to a runtime branch, even
+when both paths assign or the next statement overwrites the result. -/
+/-- error: `k` is a constexpr argument, and Triton does not let an `if`, `for` or `while` that it decides at run time change it into a variable; assign it before the statement (`k = k + 0`), or declare it in the header as an argument of the call -/
+#guard_msgs (error) in
+example (O : RegionName) (k : Nat) : ComputeKernel := triton (O : *i64) {
+  for i in tl.static_range(1):
+    if tl.program_id(0) == 0:
+      k = 1
+    else:
+      k = 2
+  tl.store(O, k)
+}
+
+/-- error: `k` is a constexpr argument, and Triton does not let an `if`, `for` or `while` that it decides at run time change it into a variable; assign it before the statement (`k = k + 0`), or declare it in the header as an argument of the call -/
+#guard_msgs (error) in
+example (O : RegionName) (k n : Nat) : ComputeKernel :=
+  with_triton_call sig call_args [] in triton {
+    for i in tl.static_range(n):
+        p = tl.program_id(0)
+        if p == 0:
+            k = i
+        k = 1
+    tl.store(O, k)
+  }
+
+/- A constexpr condition may skip the only earlier assignment. -/
+/-- error: `k` is a constexpr argument, and Triton does not let an `if`, `for` or `while` that it decides at run time change it into a variable; assign it before the statement (`k = k + 0`), or declare it in the header as an argument of the call -/
+#guard_msgs (error) in
+example (O : RegionName) (k n : Nat) : ComputeKernel := triton (O : *i64) {
+  for i in tl.static_range(1):
+    if n == 1:
+      k = i
+    if tl.program_id(0) == 0:
+      k = 1
+    else:
+      k = 2
+  tl.store(O, k)
+}
+
+/-- A skipped branch never checks or changes the argument's type. -/
+example (O : RegionName) (k : Nat) :
+    (triton (O : *i64) {
+      for i in tl.static_range(0):
+        if tl.program_id(0) == 0:
+          k = 1
+        else:
+          k = 2
+      tl.store(O, k * 2147483647)
+    } : ComputeKernel) = plain O k := rfl
+
+/-- An actual assignment in the source makes the branch legal. -/
+example (O : RegionName) (k : Nat) : ComputeKernel := triton (O : *i64) {
+  k = k + 0
+  for i in tl.static_range(1):
+    if tl.program_id(0) == 0:
+      k = 1
+    else:
+      k = 2
+  tl.store(O, k)
+}
+
+/-- A kept static loop also has a Python integer for its index. -/
+example (O : RegionName) (k n : Nat) : ComputeKernel := triton (O : *i64) {
+  for i in tl.static_range(n):
+    if i == 0:
+      k = 1
+    else:
+      k = 2
+  tl.store(O, k)
+}
+
+/-- At the unrolling limit, binding both continuations of every literal
+test used to take minutes. Only the last iteration assigns the argument. -/
+example (O : RegionName) (_k : Nat) :
+    (triton (O : *i64) {
+      for i in tl.static_range(64):
+        if i == 63:
+          _k = i
+      tl.store(O, _k * 2147483647)
+    } : ComputeKernel).surfaceBody.dropLast.getLast? =
+      some (.assign .int [] "_k" (.alg (.constInt 63))) := rfl
+
 #guard_msgs (drop info) in
 #auditModuleAxioms
 
