@@ -63,28 +63,73 @@ example (X Y Z : RegionName) :
         (.compute (.alg .fp32 (.castFloat .bf16 .real (.ref .bf16 [] "y"))))
         (.compute (.alg .fp32 (.ref .real [] "z"))))) := rfl
 
-/-- error: tl.fma, and `%` of fp16, bf16 or fp32 values: assign the result to a variable before using it in another expression or conversion -/
-#guard_msgs (error) in
 def nestedFP32FMA (X : RegionName) : ComputeKernel := triton (X : *fp32) {
-  i = tl.arange(0, 4)
-  x = tl.load(X + i)
+  x = tl.load(X)
   r = tl.fma(x, x, x) * 2.0
 }
 
-/-- error: tl.fma, and `%` of fp16, bf16 or fp32 values: assign the result to a variable before using it in another expression or conversion -/
-#guard_msgs (error) in
-def convertedFP32FMA (X : RegionName) : ComputeKernel := triton (X : *fp32) {
-  i = tl.arange(0, 4)
-  x = tl.load(X + i)
-  r = tl.fma(x, x, x).to(tl.float16)
+/-- A fused operation inside another expression is computed in a variable of its own first. -/
+example (X : RegionName) : (nestedFP32FMA X).surfaceBody.drop 1 = [
+    .assign .real [] "__held_value_0" (.fma .fp32 .nil .nil (.compute (.alg .fp32 (.ref .real [] "x")))
+      (.compute (.alg .fp32 (.ref .real [] "x"))) (.compute (.alg .fp32 (.ref .real [] "x")))),
+    .assign .real [] "r" (.compute (.alg .fp32
+      (.mul .real .nil (.ref .real [] "__held_value_0") (.const 2.0))))] := rfl
+
+def storedFP16FMA (X Y : RegionName) : ComputeKernel := triton (X : *fp16, Y : *fp32) {
+  x = tl.load(X)
+  tl.store(Y, tl.fma(x, x, x))
 }
 
-/-- error: tl.fma, and `%` of fp16, bf16 or fp32 values: assign the result to a variable before using it in another expression or conversion -/
+/-- So is one that is stored to another type. -/
+example (X Y : RegionName) : (storedFP16FMA X Y).surfaceBody[1]? = some
+    (.assign .fp16 [] "__held_value_0" (.fmaTyped .fp16 .nil .nil (.alg (.ref .fp16 [] "x"))
+      (.alg (.ref .fp16 [] "x")) (.alg (.ref .fp16 [] "x")))) := rfl
+
+def nestedRemainder (X : RegionName) : ComputeKernel := triton (X : *fp32) {
+  x = tl.load(X)
+  r = x % 3.0 + 1.0
+}
+
+example (X : RegionName) : (nestedRemainder X).surfaceBody.length = 3 := rfl
+
+def integerFactors (I C X : RegionName) : ComputeKernel := triton (I : *i32, C : *i8, X : *fp32) {
+  i = tl.load(I)
+  c = tl.load(C)
+  tl.store(X, tl.fma(i, c, 0.5))
+}
+
+def integerFactorsWritten (I C X : RegionName) : ComputeKernel := triton (I : *i32, C : *i8, X : *fp32) {
+  i = tl.load(I)
+  c = tl.load(C)
+  tl.store(X, tl.fma(i.to(tl.float32), c.to(tl.float32), 0.5))
+}
+
+/-- Two integer factors take the type of the float added to their product. -/
+example (I C X : RegionName) : integerFactors I C X = integerFactorsWritten I C X := rfl
+
+def chosenFMA (X I : RegionName) (b : Bool) : ComputeKernel := triton (X : *fp32, I : *i32) {
+  x = tl.load(X)
+  tl.store(X, tl.fma(x, x, 1.0) if b else tl.load(I + 7))
+}
+
+/-- In a choice on a constexpr the operation is computed where its branch is chosen. -/
+example (X I : RegionName) (b : Bool) : (chosenFMA X I b).surfaceBody.length = 2 := rfl
+
+/-- A named Python float beside a tensor is an fp32 constant, as a written one is. -/
+noncomputable def namedRemainder (X : RegionName) (r : ℝ) : ComputeKernel := triton (X : *fp32) {
+  x = tl.load(X)
+  y = x % r
+  z = r % x
+}
+
+example (X : RegionName) (r : ℝ) : (namedRemainder X r).surfaceBody.length = 3 := rfl
+
+/--
+error: `%` of the Python numbers `r` and `2` is not modeled: Python computes it on doubles, and a rounding error there can change the whole result. Give the kernel the result as a parameter
+-/
 #guard_msgs (error) in
-def convertedFP16FMA (X : RegionName) : ComputeKernel := triton (X : *fp16) {
-  i = tl.arange(0, 4)
-  x = tl.load(X + i)
-  r = tl.fma(x, x, x).to(tl.float32)
+noncomputable example (X : RegionName) (r : ℝ) : ComputeKernel := triton (X : *fp32) {
+  tl.store(X, r % 2)
 }
 
 /-- A materialized result composes as usual. -/

@@ -373,6 +373,15 @@ def mayBeUndecided (name : String) : Bool := isAuthorVariable name || name.start
 /-- A variable as its author reads it. -/
 def variableShown (name : String) : String := s!"`{(ErrorText.tupleComponent? name <|> ErrorText.reusedIndex? name).getD (ErrorText.helperLocal name)}`"
 
+/-- `//` and `%` of Python numbers of which one is a float. Python computes them on
+doubles, and they jump: `1.0 % 0.1` is 0.0999… there and 0 on the real numbers. -/
+def rejectFloatRemainder (env : Env) (op : String) (a b : TSyntax `tritonExpr) : MacroM Unit := do
+  let isFloat (e : TSyntax `tritonExpr) : Bool := floatConstantSyntax e || (namedPythonFloat? e).isSome
+  if isPythonNumber env a && isPythonNumber env b && (isFloat a || isFloat b) then
+    Macro.throwError s!"`{op}` of the Python numbers `{ErrorText.shown a}` and `{ErrorText.shown b}` is not modeled: \
+      Python computes it on doubles, and a rounding error there can change the whole result. \
+      Give the kernel the result as a parameter"
+
 mutual
 
 partial def expandNatExpectedExprCore (env : Env) (stx : TSyntax `tritonExpr) :
@@ -2407,15 +2416,16 @@ partial def promoteFma? (env : Env) (x y z : TSyntax `tritonExpr) :
   let narrow := ranks.any fun (_, r) => r == 1 || r == 2
   let written := ranks.any fun (e, r) => r == 3 && isPythonNumber env e
   let named := ranks.any fun (e, _) => (namedPythonFloat? e).isSome
-  let boolean := ranks.any fun (e, _) => boolLiteralSyntax env e
+  let boolean := ranks.any fun (e, _) => pythonBoolean env e
   let double := ranks.any (·.2 == 4)
-  unless (integerTensor && (narrow || written)) || constexpr || boolean || (named && narrow) || (double && ranks.any (·.2 != 4)) do return unchanged
+  let bothNarrow := [0, 1, 2].all fun place => ranks.any (·.2 == place)
+  unless bothNarrow || (integerTensor && (narrow || written)) || constexpr || boolean || (named && narrow) || (double && ranks.any (·.2 != 4)) do return unchanged
   let join (r s : Nat) : Option Nat :=
     if r == 0 && s == 0 then none
     else if (r == 0 && s == 1) || (r == 1 && s == 0) then some 3
     else some (max r s)
   -- Two integers meet the type of `z`.
-  let some first := join rx ry <|> (if constexpr then join 0 rz else none) | return unchanged
+  let some first := join rx ry <|> join 0 rz | return unchanged
   let some second := join rz first | return unchanged
   let step (e : TSyntax `tritonExpr) (source target : Nat) : MacroM (TSyntax `tritonExpr) := do
     if source == target then return e
@@ -2452,16 +2462,18 @@ partial def promotePair? (env : Env) (a b : TSyntax `tritonExpr) (integers float
   let floatType? := floatingType? env
   let boolBeside (e other : TSyntax `tritonExpr) (type : Option IntegerType) :
       MacroM (Option (TSyntax `tritonExpr)) := do
+    -- Python's `True` is the number 1, also beside another Python number.
+    let number := type == some .python || floatConstantSyntax other || (namedPythonFloat? other).isSome
+    if literal e && number then return some (← if literalTruth? e == some Bool.true then `(tritonExpr| 1) else `(tritonExpr| 0))
     let target? : Option (TSyntax `tritonDType) ← match type with
       | some (.tensor signed width) => pure (some (← integerDTypeSyntax signed width))
       -- The integer is a tensor of its own type there (`to_tensor`).
-      | some .python => if literal e then pure none else
+      | some .python =>
           let (signed, width) := (literalTensorType? other).getD (Bool.true, 32)
           pure (some (← integerDTypeSyntax signed width))
       | some .bool => pure none
       | none =>
-          if floatConstantSyntax other then
-            if literal e then pure none else pure (some (← `(tritonDType| tl.float32)))
+          if floatConstantSyntax other || (namedPythonFloat? other).isSome then pure (some (← `(tritonDType| tl.float32)))
           else pure ((← floatType? other).map (·.2))
     let some target := target? | return none
     if literal e then
@@ -2619,8 +2631,40 @@ partial def namedIntegerOperand? (env : Env) (stx : TSyntax `tritonExpr) : Macro
       return none
   | _ => return none
 
+/-- The operands of an arithmetic operation with each Python Bool written as the number 0 or 1
+that it is: where Python computes the operation, and beside a float tensor, which takes the
+number in its own type. `none` where there is nothing to write. -/
+partial def boolsAsNumbers? (env : Env) (a b : TSyntax `tritonExpr) :
+    MacroM (Option (TSyntax `tritonExpr × TSyntax `tritonExpr)) := do
+  let isBool := pythonBoolean env
+  let isNumber (e : TSyntax `tritonExpr) : Bool :=
+    isBool e || isPythonNumber env e || floatConstantSyntax e || (namedPythonFloat? e).isSome
+  unless isBool a || isBool b do return none
+  let isFloatTensor (e : TSyntax `tritonExpr) : MacroM Bool := return (← floatingType? env e).isSome
+  unless (isNumber a && isNumber b) || (isBool a && (← isFloatTensor b)) || (isBool b && (← isFloatTensor a)) do return none
+  let number (e : TSyntax `tritonExpr) : MacroM (TSyntax `tritonExpr) := do
+    unless isBool e do return e
+    match literalTruth? e with
+    | some Bool.true => `(tritonExpr| 1)
+    | some Bool.false => `(tritonExpr| 0)
+    | none => `(tritonExpr| (1 if $e else 0))
+  return some (← number a, ← number b)
+
 /-- `promotePair?` at the operations that need it. -/
 partial def promoteOperands? (env : Env) (stx : TSyntax `tritonExpr) : MacroM (Option (TSyntax `tritonExpr)) := do
+  let boolsAsNumbers? (a b : TSyntax `tritonExpr) (operation : TSyntax `tritonExpr → TSyntax `tritonExpr → MacroM (TSyntax `tritonExpr)) :
+      MacroM (Option (TSyntax `tritonExpr)) := do
+    let some (a, b) ← boolsAsNumbers? env a b | return none
+    return some (← operation a b)
+  let numbers? ← match stx with
+    | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) => boolsAsNumbers? a b fun a b => `(tritonExpr| $a + $b)
+    | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) => boolsAsNumbers? a b fun a b => `(tritonExpr| $a - $b)
+    | `(tritonExpr| $a:tritonExpr * $b:tritonExpr) => boolsAsNumbers? a b fun a b => `(tritonExpr| $a * $b)
+    | `(tritonExpr| $a:tritonExpr / $b:tritonExpr) => boolsAsNumbers? a b fun a b => `(tritonExpr| $a / $b)
+    | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => boolsAsNumbers? a b fun a b => `(tritonExpr| $a // $b)
+    | `(tritonExpr| $a:tritonExpr % $b:tritonExpr) => boolsAsNumbers? a b fun a b => `(tritonExpr| $a % $b)
+    | _ => pure none
+  if numbers?.isSome then return numbers?
   match stx with
   | `(tritonExpr| $a:tritonExpr - $b:tritonExpr) =>
       let some (a, b) ← promotePair? env a b | return none
@@ -4682,6 +4726,7 @@ partial def expandOperator (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
         else
           divide x y
   | `(tritonExpr| $a:tritonExpr // $b:tritonExpr) => do
+      rejectFloatRemainder env "//" a b
       expandIntegralArith env "runtime integer division" (← `(Op.tritonDiv))
         (← operand a) (← operand b)
 
@@ -4694,6 +4739,7 @@ partial def expandOperator (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       -- not hold is an integer, an infinity or NaN, and is its own truncation.
       -- For an infinite `b` Triton selects `a`: the operands of the fused
       -- operation are then `0`, `1` and `a`.
+      rejectFloatRemainder env "%" a b
       let a' ← expandExpr env a
       let b' ← expandExpr env b
       -- An integer beside a floating tensor is the fp32 value of that number.
@@ -4712,7 +4758,7 @@ partial def expandOperator (env : Env) (stx : TSyntax `tritonExpr) : MacroM EOut
       -- A bf16 or fp16 operand is widened to fp32 and the result is fp32,
       -- as for `/`. A Python float beside a floating operand is an fp32 constant.
       let narrow (e : EOut) : Bool := e.dtype == .bf16 || e.dtype == .fp16
-      let literal := floatConstantSyntax
+      let literal (stx : TSyntax `tritonExpr) : Bool := floatConstantSyntax stx || (namedPythonFloat? stx).isSome
       let floating (stx : TSyntax `tritonExpr) (e : EOut) : Bool := fp32 e || narrow e || literal stx
       -- An integer beside a floating operand is converted to fp32.
       let integer (e : EOut) : Bool :=

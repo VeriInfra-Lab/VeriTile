@@ -134,9 +134,18 @@ mutual
 `none` where Python stops with an error whatever the names are: a divisor that
 is zero, a negative shift count. -/
 partial def number? (kinds : List (String × Kind)) (e : TSyntax `tritonExpr) : MacroM (Option Number) := do
+  -- A Python Bool in arithmetic is the number 0 or 1.
+  let operand (op : String) (e : TSyntax `tritonExpr) : MacroM (Option Number) := do
+    if let some x ← number? kinds e then return some x
+    unless ["+", "-", "*", "/", "//", "%"].contains op do return none
+    match literalTruth? e, ← boolean? kinds e with
+    | some holds, some _ => return some {term := ⟨Syntax.mkNumLit (if holds then "1" else "0")⟩, kind := .nat}
+    | none, some test =>
+        return some {term := ← `(((if $test then 1 else 0) : Nat)), kind := .nat, named := Bool.true, evaluated := Bool.true}
+    | _, none => return none
   let both (op : String) (a b : TSyntax `tritonExpr) : MacroM (Option Number) := do
-    let some x ← number? kinds a | return none
-    let some y ← number? kinds b | return none
+    let some x ← operand op a | return none
+    let some y ← operand op b | return none
     binary op x y
   let divided (op : String) (a b : TSyntax `tritonExpr) : MacroM (Option Number) := do
     if (pythonConstant? b).any (·.2.1 == 0) then return none
