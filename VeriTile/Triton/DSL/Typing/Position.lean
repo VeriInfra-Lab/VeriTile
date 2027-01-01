@@ -92,13 +92,6 @@ private def computeVisit (p : Position) (st : TSyntax `tritonStmt) (written : Li
   let st : TSyntax `tritonStmt := ⟨withoutNotes st.raw⟩
   p.visitView st (viewStmt st p.ctx.descriptors) written
 
-/-- A number that is the same for two statements with the same text. -/
-private partial def textHash : Syntax → UInt64
-  | .node _ kind args => args.foldl (fun found arg => mixHash found (textHash arg)) (hash kind)
-  | .atom _ text => hash text
-  | .ident _ _ name _ => hash name
-  | .missing => 7
-
 /-- What is known of the statements that follow one position, by their text. -/
 private structure KnownVisits where
   position : Position
@@ -177,7 +170,7 @@ abbrev Answer := Except String (Result TTy)
 
 /-- The type of `e`, also in the cases in which Triton does not come here. -/
 private def typeAnywhere (p : Position) (e : Node) : Result TTy :=
-  (typeExpr p.ctx p.state p.facts ⟨withoutNotes e.raw⟩).map (facts := p.facts) fun | .ok x => .ok x.type | .error f => .error f
+  (withKnownTypes p.ctx p.state p.facts fun _ => typeExpr.sub p.ctx p.state p.facts ⟨withoutNotes e.raw⟩).map (facts := p.facts) fun | .ok x => .ok x.type | .error f => .error f
 
 /-- `types` with an error in the cases of the `failures`, in which Triton does not come here. -/
 private def withoutFailures (p : Position) (failures : List Failures) (types : Result TTy) : Result TTy :=
@@ -197,11 +190,36 @@ def typeOf (p : Position) (e : Node) : Answer :=
       | none => if isMissing f.error then s!"a form that the walk does not know: {f.error.message}"
           else s!"the walk has an error here: {f.error.message}"
 
+/-- What the lowering asks of a type. Which Python number it is does not matter to it, and a table with the
+numbers apart is large for a long condition. -/
+private def kind : TTy → String
+  | .py (.bool _) => "a Python bool"
+  | .py (.int _) => "a Python integer"
+  | type => type.describe
+
 private def one? (types : Result TTy) : Option TTy := do
   let type :: rest := types.results.toList.filterMap (·.toOption) | none
-  if rest.all (·.describe == type.describe) then some type else none
+  if rest.all (kind · == kind type) then some type else none
+
+/-- The type of a condition whose parts are Python bools. So `a and b` is one too, in every case, and the walk need
+not say which of its parts the value is. `some none` is a part that only has errors: it gives no type, as in `one?`. -/
+private partial def pythonBool? (p : Position) (e : Node) : Option (Option TTy) :=
+  match viewExpr e p.ctx.descriptors with
+  | .ok (.same x) => pythonBool? p x
+  | .ok (.not x) => pythonBool? p x
+  | .ok (.boolOp _ first rest) => do
+      let types ← (first :: rest).mapM (pythonBool? p)
+      return types.findSome? id
+  | _ => do
+      let types := p.typeAnywhere e
+      guard <| types.results.all fun type => type matches .ok (.py (.bool _)) | .error _
+      return types.results.findSome? (·.toOption)
 
 private def computeOneType? (p : Position) (e : Node) : Option TTy :=
+  let condition? := match viewExpr e p.ctx.descriptors with
+    | .ok (.same _) | .ok (.not _) | .ok (.boolOp ..) => (pythonBool? p e).join
+    | _ => none
+  condition? <|> do
   let types := p.typeAnywhere e
   one? types <|> do
     guard (types.size ≤ 200)
@@ -210,13 +228,13 @@ private def computeOneType? (p : Position) (e : Node) : Option TTy :=
     guard !failures.isEmpty
     let left := types.leaves.filter fun (facts, type) => type.isOk && !failures.any fun failure => (failure.restrict facts).all (·.isSome)
     let (_, .ok type) :: rest := left | none
-    guard <| rest.all fun (_, other) => other.toOption.any (·.describe == type.describe)
+    guard <| rest.all fun (_, other) => other.toOption.any (kind · == kind type)
     return type
 
-/-- The answers for the expressions of one position, by the address of the expression, which is kept with its answer. -/
+/-- The answers for the expressions of one position, by their text. The lowering writes an expression anew in each try. -/
 private structure Known where
   position : Position
-  answers : Std.HashMap USize (Node × Option TTy) := {}
+  answers : Std.HashMap UInt64 (Syntax × Option TTy) := {}
 
 /-- The answers for the positions asked last, the newest first. -/
 private initialize lastKnown : IO.Ref (List Known) ← IO.mkRef []
@@ -225,10 +243,11 @@ private unsafe def oneTypeOfImpl? (p : Position) (e : Node) : Option TTy := unsa
   let known ← lastKnown.get
   let (here, others) := known.partition fun known => ptrAddrUnsafe known.position == ptrAddrUnsafe p
   let here := here.head?.getD { position := p }
-  let address := ptrAddrUnsafe e
-  if let some (_, answer) := here.answers[address]? then return answer
+  let key := textHash e.raw
+  if let some (text, answer) := here.answers[key]? then
+    if text.structEq e.raw then return answer
   let answer := computeOneType? p e
-  lastKnown.set ({ here with answers := here.answers.insert address (e, answer) } :: others.take 7)
+  lastKnown.set ({ here with answers := here.answers.insert key (e.raw, answer) } :: others.take 63)
   return answer
 
 /-- The one type that `e` has in every case in which Triton comes to it. `none` where it has several, or the walk has no
