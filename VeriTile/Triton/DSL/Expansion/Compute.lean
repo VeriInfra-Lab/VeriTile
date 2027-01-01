@@ -238,7 +238,7 @@ partial def pythonOperand? (env : Env) : TSyntax `tritonExpr → EOut → Option
 where
   /-- A constexpr name of the kernel. -/
   namedConstant? : TSyntax `tritonExpr → Option Unit
-    | `(tritonExpr| $i:ident) => if env.any (·.1 == integerConstantKey i.getId.toString) then some () else none
+    | `(tritonExpr| $i:ident) => if env.integerConstants.contains i.getId.toString then some () else none
     | `(tritonExpr| $(($_:ident : Int))) => some ()
     | _ => none
 

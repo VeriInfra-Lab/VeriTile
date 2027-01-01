@@ -20,7 +20,7 @@ run_cmd liftTermElabM do
     for (name, expected) in cases do
       let term : TSyntax `term := ⟨mkIdent name⟩
       let value ← if expected == .bool then `(tritonExpr| true) else `(tritonExpr| 7)
-      let fullExpr ← expandFullDTypeTerm expandExpr [] #[] value term
+      let fullExpr ← expandFullDTypeTerm expandExpr {} #[] value term
       unless fullExpr.dtype == expected do
         Macro.throwError s!"Wrong tl.full dtype for {name}"
       -- fp64 shares the real register with fp32, and the record tells them apart.
@@ -30,7 +30,7 @@ run_cmd liftTermElabM do
         Macro.throwError s!"Wrong compute projection for {name}"
       -- Numeric zero construction must use the same dtype dispatch as full.
       if expected != .bool then
-        let zeros ← expandZerosDTypeTerm expandExpr [] #[] term
+        let zeros ← expandZerosDTypeTerm expandExpr {} #[] term
         unless zeros.dtype == expected && zeros.computeDType? == fullExpr.computeDType? do
           Macro.throwError s!"Wrong tl.zeros dtype for {name}"
 
@@ -44,13 +44,13 @@ run_cmd liftTermElabM do
       -- The type is that of the pointer binding in force.
       for (type, carrier) in [(({ carrier := .fp32 } : ElementType), DInfo.real),
           ({ carrier := .fp16 }, .fp16), ({ carrier := .int32, integer? := some (Bool.true, 32) }, .int)] do
-        let env := [pointerTypeRecord "out" (.known type)]
+        let env : Env := { entries := [Note.of (.pointer (.known type)) "out"] }
         let fullExpr ← expandFullDTypeTerm expandExpr env #[] (← `(tritonExpr| 7)) term
         let zeros ← expandZerosDTypeTerm expandExpr env #[] term
         unless fullExpr.dtype == carrier && zeros.dtype == carrier do
           Macro.throwError "Wrong constructor type for a pointer element"
       let rejected ← try
-        let _ ← expandZerosDTypeTerm expandExpr [] #[] term
+        let _ ← expandZerosDTypeTerm expandExpr {} #[] term
         pure Bool.false
       catch _ => pure Bool.true
       unless rejected do Macro.throwError "A pointer without a declared type was given one"
@@ -64,11 +64,11 @@ run_cmd liftTermElabM do
       unless (← resolveDTypeTerm? term).isNone do
         Macro.throwError "An unrelated name or string was accepted as a dtype"
       let fullRejected ← try
-        let _ ← expandFullDTypeTerm expandExpr [] #[] (← `(tritonExpr| 7)) term
+        let _ ← expandFullDTypeTerm expandExpr {} #[] (← `(tritonExpr| 7)) term
         pure Bool.false
       catch _ => pure Bool.true
       let zerosRejected ← try
-        let _ ← expandZerosDTypeTerm expandExpr [] #[] term
+        let _ ← expandZerosDTypeTerm expandExpr {} #[] term
         pure Bool.false
       catch _ => pure Bool.true
       unless fullRejected && zerosRejected do
@@ -92,10 +92,11 @@ run_cmd liftTermElabM do
     let .ok parsed := Parser.runParserCategory parserEnv `tritonExpr text
       | throwError "Cannot parse dtype cast regression"
     liftMacroM do
-      let env : Env := [("tl.intensity", .real, SInfo.scalar, none),
-                        ("tl.uintensity", .real, SInfo.scalar, none),
-                        ("other", .real, SInfo.scalar, none),
-                        pointerTypeRecord "out" (.known { carrier := .fp32 })]
+      let env : Env := { entries := [
+        ("tl.intensity", .real, SInfo.scalar, none),
+        ("tl.uintensity", .real, SInfo.scalar, none),
+        ("other", .real, SInfo.scalar, none),
+        Note.of (.pointer (.known { carrier := .fp32 })) "out"] }
       let expr : TSyntax `tritonExpr := ⟨parsed⟩
       unless (← methodCastTargetDType? expr).isNone do
         Macro.throwError "Cast operand spelling leaked into its target dtype"

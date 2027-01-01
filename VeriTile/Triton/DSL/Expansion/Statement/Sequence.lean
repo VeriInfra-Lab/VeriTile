@@ -189,7 +189,7 @@ def convertedIndex? (st : Syntax) (indices : List (Name × Bool)) (env : Env) :
     unless constexpr && (known.isSome || envIsPythonIndex env name) do return none
     let some before := env.find? (·.1 == name) | return none
     let some carrier := staticIndexCarrier? st index | return none
-    let converted := (name, carrier, SInfo.scalar, none) :: env
+    let converted := env.push (name, carrier, SInfo.scalar, none)
     if before.2.1 == carrier then
       -- The register may hold the number of another loop.
       let some value := known.filter fun _ => envIsStaleIndex env name | return none
@@ -265,7 +265,7 @@ def leaveStaticLoop (st : Syntax) (ran : TSyntax `tritonExpr) (indices : List (N
   indices.foldr (init := env) fun (index, constexpr) env =>
     let name := index.toString
     -- A new binding, so that nothing is known of the values before.
-    let unknown : Env := (unknownIndexKey name, .nat, .dims [], none) :: (name, .nat, SInfo.scalar, none) :: env
+    let unknown := (env.push (name, .nat, SInfo.scalar, none)).note name .unknownIndex
     match env.find? (·.1 == name) with
     | none => env
     | some before =>
@@ -278,7 +278,7 @@ def leaveStaticLoop (st : Syntax) (ran : TSyntax `tritonExpr) (indices : List (N
           | some [register] =>
               if register == before.2.1 && !undecidedVariable env name then env
               else if register == .nat then
-                markUndecidedVariable ran.raw (markPythonIndex ((name, .nat, SInfo.scalar, none) :: env)) env name env
+                markUndecidedVariable ran.raw (markPythonIndex (env.push (name, .nat, SInfo.scalar, none))) env name env
               else unknown
           | _ => unknown
         -- The natural register does not have the number of a loop with a signed one.
@@ -286,7 +286,7 @@ def leaveStaticLoop (st : Syntax) (ran : TSyntax `tritonExpr) (indices : List (N
             !(before.2.1 == .nat && staticIndexCarrier? st index == some .int) then env
         else match staticIndexCarrier? st index with
           | some carrier =>
-              markUndecidedVariable ran.raw (markPythonIndex ((name, carrier, SInfo.scalar, none) :: env)) env name env
+              markUndecidedVariable ran.raw (markPythonIndex (env.push (name, carrier, SInfo.scalar, none))) env name env
           | none => unknown
 
 /-- The environment after a statement that left the indices of the loops in `indices`
@@ -300,9 +300,9 @@ def leaveLoops (st : Syntax) (indices : List (Name × Bool)) (env : Env) : Env :
     else if (envPythonInteger? env name).isNone && !envIsPythonIndex env name then env
     else match env.find? (·.1 == name), staticIndexCarrier? st index with
       | some before, some carrier =>
-          if before.2.1 == carrier then markPythonIndex ((name, carrier, SInfo.scalar, none) :: env)
-          else (unknownIndexKey name, .nat, .dims [], none) :: env
-      | _, _ => (unknownIndexKey name, .nat, .dims [], none) :: env
+          if before.2.1 == carrier then markPythonIndex (env.push (name, carrier, SInfo.scalar, none))
+          else env.note name .unknownIndex
+      | _, _ => env.note name .unknownIndex
 
 /-- The environment `after` a `range` or `while` loop or a runtime `if`, whose suites have
 `tl.static_range` loops: Triton goes back to the numbers `before` the statement, and the
@@ -315,8 +315,8 @@ partial def restoreIndices (before : Env) (st : Syntax) (after : Env) : Env :=
   else ((indices st).eraseDups.filter (· != own)).foldl (init := after) fun after name =>
     match envPythonInteger? before name, before.find? (·.1 == name) with
     | some value, some entry =>
-        (staleIndexKey name, .nat, .dims [], none) :: markPythonInteger value (entry :: after)
-    | _, some _ => (unknownIndexKey name, .nat, .dims [], none) :: after
+        (markPythonInteger value (after.push entry)).note name .staleIndex
+    | _, some _ => after.note name .unknownIndex
     | _, none => after
 where
   word (st : Syntax) : String :=
@@ -355,7 +355,7 @@ def enterSuite (env : Env) (st : Syntax) (inner : Env) : MacroM Env := do
   -- No iteration needs the value that the one before gives such an index.
   return indices.foldl (init := start) fun start (index, constexpr) =>
     if constexpr && innerIndexOfOtherType st inner index then
-      (restartedIndexKey index.toString, .nat, .dims [], none) :: start
+      start.note index.toString .restartedIndex
     else start
 
 /-- Triton 3.7.1 lets no path of a runtime `if`, and no `for` or `while` loop,
@@ -583,13 +583,6 @@ type on each path is written once for each, and the statements after it go on on
 variable that it leaves with two types keeps both (`markUndecidedVariable`), and only a
 statement that reads the variable is written twice again. -/
 
-/-- The record in front of what a path adds to the environment. -/
-def pathStartKey : String := "start of a path of a compile-time condition"
-
-/-- The record of a condition for which a statement with a block is written twice. -/
-def writtenPerPathKey (condition : Syntax) : String :=
-  "written for each value of: " ++ toString condition
-
 /-- A statement that has no execution: Triton rejects the kernel there. -/
 def rejectedPath : MacroM (TSyntax `term) :=
   `(Stmt.ifThen (Op.lt ComparableDType.nat Broadcast.nil
@@ -648,12 +641,15 @@ partial def expandStmt (env : Env) (pinned intPinned : List String)
     MacroM (TSyntax `term × TSyntax `term × Env × Bool) := do
   let pointers := Inference.pointersInForce env
   checkExplicitLoadDTypes pointers stx.raw
+  let visit := env.visit stx PythonForms.writtenNames
+  -- The arms of an `if` are different places (`expandIfBranches`), the body of a loop is one.
+  let isLoop := (headerEnd stx.raw).isSome && (ifParts? stx).isNone
   let site : StatementSite := {
-    env, pinned, intPinned, fpSource, facts, stx, pointers
+    env, pinned, intPinned, fpSource, facts, stx, pointers, visit
     expandStatement := expandStmt env pinned intPinned fpSource facts
     expandStatements := fun inner facts stmts => do
       let (alg, compute, after, hasCompute) ←
-        expandStmts (← enterSuite env stx.raw inner) pinned intPinned fpSource facts stmts
+        expandStmts (← enterSuite env stx.raw (if isLoop then visit.suite Visited.loopBody inner else inner)) pinned intPinned fpSource facts stmts
       return (alg, compute, restoreIndices env stx.raw after, hasCompute) }
   site.expandTupleAssignment <| site.expandAtomicAssignment <| site.expandAssignmentStatement <|
     site.expandMemoryStatement <| site.expandCheckStatement <| site.expandLoop <| site.expandControlFlow
@@ -663,7 +659,7 @@ expression assigned to a variable first. A statement that expands without the
 stand-in of the operation is left as it is. -/
 partial def assignOperation? (env : Env) (pinned intPinned : List String) (fpSource : FPSourceContext)
     (facts : StaticBoolFacts) (st : TSyntax `tritonStmt) : MacroM (Option (List (TSyntax `tritonStmt))) := do
-  let earlier := (env.filter fun entry => entry.1.startsWith heldValuePrefix).length
+  let earlier := env.countNames heldValuePrefix
   let held := mkIdentFrom st (Name.mkSimple (heldValuePrefix ++ toString earlier))
   let value := (← `(tritonExpr| $held:ident)).raw
   let assign (operation : Syntax) : MacroM (TSyntax `tritonStmt) :=
@@ -707,13 +703,13 @@ partial def expandPaths (env : Env) (pinned intPinned : List String) (fpSource :
     (reason? : Option Macro.Exception := none) :
     MacroM (Array (TSyntax `term) × Array (TSyntax `term) × Env × Bool) := do
   if let some holds := knownStaticBool? env facts condition then
-    return ← expandStmts (resolvePath condition.raw holds env) pinned intPinned fpSource facts (if holds then first else second)
+    return ← expandStmts ((resolvePath condition.raw holds env).under condition holds) pinned intPinned fpSource facts (if holds then first else second)
   let path (holds : Bool) (stmts : List (TSyntax `tritonStmt)) := do
-    let start := (pathStartKey, DInfo.nat, SInfo.scalar, none) :: resolvePath condition.raw holds env
+    let start := ((resolvePath condition.raw holds env).under condition holds).note "" .pathStart
     try
       let (alg, compute, after, computes) ← expandStmts start pinned intPinned fpSource
         (withStaticBool env facts condition holds) stmts
-      pure (Sum.inl (alg, compute, after.takeWhile (·.1 != pathStartKey) ++ env, computes))
+      pure (Sum.inl (alg, compute, env.prepend (after.entries.takeWhile (·.1.note != .pathStart)), computes))
     catch failure => pure (Sum.inr failure)
   let test ← expandBoolCondition env condition
   let joined (algYes computeYes algNo computeNo : Array (TSyntax `term)) := do
@@ -735,10 +731,11 @@ partial def expandPaths (env : Env) (pinned intPinned : List String) (fpSource :
       return (alg, compute, after, computes)
   | .inr failure, .inr _ => throw (reason?.getD failure)
 
-/-- `st :: rest` with `st` written for each value of `condition`, as `first` and `second`.
+/-- `st :: rest` with `st` written for each value of `condition`, as `first` and `second`. `visit` is
+what the walk finds in `st`.
 After a `return` a path has no later statements, so these belong to the paths. -/
 partial def expandPerPath (env : Env) (pinned intPinned : List String) (fpSource : FPSourceContext)
-    (facts : StaticBoolFacts) (condition : TSyntax `tritonExpr) (first second : TSyntax `tritonStmt)
+    (facts : StaticBoolFacts) (visit : Env.Visit) (condition : TSyntax `tritonExpr) (first second : TSyntax `tritonStmt)
     (rest : List (TSyntax `tritonStmt)) (reason? : Option Macro.Exception := none) :
     MacroM (Array (TSyntax `term) × Array (TSyntax `term) × Env × Bool) := do
   let returns := Returns.ends first.raw || Returns.ends second.raw
@@ -746,7 +743,7 @@ partial def expandPerPath (env : Env) (pinned intPinned : List String) (fpSource
   let (alg, compute, after, computes) ←
     expandPaths env pinned intPinned fpSource facts condition (first :: own) (second :: own) reason?
   if returns then return (alg, compute, after, computes)
-  let (algRest, computeRest, last, restComputes) ← expandStmts after pinned intPinned fpSource facts rest
+  let (algRest, computeRest, last, restComputes) ← expandStmts (visit.after after) pinned intPinned fpSource facts rest
   return (alg ++ algRest, compute ++ computeRest, last, computes || restComputes)
 
 /-- The statement with the operation of `innerDecision?` assigned to a variable first, so
@@ -759,7 +756,7 @@ partial def assignDecision? (env : Env) (undecided : List String) (st : TSyntax 
     | _ => none
   let some operation ← innerDecision? env undecided (whole.getD st.raw) | return none
   if whole == some operation then return none
-  let earlier := (env.filter fun entry => entry.1.startsWith heldValuePrefix).length
+  let earlier := env.countNames heldValuePrefix
   let held := mkIdentFrom st (Name.mkSimple (heldValuePrefix ++ toString earlier))
   let value := (← `(tritonExpr| $held:ident)).raw
   let new ← st.raw.replaceM fun node => return if node == operation then some value else none
@@ -777,6 +774,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
       | `(tritonStmt| $_:ident = $value:tritonExpr) => value.raw
       | _ => st.raw) do
       let entryEnv := env
+      let visit := env.visit st PythonForms.writtenNames
       -- A read of a variable whose type a compile-time condition decides. The statements
       -- of a block read it one by one.
       let undecided := undecidedVariables env
@@ -797,14 +795,14 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
               return ← expandStmts env pinned intPinned fpSource facts (statements ++ rest)
           let path (holds : Bool) : MacroM (TSyntax `tritonStmt) := do
             return ⟨← Constants.chooseUnder ⟨condition⟩ holds st.raw⟩
-          return ← expandPerPath env pinned intPinned fpSource facts ⟨condition⟩ (← path Bool.true) (← path Bool.false) rest
+          return ← expandPerPath env pinned intPinned fpSource facts visit ⟨condition⟩ (← path Bool.true) (← path Bool.false) rest
       -- The index of an unrolled `tl.static_range` loop is a number here, and
       -- Python evaluates the arithmetic on it before Triton sees the statement.
       let st ← resolveLogic env (← resolveStatement env st)
       if Returns.isReturn st.raw then return (#[], #[], env, Bool.false)
       -- A statement that has no one typing for all values of its choices on
       -- constexprs is written once for each of them.
-      unless env.any (·.1 == choicesInPlaceKey) do
+      unless env.choicesInPlace do
         unless (choiceConditions env st).isEmpty do
           -- Of an `if` or a `while` only the condition is tried.
           let suite := (statementHead st.raw).length < st.raw.getNumArgs
@@ -812,9 +810,8 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           if !suite || ["if", "tl.if", "while"].contains head then
             let test : TSyntax `tritonExpr := ⟨st.raw[1]⟩
             let tried ← if suite then `(tritonStmt| if $test:tritonExpr { }) else pure st
-            let inPlace := (choicesInPlaceKey, DInfo.nat, SInfo.scalar, none) :: env
             let failure? ← try
-                discard <| expandStmts inPlace pinned intPinned fpSource facts [tried]
+                discard <| expandStmts { env with choicesInPlace := Bool.true } pinned intPinned fpSource facts [tried]
                 pure none
               catch failure => pure (some failure)
             if let some failure := failure? then
@@ -832,7 +829,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                   let atFault := match failure with
                     | .error _ message => message.startsWith "conditional expression: "
                     | _ => Bool.false
-                  return ← expandPerPath env pinned intPinned fpSource facts condition first second rest
+                  return ← expandPerPath env pinned intPinned fpSource facts visit condition first second rest
                     (if atFault then none else some failure)
       let st ← descriptorExtent env st
       if let some statements ← assignOperation? env pinned intPinned fpSource facts st then
@@ -865,10 +862,10 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           pure ⟨← annotateBoolOffsets env <| ← separateLoadCasts pointers <| ← annotateCastTargets env (← annotateConstructors env <| ← markPointerSubtraction env (← readSignedBytes fpSource pointers
           (← resolveShapes env st.raw)))⟩
       if Inference.isRegionDirective st || st.raw.getKind == ``tritonCallSignature then
-        return ← expandStmts env pinned intPinned fpSource facts rest
+        return ← expandStmts (visit.after env) pinned intPinned fpSource facts rest
       -- The program as written is expanded once more to be checked
       -- (`Returns.needsCheck`). There a `return` only ends its suite.
-      let checking := env.any (·.1 == Returns.checkKey)
+      let checking := env.checksReturns
       rejectFloatConditions env st.raw
       if Returns.ends st.raw && (← ifReturnCond? st).isNone then
         if !checking && (← Returns.paths (st :: rest) 1) > Returns.maxPaths then
@@ -915,6 +912,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           MacroM (Array (TSyntax `term) × Array (TSyntax `term) × Env × Bool) := do
         let (algFirst, computeFirst, firstEnv, firstHasCompute) ←
           expandStmts env pinned intPinned fpSource facts [first]
+        let firstEnv := { firstEnv with types := env.types }
         let firstEnv := if nameIsPythonInteger env name then markLoopIndexKind firstEnv name Bool.true else firstEnv
         let (algRest, computeRest, restEnv, restHasCompute) ←
           expandStmts firstEnv pinned intPinned fpSource facts (st :: rest)
@@ -1018,14 +1016,14 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           Macro.throwError ("tl.param: register already bound: " ++ key)
         let binding ← match dt with
           | `(tritonDType| tl.int64) =>
-              pure (key, DInfo.int, SInfo.scalar, none)
+              pure ((key : Key), DInfo.int, SInfo.scalar, none)
           | _ => do
               let precision ← expandDType dt
               unless precision == .fp32 || precision == .real do
                 Macro.throwError "tl.param: only FP32, FP64 and Int64 scalar arguments are supported"
-              pure (key, DInfo.real, SInfo.scalar, some precision)
-        let nextEnv := if binding.2.1 == DInfo.int then markSigned 64 (binding :: env) else binding :: env
-        return ← expandStmts nextEnv pinned intPinned fpSource facts rest
+              pure ((key : Key), DInfo.real, SInfo.scalar, some precision)
+        let nextEnv := if binding.2.1 == DInfo.int then markSigned 64 (env.push binding) else env.push binding
+        return ← expandStmts (visit.after nextEnv) pinned intPinned fpSource facts rest
       if !checking && Returns.ends st.raw && (← ifReturnCond? st).isNone then
         if let some (cond, yes, no) ← Returns.ifParts? st then
           let known := match literalTruth? cond with
@@ -1039,7 +1037,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           ensureDType .bool test'.dtype "if condition"
           ensureShape SInfo.scalar test'.shape "if condition"
           let path (taken : Bool) (suite : List (TSyntax `tritonStmt)) :=
-            expandStmts env pinned intPinned fpSource
+            expandStmts (visit.suite (Visited.arm taken) env) pinned intPinned fpSource
               (withStaticBool env facts cond taken) (suite ++ rest)
           let (algYes, computeYes, _, computesYes) ← path Bool.true yes
           let (algNo, computeNo, exitEnv, computesNo) ← path Bool.false no
@@ -1059,13 +1057,13 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
             if value then
               return (#[], #[], env, Bool.false)
             else
-              return ← expandStmts env pinned intPinned fpSource facts rest
+              return ← expandStmts (visit.after env) pinned intPinned fpSource facts rest
           let cond ← annotateExpression env fpSource cond
           let cond' ← expandBoolCondition env cond
           withRef cond <| ensureDType .bool cond'.dtype "return condition"
           withRef cond <| ensureShape SInfo.scalar cond'.shape "return condition"
           let (algRest, computeRest, restEnv, restHasCompute) ←
-            expandStmts env pinned intPinned fpSource facts rest
+            expandStmts (visit.after env) pinned intPinned fpSource facts rest
           let negCond ← `(Op.boolNot $cond'.term)
           pure (#[
               ← `(Stmt.ifThen $negCond [$algRest,*])
@@ -1086,8 +1084,8 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           -- Nested branches retain their rebinding history for the same check.
           if !rest.isEmpty then
             if let some (cond, thenStmts, elseStmts) := staticIfParts? env st then
-              let (_, _, thenEnv, _) ← expandStmts env pinned intPinned fpSource (withStaticBool env facts cond Bool.true) thenStmts
-              let (_, _, elseEnv, _) ← expandStmts env pinned intPinned fpSource (withStaticBool env facts cond Bool.false) elseStmts
+              let (_, _, thenEnv, _) ← expandStmts (visit.suite (Visited.arm Bool.true) env) pinned intPinned fpSource (withStaticBool env facts cond Bool.true) thenStmts
+              let (_, _, elseEnv, _) ← expandStmts (visit.suite (Visited.arm Bool.false) env) pinned intPinned fpSource (withStaticBool env facts cond Bool.false) elseStmts
               -- Where one path leaves a loop index undefined, a statement that reads it is
               -- written for each path (`expandPerPath`), which one of them may not allow.
               if !finishedOnOnePath thenEnv elseEnv && staticBranchChangesType env
@@ -1106,18 +1104,19 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                   | .value e => (pointerRootsIn env e).any fun type => type != .undeclared
                   | _ => Bool.false)
               if bindsPointer && compileTimeConstant env cond then
+                let arm (taken : Bool) : Env := visit.suite (Visited.arm taken) env
                 let paths := do
-                  let (_, _, thenEnv, _) ← expandStmts env pinned intPinned fpSource facts thenStmts
-                  let (_, _, elseEnv, _) ← expandStmts env pinned intPinned fpSource facts elseStmts
+                  let (_, _, thenEnv, _) ← expandStmts (arm Bool.true) pinned intPinned fpSource facts thenStmts
+                  let (_, _, elseEnv, _) ← expandStmts (arm Bool.false) pinned intPinned fpSource facts elseStmts
                   return pointersThatDiffer env thenEnv elseEnv
                 unless (← paths).isEmpty do
                   let cond' ← expandBoolCondition env cond
                   ensureDType .bool cond'.dtype "if condition"
                   ensureShape SInfo.scalar cond'.shape "if condition"
                   let (algThen, computeThen, thenEnv, thenCompute) ←
-                    expandStmts env pinned intPinned fpSource facts (thenStmts ++ rest)
+                    expandStmts (arm Bool.true) pinned intPinned fpSource facts (thenStmts ++ rest)
                   let (algElse, computeElse, elseEnv, elseCompute) ←
-                    expandStmts env pinned intPinned fpSource facts (elseStmts ++ rest)
+                    expandStmts (arm Bool.false) pinned intPinned fpSource facts (elseStmts ++ rest)
                   return (#[← `(Stmt.ifThenElse $cond'.term [$algThen,*] [$algElse,*])],
                     #[← `(ComputeStmt.ifThenElse $cond'.term [$computeThen,*] [$computeElse,*])],
                     mergeStaticBranchEnv cond env thenEnv elseEnv, thenCompute || elseCompute)
@@ -1167,7 +1166,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                                         dtype == .bf16 || dtype == .f8e4 || dtype == .f8e5
                                   | none => Bool.false
                                 if floating == Bool.true then
-                                  pure ((floatingLiteralRegisterKey name, DInfo.real, SInfo.scalar, none) :: env)
+                                  pure (env.note name .floatingLiteralRegister)
                                 else pure env
                               catch _ => pure env
                             else pure env
@@ -1236,7 +1235,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                   | _ => pure Bool.false
               if pointerRequest then
                 let pointer := if descriptorWrite then call[5] else call[1]
-                let earlier := (env.filter fun entry => entry.1.startsWith atomicPointerPrefix).length
+                let earlier := env.countNames atomicPointerPrefix
                 let held := mkIdent (Name.mkSimple (atomicPointerPrefix ++ toString earlier))
                 let heldValue ← `(tritonExpr| $held:ident)
                 let pointerSyntax : TSyntax `tritonExpr := ⟨pointer⟩
@@ -1246,7 +1245,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                   (first :: second :: rest)
               if let some (converted, place) := request then
                 let converted : TSyntax `tritonExpr := ⟨converted⟩
-                let earlier := (env.filter fun entry => entry.1.startsWith atomicOperandPrefix).length
+                let earlier := env.countNames atomicOperandPrefix
                 let held := mkIdent (Name.mkSimple (atomicOperandPrefix ++ toString earlier))
                 let heldValue ← `(tritonExpr| $held:ident)
                 let first ← `(tritonStmt| $held:ident = $converted:tritonExpr)
@@ -1268,7 +1267,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                   for node in maskExpr.topDown do
                     if node.isIdent then maskNames := maskNames + 1
                   if maskNames > 0 && !maskExpr[0].isIdent then
-                    let earlier := (env.filter fun entry => entry.1.startsWith atomicMaskPrefix).length
+                    let earlier := env.countNames atomicMaskPrefix
                     let held := mkIdent (Name.mkSimple (atomicMaskPrefix ++ toString earlier))
                     let heldValue ← `(tritonExpr| $held:ident)
                     let maskSyntax : TSyntax `tritonExpr := ⟨maskExpr⟩
@@ -1283,7 +1282,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           -- statement `tl.atomic_add`.
           if let `(tritonStmt| $target:ident = tl.atomic_add($p:tritonExpr, $v:tritonExpr
               $[, $kwargs:tritonMemKwarg]*)) := st then
-            let earlier := (env.filter fun entry => entry.1.startsWith atomicValuePrefix).length
+            let earlier := env.countNames atomicValuePrefix
             let held := mkIdent (Name.mkSimple (atomicValuePrefix ++ toString earlier))
             let maskKwarg? := kwargs.find? fun kwarg =>
               kwarg.raw.getNumArgs == 3 && kwarg.raw[0].isIdent && kwarg.raw[0].getId == `mask
@@ -1355,7 +1354,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           let loopBody? := loopSuite? st.raw
           if let some (whileLoop, body) := loopBody? then
             rejectCarriedPointer env whileLoop
-              ((env.map (·.1)).filter (envIsLostBlockPointer env)) st.raw body rest
+              ((boundNames env.entries).filter (envIsLostBlockPointer env)) st.raw body rest
           -- A statement that only copies, moves or chooses a lost block
           -- pointer makes another lost one.
           let pointerCopy? : Option (String × TSyntax `tritonExpr) := match st with
@@ -1365,14 +1364,12 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           let lostCopy := pointerCopy?.any fun (_, e) =>
             BlockPointers.lostValue (BlockPointers.pointerValue env) (fun name => envIsLostBlockPointer env name.toString)
               (staticConditionSyntax env) e
-          let lostMark := lostBlockPointerKey ""
-          let heldMark := "held " ++ lostMark
-          let env : Env := if !lostCopy then env else
-            (lostPointerCopyKey, .nat, .dims [], none) :: env.map fun entry =>
-              if entry.1.startsWith lostMark then ("held " ++ entry.1, entry.2) else entry
+          let withLost (env : Env) (before after : Note) (copies : Bool) : Env :=
+            { env with copiesLostPointer := copies, entries := env.entries.map fun entry =>
+                if entry.1.note == before then ({ entry.1 with note := after }, entry.2) else entry }
+          let env : Env := if !lostCopy then env else withLost env (.lostBlockPointer) (.lostBlockPointer Bool.true) Bool.true
           let readable (env : Env) : Env := if !lostCopy then env else
-            (env.filter (·.1 != lostPointerCopyKey)).map fun entry =>
-              if entry.1.startsWith heldMark then ((entry.1.drop 5).toString, entry.2) else entry
+            withLost env (.lostBlockPointer Bool.true) (.lostBlockPointer) Bool.false
           -- A runtime `if` that assigns a signed int32 value to a variable
           -- held as a natural int32 value on one path only: the variable is
           -- converted before the `if`. In Triton both are the same type.
@@ -1387,12 +1384,12 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                     let condition : TSyntax `tritonExpr := ⟨place⟩
                     let written := PythonForms.writtenNames st.raw
                     let inside := (place.find? fun node => node.isIdent && written.contains node.getId.eraseMacroScopes).isSome
-                    let key := writtenPerPathKey place
+                    let key := Note.writtenPerPath (toString place)
                     -- Triton writes the iterations of `tl.static_range` out, so a variable may
                     -- change its type there: the failure is not Triton's on that path.
-                    if inside || isStaticLoop st.raw || env.any (·.1 == key) then
+                    if inside || isStaticLoop st.raw || env.any (·.1.note == key) then
                       Macro.throwErrorAt st (message.drop failureOnPathPrefix.length).toString
-                    return ← expandPerPath ((key, .nat, .scalar, none) :: entryEnv) pinned intPinned fpSource facts condition
+                    return ← expandPerPath (entryEnv.note "" key) pinned intPinned fpSource facts visit condition
                       ⟨← pathUnder condition Bool.true st.raw⟩ ⟨← pathUnder condition Bool.false st.raw⟩ rest
                   else if message.startsWith branchSignedCarryPrefix then
                     pure (Sum.inr (message.drop branchSignedCarryPrefix.length).toString)
@@ -1406,7 +1403,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                   -- A loop with a named count is not written out, and neither
                   -- is a loop around it.
                   else if message.startsWith indexRangePrefix && isStaticLoop st.raw && !isShortStaticLoop st &&
-                      !env.any (·.1.startsWith (pythonIndexKey "")) then
+                      !env.any (·.1.note matches .pythonIndex ..) then
                     let limit := (message.drop indexRangePrefix.length).toString
                     Macro.throwErrorAt st (if limit.isEmpty then indexRangeMessage else limit)
                   -- No iteration can read the pointer that the loop carries.
@@ -1433,17 +1430,16 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           -- An argument of the kernel has the type declared for it.
           let nextEnv := match boundRuntimeInteger? env st with
             | some (name, signed, width) =>
-                if signed then insertRecord (signedValueKey width name, .int, .dims [], none) name nextEnv
-                else insertRecord (unsignedValueKey width name, .nat, .dims [], none) name nextEnv
+                insertNote (.integerValue signed width) name nextEnv
             | none => followSigned env (followUnsigned env nextEnv st) st
           -- A variable assigned a literal is a Python number in Triton.
           let nextEnv := match st with
             | `(tritonStmt| $i:ident = $e:tritonExpr) =>
                 -- The index of an iteration has no tensor type.
                 let nextEnv := if isPythonIndexLiteral e.raw then
-                    nextEnv.dropWhile (·.1.endsWith (": " ++ i.getId.toString))
+                    { nextEnv with entries := nextEnv.entries.dropWhile (·.1.isAbout i.getId.toString) }
                   else nextEnv
-                match nextEnv with
+                match nextEnv.entries with
                 | entry :: _ =>
                     if entry.1 != i.getId.toString then nextEnv
                     else match pythonIntegerLiteralValue? e with
@@ -1460,10 +1456,10 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
                           if floatLiteralSyntax e then
                             -- Triton makes the assigned float an fp32
                             -- tensor: arithmetic on the variable is fp32.
-                            let typed : Env := match nextEnv with
+                            let typed : Env := match nextEnv.entries with
                               | (name, .real, shape, none) :: rest =>
-                                  (name, .real, shape, some .fp32) :: rest
-                              | other => other
+                                  { nextEnv with entries := (name, .real, shape, some .fp32) :: rest }
+                              | _ => nextEnv
                             markFloatLiteral typed
                           else nextEnv
                 | [] => nextEnv
@@ -1497,7 +1493,7 @@ partial def expandStmts (env : Env) (pinned intPinned : List String)
           -- Every pointer binding has an element type.
           let nextEnv ← recordPointerTypes env nextEnv st
           let (algRest, computeRest, restEnv, restHasCompute) ←
-            expandStmts nextEnv pinned intPinned fpSource facts rest
+            expandStmts (visit.after nextEnv) pinned intPinned fpSource facts rest
           pure (#[algTerm] ++ algRest, #[computeTerm] ++ computeRest,
             restEnv, stmtHasCompute || restHasCompute)
 

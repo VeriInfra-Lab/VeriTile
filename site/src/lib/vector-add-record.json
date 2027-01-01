@@ -1,5 +1,5 @@
 {
-  "fingerprint": "13b696518d99ab2e0ed95d126feefca2aac1e24b6424dac88ad24f8b92fd4bd8",
+  "fingerprint": "1ce04ceaa61cca058480435bed26a065305132a0c298266ebf4c5331a183d62c",
   "leanVersion": "Lean (version 4.29.0, x86_64-unknown-linux-gnu, commit 98dc76e3c0a9b856c9b98726b713fb04fab16740, Release)",
   "source": "bench/examples/VectorAdd/TritonCorrect.lean",
   "x": [

@@ -293,11 +293,6 @@ def vectorSeed : ComputeKernel := triton {
 
 theorem vectorSeed_shape : finalShape? vectorSeed = some [32] := rfl
 
--- Existing signatures remain usable without new fields or parameters.
-example : VeriTile.Triton.DSL.Env =
-    List (String × VeriTile.Triton.DSL.DInfo × VeriTile.Triton.DSL.SInfo ×
-      Option VeriTile.Triton.DSL.DInfo) := rfl
-
 #print axioms seedI32_profile
 #print axioms seedU64_profile
 #print axioms zeroRounds_profile

@@ -136,7 +136,7 @@ def expandDirectPhilox (env : Env) (targets : Array (TSyntax `ident))
     algorithms := algorithms.push (← `(Stmt.assign .nat $shape $name $value))
     computes := computes.push
       (← `(ComputeStmt.assign .nat $shape $name (ComputeExpr.alg $value)))
-    outputEnv := (target.getId.toString, .nat, outputs[index]!, none) :: outputEnv
+    outputEnv := outputEnv.push (target.getId.toString, .nat, outputs[index]!, none)
   return (← `(Stmt.ifThen (Op.constBool Bool.true) [$algorithms,*]),
     ← `(ComputeStmt.ifThen (Op.constBool Bool.true) [$computes,*]), outputEnv, Bool.false)
 

@@ -29,6 +29,38 @@ structure EOut where
   computeDType? : Option DInfo := none
   deriving Inhabited
 
+/-- The type of an expansion, for a report. -/
+def EOut.describe (e : EOut) : String :=
+  let name (d : DInfo) : String := match d with
+    | .real => "real" | .fp32 => "fp32" | .fp16 => "fp16" | .bf16 => "bf16" | .f8e4 => "fp8e4nv" | .f8e5 => "fp8e5"
+    | .int => "a signed integer" | .int8 => "int8" | .int32 => "int32" | .nat => "a natural number" | .bool => "int1"
+    | .ptr => "a pointer" | .blockPtr => "a block pointer" | .floatVar d => s!"the dtype `{d}`"
+  match e.dtype, e.computeDType? with
+  | .real, some .real => "fp64"
+  | .real, some precision => name precision
+  | .real, none => "a real number without a precision"
+  | dtype, _ => name dtype
+
+/-- Whether the expansion is right for a value of the Triton type `type`. An integer register does not say
+the width, and a value of a Python number has no type yet. -/
+def EOut.agrees (e : EOut) (type : Types.TTy) : Bool :=
+  let integer := e.dtype matches .int | .int8 | .int32 | .nat
+  match type with
+  | .py (.bool _) => e.dtype == .bool || integer
+  | .py (.int _) => integer
+  | .py (.float _) => e.dtype == .real && e.computeDType?.isNone
+  | .ptr _ => e.dtype == .ptr
+  | .blockPtr _ => e.dtype == .blockPtr
+  | .tensor .int1 => e.dtype == .bool
+  | .tensor (.int signed width) => match e.dtype with
+      | .int => signed
+      | .int8 => signed && width == .w8
+      | .int32 => signed && width == .w32
+      | .nat => Bool.true
+      | _ => Bool.false
+  | .tensor elem => (e.dtype matches .floatVar _) || e.describe == elem.name
+  | _ => Bool.false
+
 /-- Recover the structural floating expression retained by an elaborated operand. -/
 def EOut.floatingTerm (e : EOut) : MacroM (TSyntax `term) := do
   match e.computeTerm with
@@ -903,34 +935,23 @@ def declaredCallWidth? : TSyntax `tritonExpr → Option Nat
 partial def declaredCallWidths (raw : Syntax) : List Nat :=
   (declaredCallWidth? ⟨raw⟩).toList ++ raw.getArgs.toList.flatMap declaredCallWidths
 
-/-- The records placed in front of the newest binding of a variable. -/
-def bindingRecords (env : Env) (name : String) : List String :=
-  go env []
+/-- The notes placed in front of the newest binding of a variable. -/
+def bindingNotes (env : Env) (name : String) : List Note :=
+  go env.entries []
 where
-  go : Env → List String → List String
+  go : List Entry → List Note → List Note
     | [], _ => []
-    | entry :: rest, records =>
-        if entry.1 == name then records
-        else if entry.1.endsWith (": " ++ name) then go rest (entry.1 :: records)
+    | entry :: rest, notes =>
+        if entry.1 == name then notes
+        else if entry.1.isAbout name then go rest (entry.1.note :: notes)
         else go rest []
-
-/-- The environment entry of a pointer argument. -/
-def pointerArgumentKey (name : String) : String := "pointer argument of the kernel: " ++ name
 
 /-- Whether a name is a Python integer where it is read: the index of
 `tl.static_range`, also once the loop is unrolled, and a name that is not a
 kernel variable. -/
 def nameIsPythonInteger (env : Env) (name : String) : Bool :=
-  !(env.any fun entry => entry.1 == name || entry.1 == pointerArgumentKey name) ||
-    (let records := bindingRecords env name
-     records.contains (pythonIntegerKey name) || records.contains (pythonIndexKey name))
-
-/-- The environment entry of a name of the surrounding Lean context whose
-type is `Nat` or `Int`: a constexpr integer of the kernel. -/
-def integerConstantKey (name : String) : String := "integer constant of the kernel: " ++ name
-
-/-- The same for a name of type `Bool`: a constexpr flag. -/
-def boolConstantKey (name : String) : String := "Bool constant of the kernel: " ++ name
+  !(env.any (·.1 == name) || env.pointerArguments.contains name) ||
+    (bindingNotes env name).any (· matches .pythonInteger _ Bool.false | .pythonIndex ..)
 
 /-- Whether an expression reads a variable of the kernel. -/
 private def readsVariable (env : Env) (raw : Syntax) : Bool :=
@@ -946,7 +967,7 @@ partial def certainPythonInteger (env : Env) (e : TSyntax `tritonExpr) : Bool :=
   | `(tritonExpr| $i:ident) =>
       let name := i.getId.toString
       if env.any (·.1 == name) then nameIsPythonInteger env name
-      else env.any (·.1 == integerConstantKey name)
+      else env.integerConstants.contains name
   | `(tritonExpr| ($e:tritonExpr)) => certainPythonInteger env e
   | `(tritonExpr| -$inner:tritonExpr) | `(tritonExpr| ~$inner:tritonExpr) =>
       literal e || certainPythonInteger env inner || pythonBoolean env inner
@@ -999,7 +1020,7 @@ partial def pythonBoolean (env : Env) : TSyntax `tritonExpr → Bool
       let name := i.getId.toString
       let plain := i.getId.eraseMacroScopes.toString
       !env.any (·.1 == name) &&
-        (plain == "True" || plain == "False" || env.any (·.1 == boolConstantKey name))
+        (plain == "True" || plain == "False" || env.boolConstants.contains name)
   | _ => Bool.false
 
 /-- A Python integer, which Triton gives the type of the tensor beside it in
@@ -1015,7 +1036,7 @@ partial def pythonIntegerSyntax (env : Env) : TSyntax `tritonExpr → Bool
   | `(tritonExpr| $($_:term)) => Bool.true
   | `(tritonExpr| $i:ident) =>
       let name := i.getId.toString
-      !env.any fun entry => entry.1 == name || entry.1 == pointerArgumentKey name
+      !(env.any (·.1 == name) || env.pointerArguments.contains name)
   | `(tritonExpr| ($e:tritonExpr)) => pythonIntegerSyntax env e
   | `(tritonExpr| -$e:tritonExpr) => pythonIntegerSyntax env e || pythonBoolean env e
   | `(tritonExpr| $a:tritonExpr + $b:tritonExpr) | `(tritonExpr| $a:tritonExpr - $b:tritonExpr)
@@ -1117,24 +1138,22 @@ def joinSignedWidth (a b : Option Nat) (aPython bPython : Bool) : Option Nat :=
   | none, some y => if aPython then some y else some (max y 32)
   | none, none => none
 
-/-- Put a record in front of the newest binding of `name`, outside the
-records it already has. -/
-def insertRecord (record : String × DInfo × SInfo × Option DInfo) (name : String) (env : Env) : Env :=
-  go [] env
+/-- Put a note in front of the newest binding of `name`, outside the
+notes it already has. -/
+def insertNote (note : Note) (name : String) (env : Env) : Env :=
+  { env with entries := go [] env.entries }
 where
-  go (records : Env) : Env → Env
+  go (records : List Entry) : List Entry → List Entry
     | [] => records.reverse
     | entry :: rest =>
-        if entry.1 == name then record :: (records.reverse ++ entry :: rest)
-        else if entry.1.endsWith (": " ++ name) then go (entry :: records) rest
+        if entry.1 == name then note.of name :: (records.reverse ++ entry :: rest)
+        else if entry.1.isAbout name then go (entry :: records) rest
         else records.reverse ++ entry :: go [] rest
 
 /-- The variables that the paths of an `if` leave as pointers to different
 element types. -/
 def pointersThatDiffer (base thenEnv elseEnv : Env) : List String :=
-  let names := ((thenEnv.take (thenEnv.length - base.length) ++
-    elseEnv.take (elseEnv.length - base.length)).map (·.1)).eraseDups
-  names.filter fun name => (name.splitOn ": ").length == 1 &&
+  (boundNames (thenEnv.since base ++ elseEnv.since base)).eraseDups.filter fun name =>
     match pointerType? thenEnv name, pointerType? elseEnv name with
     | some a, some b => a != b || a == .perProgram
     | _, _ => Bool.false
@@ -1150,9 +1169,9 @@ signedness and width. Triton 3.7.1 makes every assigned value a tensor, so
 every integer variable has one. The index of `tl.static_range` is not a
 variable in this sense: it is a Python integer. -/
 def variableIntegerType? (env : Env) (name : String) : Option (Bool × Nat) :=
-  let records := bindingRecords env name
+  let notes := bindingNotes env name
   -- The index of an unrolled `tl.static_range` loop is a Python integer.
-  if records.contains (pythonIntegerKey name) || records.contains (pythonIndexKey name) then none else
+  if notes.any (· matches .pythonInteger _ Bool.false | .pythonIndex ..) then none else
   match envIntegerLiteralValue? env name with
   | some value =>
       -- An assigned Python integer is a tensor of the first of int32,
@@ -1162,114 +1181,107 @@ def variableIntegerType? (env : Env) (name : String) : Option (Bool × Nat) :=
       else if -(2 : Int) ^ 63 ≤ value && value < (2 : Int) ^ 63 then some (Bool.true, 64)
       else some (Bool.false, 64)
   | none =>
-  match [8, 16, 32, 64].find? fun width => records.contains (unsignedValueKey width name) with
+  match [8, 16, 32, 64].find? fun width => notes.contains (.integerValue Bool.false width) with
   | some width => some (Bool.false, width)
   | none =>
-  match [8, 16, 32, 64].find? fun width => records.contains (signedValueKey width name) with
+  match [8, 16, 32, 64].find? fun width => notes.contains (.integerValue Bool.true width) with
   | some width => some (Bool.true, width)
   | none =>
-  if records.contains (tensorIndexKey name) then
-    some (Bool.true, if records.contains (wideIndexKey name) then 64 else 32)
+  if notes.contains .tensorIndex then
+    some (Bool.true, if notes.contains .wideIndex then 64 else 32)
   else match (env.find? fun entry => entry.1 == name).map (·.2.1) with
     | some DInfo.int8 => some (Bool.true, 8)
     | some DInfo.int32 => some (Bool.true, 32)
     | _ => none
 
-/-- The record of a variable that the paths of an `if` on a compile-time
-condition leave with different types. Triton compiles one path, so the
-type depends on the constexprs. The statements that read the variable are
-expanded on each path (`expandStmts`); elsewhere a read is rejected. -/
-def undecidedTypeKey (name : String) : String := "variable whose type a compile-time condition decides: " ++ name
+/-- Whether the type of the newest binding of a variable depends on a compile-time condition. -/
+def undecidedVariable (env : Env) (name : String) : Bool := (bindingNotes env name).contains .undecidedType
 
-/-- Whether the newest binding of a variable has that record. -/
-def undecidedVariable (env : Env) (name : String) : Bool :=
-  (bindingRecords env name).contains (undecidedTypeKey name)
-
-/-- The variables whose newest binding has that record. -/
+/-- The variables for whose newest binding that is so. -/
 def undecidedVariables (env : Env) : List String :=
-  let key := undecidedTypeKey ""
-  ((env.filter (·.1.startsWith key)).map fun entry => (entry.1.drop key.length).toString).eraseDups.filter
-    (undecidedVariable env)
-
-/-- The record with the condition that decides the type, as Syntax in place of a length. -/
-def undecidedConditionKey (name : String) : String := "condition that decides the type of a variable: " ++ name
-
-/-- What the binding of the variable on one of the two paths has before each of its keys. -/
-def undecidedPathPrefix (holds : Bool) : String :=
-  if holds then "where the condition holds: " else "where the condition does not hold: "
+  (env.entries.filterMap fun entry =>
+    if entry.1.note == .undecidedType then some entry.1.name else none).eraseDups.filter (undecidedVariable env)
 
 /-- Whether an entry says that the value of a variable from before it can no longer be read
 as it stands. Such an entry holds until the next binding of the variable, also with the
 entries of other variables in between. -/
-def isLossRecord (entry : String × DInfo × SInfo × Option DInfo) (name : String) : Bool :=
-  [finishedLoopIndexKey name, unknownIndexKey name, staleIndexKey name, lostBlockPointerKey name].contains entry.1
+def isLoss (entry : Entry) (name : String) : Bool :=
+  entry.1.name == name && [.finishedLoopIndex, .unknownIndex, .staleIndex, .lostBlockPointer].contains entry.1.note
 
 /-- The newest binding of a variable, with the records in front of it. -/
-def newestBinding (env : Env) (name : String) : Env :=
-  go env []
+def newestBinding (env : Env) (name : String) : List Entry :=
+  go env.entries []
 where
-  go : Env → Env → Env
+  go : List Entry → List Entry → List Entry
     | [], _ => []
     | entry :: rest, records =>
         if entry.1 == name then (entry :: records).reverse
-        else if entry.1.endsWith (": " ++ name) then go rest (entry :: records)
-        else go rest (records.filter (isLossRecord · name))
+        else if entry.1.isAbout name then go rest (entry :: records)
+        else go rest (records.filter (isLoss · name))
 
 /-- A new binding of `name` with that record. It keeps the binding that `name` has where
 `condition` holds, in `thenEnv`, and where it does not, in `elseEnv`: a statement that
 reads the variable is expanded once with each of them (`resolvePath`). -/
 def markUndecidedVariable (condition : Syntax) (thenEnv elseEnv : Env) (name : String) (env : Env) : Env :=
-  let path (holds : Bool) (from' : Env) : Env :=
-    (newestBinding from' name).map fun entry => (undecidedPathPrefix holds ++ entry.1, entry.2)
-  (undecidedTypeKey name, .int, .dims [], none) :: (undecidedConditionKey name, .bool, .dims [⟨condition⟩], none) ::
-    path Bool.true thenEnv ++ path Bool.false elseEnv ++ (name, .int, .dims [], none) :: env
+  let path (holds : Bool) (from' : Env) : List Entry :=
+    (newestBinding from' name).map fun entry => ({ name, note := .onPath holds entry.1.note }, entry.2)
+  env.prepend <| Note.undecidedType.of name :: (Note.undecidedCondition condition).of name ::
+    path Bool.true thenEnv ++ path Bool.false elseEnv ++ [((name : Key), DInfo.int, SInfo.dims [], none)]
 
 /-- The condition that decides the type of a variable, and `none` where a name in it is
 another variable by now. -/
 def undecidedCondition? (env : Env) (name : String) : Option Syntax := do
-  let place ← env.findIdx? (·.1 == undecidedConditionKey name)
-  let .dims [condition] := env[place]!.2.2.1 | none
-  let hidden := (condition.raw.find? fun node =>
-    node.isIdent && (env.take place).any (·.1 == node.getId.toString)).isSome
-  if hidden then none else some condition.raw
+  let place ← env.entries.findIdx? fun entry => entry.1.name == name && entry.1.note matches .undecidedCondition _
+  let .undecidedCondition condition := env.entries[place]!.1.note | none
+  let hidden := (condition.find? fun node =>
+    node.isIdent && (env.entries.take place).any (·.1 == node.getId.toString)).isSome
+  if hidden then none else some condition
 
 /-- `env` on the path where `condition` has the value `holds`: each variable that it
 decides has the binding of that path. -/
-partial def resolvePath (condition : Syntax) (holds : Bool) : Env → Env
+partial def resolvePath (condition : Syntax) (holds : Bool) (env : Env) : Env :=
+  { env with entries := go env.entries }
+where
+  go : List Entry → List Entry
   | [] => []
   | entry :: rest =>
-      if !entry.1.startsWith (undecidedTypeKey "") then entry :: resolvePath condition holds rest
+      if entry.1.note != .undecidedType then entry :: go rest
       else match rest with
-        | test@(_, _, .dims [decided], _) :: rest =>
-            let binding (path : Bool) (env : Env) : Env × Env :=
-              let here := undecidedPathPrefix path
-              let (own, rest) := env.span (·.1.startsWith here)
-              (resolvePath condition holds (own.map fun e => ((e.1.drop here.length).toString, e.2)), rest)
+        | test@({ note := .undecidedCondition decided, .. }, _) :: rest =>
+            let binding (path : Bool) (entries : List Entry) : List Entry × List Entry :=
+              let isHere (entry : Entry) : Bool := match entry.1.note with
+                | .onPath here _ => here == path
+                | _ => Bool.false
+              let (own, rest) := entries.span isHere
+              (go (own.map fun e => match e.1.note with
+                | .onPath _ note => ({ e.1 with note }, e.2)
+                | _ => e), rest)
             let (first, rest) := binding Bool.true rest
             let (second, rest) := binding Bool.false rest
-            if decided.raw == condition then
-              (if holds then first else second) ++ resolvePath condition holds (rest.drop 1)
+            if decided == condition then
+              (if holds then first else second) ++ go (rest.drop 1)
             else
-              let kept (path : Bool) (env : Env) : Env := env.map fun e => (undecidedPathPrefix path ++ e.1, e.2)
-              entry :: test :: kept Bool.true first ++ kept Bool.false second ++ resolvePath condition holds rest
-        | _ => entry :: resolvePath condition holds rest
+              let kept (path : Bool) (entries : List Entry) : List Entry :=
+                entries.map fun e => ({ e.1 with note := .onPath path e.1.note }, e.2)
+              entry :: test :: kept Bool.true first ++ kept Bool.false second ++ go rest
+        | _ => entry :: go rest
 
 /-- The conditions that decide the type of a variable, on every path. -/
 def undecidedConditions (env : Env) (name : String) : List Syntax :=
   if !undecidedVariable env name then [] else
-    ((newestBinding env name).filterMap fun entry =>
-      if entry.1.endsWith (undecidedConditionKey name) then match entry.2.2.1 with
-        | .dims [condition] => some condition.raw
-        | _ => none
-      else none).foldl (init := []) fun known c => if known.contains c then known else known ++ [c]
+    ((newestBinding env name).filterMap (condition? ·.1.note)).foldl (init := []) fun known c => if known.contains c then known else known ++ [c]
+where
+  /-- The condition of a note, also of one on a path. -/
+  condition? : Note → Option Syntax
+    | .undecidedCondition condition => some condition
+    | .onPath _ note => condition? note
+    | _ => none
 
 /-- `env` without what it adds to `base` for the variables that `condition` does not decide
 (`own`), or without what it adds for those that it decides. -/
 def decidedPart (condition : Syntax) (envs : List Env) (own : Bool) (base env : Env) : Env :=
-  let new := env.take (env.length - base.length)
-  new.filter (fun entry =>
-    let name := (entry.1.splitOn ": ").getLastD ""
-    (envs.any fun env => (undecidedConditions env name).contains condition) == own) ++ base
+  base.prepend <| (env.since base).filter fun entry =>
+    (envs.any fun env => (undecidedConditions env entry.1.name).contains condition) == own
 
 /-- The message with which a loop asks that a variable it carries be held as
 a signed integer before the loop: the variable is a natural-number register
@@ -1311,13 +1323,12 @@ def onEachPath {α : Type} (condition : Syntax) (check : Bool → MacroM α) : M
 
 /-- The variables that a `range` loop in `new` left undefined: it may have no other entry
 there. -/
-def finishedIndices (new : Env) : List String :=
-  let key := finishedLoopIndexKey ""
-  ((new.filter (·.1.startsWith key)).map fun entry => (entry.1.drop key.length).toString).eraseDups
+def finishedIndices (new : List Entry) : List String :=
+  (new.filterMap fun entry => if entry.1.note == .finishedLoopIndex then some entry.1.name else none).eraseDups
 
 /-- Whether a `range` loop has left its index undefined on only one of two paths. -/
 def finishedOnOnePath (thenEnv elseEnv : Env) : Bool :=
-  (finishedIndices (thenEnv ++ elseEnv)).any fun name =>
+  (finishedIndices (thenEnv.entries ++ elseEnv.entries)).any fun name =>
     envIsFinishedLoopIndex thenEnv name != envIsFinishedLoopIndex elseEnv name
 
 /-- Whether two paths of an `if` on a compile-time condition leave a variable
@@ -1327,7 +1338,7 @@ def leavesUndecidedVariable (thenEnv elseEnv : Env) (name : String) : Bool :=
   if envIsFinishedLoopIndex thenEnv name != envIsFinishedLoopIndex elseEnv name then Bool.true else
   if undecidedVariable thenEnv name || undecidedVariable elseEnv name then
     -- Another condition may decide the type in the same way on both paths.
-    let same (a b : String × DInfo × SInfo × Option DInfo) : Bool :=
+    let same (a b : Entry) : Bool :=
       let (.dims x, .dims y) := (a.2.2.1, b.2.2.1)
       a.1 == b.1 && a.2.1 == b.2.1 && a.2.2.2 == b.2.2.2 && x.map (·.raw) == y.map (·.raw)
     let (first, second) := (newestBinding thenEnv name, newestBinding elseEnv name)
@@ -1339,9 +1350,9 @@ def leavesUndecidedVariable (thenEnv elseEnv : Env) (name : String) : Bool :=
     | some a, some b => a != b || register thenEnv != register elseEnv
     | _, _ => match thenEnv.find? (·.1 == name), elseEnv.find? (·.1 == name) with
       | some a, some b =>
-          let compared (entry : String × DInfo × SInfo × Option DInfo) : Bool :=
+          let compared (entry : Entry) : Bool :=
             entry.2.1 == .bool || entryIsFloating entry
-          let pointer (entry : String × DInfo × SInfo × Option DInfo) : Bool :=
+          let pointer (entry : Entry) : Bool :=
             entry.2.1 == .ptr || entry.2.1 == .blockPtr
           -- A float that Python computes from a constexpr has no recorded precision.
           let beside := (a.2.1 == .real) != (b.2.1 == .real)
@@ -1519,7 +1530,7 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType) :
       else if pythonBoolean env (⟨i.raw⟩ : TSyntax `tritonExpr) then some .bool
       else if nameIsPythonInteger env name then some .python
       else match env.find? (·.1 == name) with
-        | none => if env.any (·.1 == pointerArgumentKey name) then none else some .python
+        | none => if env.pointerArguments.contains name then none else some .python
         | some (_, DInfo.bool, _, _) => some .bool
         | some _ => (variableIntegerType? env name).map fun (signed, width) => .tensor signed width
   -- `a if c else b` (Triton 3.7.1 `visit_IfExp`): for a condition that is a
@@ -1739,10 +1750,28 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType) :
           integerTypeIn env bareLoad ⟨raw[0]⟩
         else none
 
+/-- `integerTypeIn`, noted for a report. -/
+def integerTypeOf (env : Env) (bareLoad : Option IntegerType) (e : TSyntax `tritonExpr) : Option IntegerType :=
+  let type? := integerTypeIn env bareLoad e
+  let text (_ : Unit) : Option String := type?.map fun
+    | .bool => "int1"
+    | .python => "a Python integer"
+    | .tensor signed width => (if signed then "int" else "uint") ++ toString width
+  env.guessed (if bareLoad.isSome then "integer, known to be one" else "integer") e text (value := type?) fun type => match type? with
+    | none => match type with
+        | .tensor elem => !elem.isInt
+        | .py (.int _) | .py (.bool _) => Bool.false
+        | _ => Bool.true
+    | some guess => match type with
+        | .tensor .int1 | .py (.bool _) => guess == .bool
+        | .tensor (.int signed width) => guess == .tensor signed width.bits
+        | .py (.int _) => guess == .python
+        | _ => Bool.false
+
 /-- The width of an expression's signed Triton integer type, or `none` when
 its type is not a signed integer. -/
 def signedWidthIn (env : Env) (e : TSyntax `tritonExpr) : Option Nat :=
-  match integerTypeIn env none e with
+  match integerTypeOf env none e with
   | some (.tensor Bool.true width) => some width
   | _ => none
 
@@ -1779,7 +1808,7 @@ partial def boolSyntax (env : Env) : TSyntax `tritonExpr → Bool
 /-- The width of an expression's unsigned Triton integer type, or `none` when
 its type is not an unsigned integer. -/
 def unsignedWidthIn (env : Env) (e : TSyntax `tritonExpr) : Option Nat :=
-  match integerTypeIn env none e with
+  match integerTypeOf env none e with
   | some (.tensor Bool.false width) => some width
   | _ => none
 
@@ -1791,7 +1820,7 @@ def unsignedWidth? (env : Env) (e : TSyntax `tritonExpr) : Option Nat :=
 /-- Whether an expression, made a tensor, has an integer type of at most 32
 bits. -/
 def integerWidth32 (env : Env) (e : TSyntax `tritonExpr) : Bool :=
-  match (integerTypeIn env none e).map (IntegerType.asTensor e) with
+  match (integerTypeOf env none e).map (IntegerType.asTensor e) with
   | some (.tensor _ width) => width ≤ 32
   | _ => (unsignedWidth? env e).any (· ≤ 32)
 
@@ -1808,7 +1837,7 @@ def followUnsigned (env newEnv : Env) (stmt : TSyntax `tritonStmt) : Env :=
           joinUnsignedWidth (envUnsignedWidth? env i.getId.toString)
             (unsignedWidthIn env e) Bool.false (pythonIntegerSyntax env e))
     | _ => none
-  match target, newEnv with
+  match target, newEnv.entries with
   | some (name, value), entry :: _ =>
       if entry.1 != name || entry.2.1 != .nat then newEnv
       else match value, envUnsignedWidth? newEnv name with
@@ -1847,7 +1876,7 @@ def followSigned (env newEnv : Env) (stmt : TSyntax `tritonStmt) : Env :=
           joinSignedWidth (envSignedWidth? env i.getId.toString)
             (signedWidthIn env e) Bool.false (pythonIntegerSyntax env e))
     | _ => none
-  match target, newEnv with
+  match target, newEnv.entries with
   | some (name, value), entry :: _ =>
       if entry.1 != name then newEnv
       else
@@ -2192,7 +2221,7 @@ def bareLoadType : IntegerType := .tensor Bool.true 32
 `integer`, the operand is known to be an integer. -/
 def tensorIntegerType? (env : Env) (tensor : TSyntax `tritonExpr) (integer : Bool := Bool.false) :
     Option (Bool × Nat) :=
-  match integerTypeIn env (if integer then some bareLoadType else none) tensor with
+  match integerTypeOf env (if integer then some bareLoadType else none) tensor with
   | some (.tensor signed width) => some (signed, width)
   | _ => none
 
@@ -2200,10 +2229,7 @@ def tensorIntegerType? (env : Env) (tensor : TSyntax `tritonExpr) (integer : Boo
 region declaration is consulted: loads are recognised by their `dtype=`
 annotation. -/
 def integerType? (env : Env) (e : TSyntax `tritonExpr) : Option IntegerType :=
-  integerTypeIn env (some bareLoadType) e
-
-/-- The same for a name of type `ℝ`: a constexpr float. -/
-def realConstantKey (name : String) : String := "real constant of the kernel: " ++ name
+  integerTypeOf env (some bareLoadType) e
 
 /-- The Lean number of a Python integer made of constexpr names, literals and
 integer arithmetic; `none` for another expression and for one without a name.
@@ -2223,7 +2249,7 @@ partial def namedPythonInteger? (env : Env) (e : TSyntax `tritonExpr) : MacroM (
     | `(tritonExpr| $n:num) => return some (⟨n.raw⟩, Bool.true, Bool.false)
     | `(tritonExpr| $i:ident) =>
         let name := i.getId.toString
-        if env.any (·.1 == name) || !env.any (·.1 == integerConstantKey name) then return none
+        if env.any (·.1 == name) || !env.integerConstants.contains name then return none
         return some (⟨i.raw⟩, Bool.true, Bool.true)
     | `(tritonExpr| $(($t:ident : Int))) => return some (t, Bool.false, Bool.true)
     | `(tritonExpr| $(($t:term : Nat))) =>
@@ -2315,7 +2341,7 @@ operand of unknown type is left to the lowering. Python's `True` and `False`
 have the answer `none`, since Triton treats them apart. -/
 def operandInteger? (env : Env) (e : TSyntax `tritonExpr) : Option IntegerType :=
   if boolLiteralSyntax env e then none else
-  match integerTypeIn env none e with
+  match integerTypeOf env none e with
   | some .python => if certainPythonInteger env e then some .python else none
   | other => other
 
@@ -2335,7 +2361,7 @@ partial def isPythonNumber (env : Env) (e : TSyntax `tritonExpr) : Bool :=
     | `(tritonExpr| ($inner:tritonExpr)) | `(tritonExpr| -$inner:tritonExpr) => isPythonNumber env inner
     | `(tritonExpr| $i:ident) =>
         let name := i.getId.toString
-        !env.any (·.1 == name) && env.any (·.1 == realConstantKey name)
+        !env.any (·.1 == name) && env.realConstants.contains name
     | _ => Bool.false
 
 /-- `a / b` of Python numbers with a written zero `b`. -/
@@ -2568,15 +2594,13 @@ def recordAssignedIntegerTypes (env nextEnv : Env) (st : TSyntax `tritonStmt) : 
       | .typed type => some type
     match type? with
     | some (.tensor signed width) =>
-        let key := if signed then signedValueKey width name else unsignedValueKey width name
-        ((key, if signed then DInfo.int else DInfo.nat, .dims [], none) ::
-            (name, if signed then DInfo.int else DInfo.nat, .dims [], none) :: scratch,
+        ((scratch.push (name, if signed then DInfo.int else DInfo.nat, .dims [], none)).note name (.integerValue signed width),
           (name, signed, width) :: table.filter (·.1 != name))
-    | some .bool => ((name, DInfo.bool, .dims [], none) :: scratch, table.filter (·.1 != name))
+    | some .bool => (scratch.push (name, DInfo.bool, .dims [], none), table.filter (·.1 != name))
     | some .python =>
-        ((pythonIntegerKey name, DInfo.nat, .dims [], none) :: (name, DInfo.nat, .dims [], none) :: scratch,
+        ((scratch.push (name, DInfo.nat, .dims [], none)).note name (.pythonInteger none),
           table.filter (·.1 != name))
-    | _ => ((name, DInfo.real, .dims [], none) :: scratch, table.filter (·.1 != name))
+    | _ => (scratch.push (name, DInfo.real, .dims [], none), table.filter (·.1 != name))
   let (_, table) := (assignmentsIn st.raw).foldl step (env, [])
   table.foldl (init := nextEnv) fun acc (name, signed, width) =>
     let carrier : Bool := match (acc.find? fun entry => entry.1 == name).map (·.2.1) with
@@ -2585,8 +2609,7 @@ def recordAssignedIntegerTypes (env nextEnv : Env) (st : TSyntax `tritonStmt) : 
     -- A variable of two types has the records of each with its two bindings.
     if !carrier || undecidedVariable acc name || nameIsPythonInteger acc name ||
         (variableIntegerType? acc name).isSome then acc
-    else if signed then insertRecord (signedValueKey width name, .int, .dims [], none) name acc
-    else insertRecord (unsignedValueKey width name, .nat, .dims [], none) name acc
+    else insertNote (.integerValue signed width) name acc
 
 /-- Triton 3.7.1 rejects the program when the type of the tensor cannot hold
 the Python integer beside it: `b + 300` on uint8, `u + -1` on any unsigned
@@ -2795,11 +2818,6 @@ cannot be checked like a literal. -/
 def namedPythonInteger (env : Env) (e : TSyntax `tritonExpr) : Bool :=
   pythonIntegerSyntax env e && (writtenIntegerValue? e).isNone
 
-/-- Marks a variable that a later `tl.source_integer` declares: it holds a
-runtime argument of the declared type, not an integer constant of the
-kernel. The entry is put in the environment before the first statement. -/
-def runtimeIntegerKey (name : String) : String := "runtime integer of the call: " ++ name
-
 /-- The integer types a call or a header declares: signedness and width. -/
 def declaredIntegerType? : TSyntax `tritonDType → Option (Bool × Nat)
   | `(tritonDType| tl.int32) => some (Bool.true, 32)
@@ -2808,21 +2826,10 @@ def declaredIntegerType? : TSyntax `tritonDType → Option (Bool × Nat)
   | `(tritonDType| tl.uint64) => some (Bool.false, 64)
   | _ => none
 
-/-- The declared type of a runtime integer, beside `runtimeIntegerKey`. -/
-def runtimeIntegerTypeKey (signed : Bool) (width : Nat) (name : String) : String :=
-  "runtime " ++ (if signed then "int" else "uint") ++ toString width ++ " of the call: " ++ name
-
-/-- What the environment holds before the first statement for the variables
-`tl.source_integer` declares anywhere in a statement. -/
-partial def declaredRuntimeIntegers (raw : Syntax) : Env :=
+/-- The variables that `tl.source_integer` declares anywhere in a statement, with their types. -/
+partial def declaredRuntimeIntegers (raw : Syntax) : List (String × Option (Bool × Nat)) :=
   match raw with
-  | `(tritonStmt| tl.source_integer $i:ident = $dtype:tritonDType) =>
-      let name := i.getId.toString
-      (runtimeIntegerKey name, DInfo.int, SInfo.scalar, none) ::
-        match declaredIntegerType? dtype with
-        | some (signed, width) =>
-            [(runtimeIntegerTypeKey signed width name, if signed then DInfo.int else DInfo.nat, SInfo.scalar, none)]
-        | none => []
+  | `(tritonStmt| tl.source_integer $i:ident = $dtype:tritonDType) => [(i.getId.toString, declaredIntegerType? dtype)]
   | _ => raw.getArgs.toList.flatMap declaredRuntimeIntegers
 
 /-- The declared type of the runtime integer that `st` binds. The binding is
@@ -2833,7 +2840,7 @@ def boundRuntimeInteger? (env : Env) (st : TSyntax `tritonStmt) : Option (String
       let name := i.getId.toString
       if env.any (·.1 == name) then none else
       [(Bool.true, 32), (Bool.true, 64), (Bool.false, 32), (Bool.false, 64)].findSome? fun (signed, width) =>
-        if env.any (·.1 == runtimeIntegerTypeKey signed width name) then some (name, signed, width) else none
+        if env.runtimeIntegers.contains (name, some (signed, width)) then some (name, signed, width) else none
   | _ => none
 
 /-- Equality of two pieces of syntax up to macro scopes. -/
@@ -3274,7 +3281,7 @@ def rejectConstantMember (env : Env) (stx : TSyntax `tritonExpr) : MacroM Unit :
   let name := if kind == ``tritonDottedIdentMethodCast || kind == ``tritonDottedIdentMethodBitcast then
       (dottedToBaseName? ⟨receiver⟩).getD "" else receiver.getId.toString
   if !env.any (·.1 == name) &&
-      env.any (fun entry => entry.1 == integerConstantKey name || entry.1 == realConstantKey name) then
+      (env.integerConstants.contains name || env.realConstants.contains name) then
     reject name
 
 /-- `tl.join`, `tl.interleave` and `tl.cat` take two tensors of one element

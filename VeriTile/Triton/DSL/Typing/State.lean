@@ -423,6 +423,18 @@ def Visited.leavesBody (visited : Std.HashSet Visited) (loop : Lean.Syntax) : Bo
   let sees (part : Nat) : Bool := (Visited.of? loop part).all visited.contains
   sees Visited.loop && !sees Visited.loopBody
 
+/-- What the names hold at the start of a suite: an arm of an `if`, or the body of a loop. -/
+structure Start where
+  /-- `Visited.arm` or `Visited.loopBody`. -/
+  part : Nat
+  facts : Facts
+  names : Lean.NameMap (Family Slot)
+  control : Failures
+  returned : Bool
+  inLoop : Bool
+  optional : Bool
+  depth : Nat
+
 structure TypeState where
   /-- A name that is not here is not bound. -/
   names : Lean.NameMap (Family Slot) := {}
@@ -436,6 +448,9 @@ structure TypeState where
   returned : Bool := false
   /-- The parts of the kernel that Triton visits, if these are of interest. -/
   visits : Option (Std.HashMap Visited (List Visit)) := none
+  /-- The starts of the suites of one statement, if these are of interest (`Walk.Context.starts`). The
+  body of a loop has one for each visit that counts. -/
+  starts : List Start := []
   /-- The size of all tables that the visits so far made, also those of visits that found nothing. -/
   work : Nat := 0
 
@@ -501,7 +516,7 @@ def visit (s : TypeState) (facts : Facts) (place : Lean.Syntax) (part : Nat) (re
 
 /-- What `more` visited too, and the work for it. `more` began with the work of `s`. -/
 private def alsoVisited (s more : TypeState) : TypeState :=
-  (more.visits.getD {}).fold (·.see · ·) { s with work := max s.work more.work }
+  (more.visits.getD {}).fold (·.see · ·) { s with work := max s.work more.work, starts := s.starts ++ more.starts }
 
 /-- The parts of the kernel that Triton visits outside the cases of `failing`, in which the kernel has no value. -/
 def visitedOutside (s : TypeState) (failing : List (Family Bool)) : Std.HashSet Visited :=
@@ -827,7 +842,7 @@ def forget (index : Lean.Name) (place : Lean.Syntax) (last : PyExpr) (isNested :
   let slot (s : Slot) : Slot := match s with
     | .held h trace => .held { h with type := h.type.replaceIndex index last } trace
     | s => s
-  let start : TypeState := { failures := before.failures, returned := after.returned, visits := after.visits, work := after.work
+  let start : TypeState := { failures := before.failures, returned := after.returned, visits := after.visits, starts := after.starts, work := after.work
                              control := before.control.forgetIndex index `control after.control }
   let state := (keys [after]).foldl (init := start) fun s name =>
     s.set name (Slot.settle { place := placeOf place, name }

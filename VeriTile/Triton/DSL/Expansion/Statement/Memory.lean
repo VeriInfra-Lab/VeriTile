@@ -129,7 +129,7 @@ def expandAtomicRMWCore (site : StatementSite) (opName : String) (opTerm : TSynt
     let nextEnv :=
       match dest with
       | none => site.env
-      | some ident => (ident.getId.toString, input'.dtype, targetShape, none) :: site.env
+      | some ident => site.env.push (ident.getId.toString, input'.dtype, targetShape, none)
     pure (alg, compute, nextEnv, Bool.false)
   match ← site.expandStaticPtrExpr site.env p with
   | some sp =>
@@ -267,7 +267,7 @@ partial def atomicOperand (site : StatementSite) (op : String) (p v : TSyntax `t
     -- int32, uint32, int64 and uint64 that holds it; a written float is
     -- fp32; an index value (`tl.program_id`, `tl.arange`) is int32.
     let integer? : Option (Bool × Nat) :=
-      match (integerTypeIn site.env none v).map (IntegerType.asTensor v) with
+      match (integerTypeOf site.env none v).map (IntegerType.asTensor v) with
       | some (IntegerType.tensor signed width) => some (signed, width)
       | _ => none
     let rec floatLiteral : TSyntax `tritonExpr → Bool

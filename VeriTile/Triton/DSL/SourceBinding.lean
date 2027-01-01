@@ -268,7 +268,7 @@ def knownSuite? (raw : Syntax) : MacroM (Option (List Syntax)) := do
   let (conditions, last) := branches raw
   for (condition, suite) in conditions do
     let condition : TSyntax `tritonExpr := ⟨← foldPythonLiterals condition⟩
-    unless floatCondition? [] condition == some Bool.false do return none
+    unless floatCondition? {} condition == some Bool.false do return none
     match literalTruth? condition with
     | some Bool.true => return some suite
     | some Bool.false => continue
