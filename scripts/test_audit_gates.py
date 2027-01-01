@@ -190,49 +190,72 @@ class AuditGateTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertEqual(result.stdout.strip(), '')
 
-    def test_real_runner_rejects_hidden_headline_axioms(self):
-        declarations = ['specification\n  missedHeadline : False := injected',
-                        'specification αβ : False := injected',
-                        'private specification hidden : False := injected',
-                        '@[simp] specification «quoted headline» : False := injected',
-                        'macro "headlineFixture" : command => `(specification generated : False := injected)\nheadlineFixture',
-                        'macro "headlineFixture" : command => `(theorem generated_correct : False := injected)\nheadlineFixture',
-                        'theorem\n  legacy_correct : False := injected']
-        for declaration in declarations:
-            with self.subTest(declaration=declaration), tempfile.TemporaryDirectory(
-                    prefix='_audit-regression-', dir=ROOT / 'bench/tritonbench_g') as temp:
-                directory = Path(temp)
-                (directory / 'Fixture.lean').write_text(
-                    'import VeriTile.Meta.StatementAudit\nnamespace Nested\n'
-                    'private axiom injected : False\n' + declaration + '\nend Nested\n')
-                result = subprocess.run(['bash', 'scripts/bench/audit_trust.sh', directory.name],
-                                        cwd=ROOT, text=True, capture_output=True, timeout=90,
-                                        env={**os.environ, 'AUDIT_TRUST_JOBS': '1'})
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn('DISALLOWED axioms', result.stderr)
-                self.assertIn('injected', result.stderr)
+    def test_real_runner_rejects_hidden_axioms_and_circular_specs(self):
+        # The runner snapshots all sources and .lake once per invocation.
+        # Stage every fixture first, keeping a separate Lean module per case.
+        cases = {}
+
+        def add_case(declaration, source, *markers):
+            temp = tempfile.TemporaryDirectory(prefix='_audit-regression-',
+                                               dir=ROOT / 'bench/tritonbench_g')
+            self.addCleanup(temp.cleanup)
+            path = Path(temp.name) / 'Fixture.lean'
+            path.write_text(source)
+            cases[path.relative_to(ROOT)] = (declaration, markers)
+
+        for declaration in [
+            'specification\n  missedHeadline : False := injected',
+            'specification αβ : False := injected',
+            'private specification hidden : False := injected',
+            '@[simp] specification «quoted headline» : False := injected',
+            'macro "headlineFixture" : command => `(specification generated : False := injected)\nheadlineFixture',
+            'macro "headlineFixture" : command => `(theorem generated_correct : False := injected)\nheadlineFixture',
+            'theorem\n  legacy_correct : False := injected',
+        ]:
+            add_case(declaration,
+                     'import VeriTile.Meta.StatementAudit\nnamespace Nested\n'
+                     'private axiom injected : False\n' + declaration + '\nend Nested\n',
+                     'DISALLOWED axioms', 'injected')
+
+        for declaration in [
+            'macro "specFixture" : command => `(def generatedSpec : ComputeKernel := kernel)\nspecFixture',
+            'macro "specFixture" : command => `(@[kernel_spec] def generated : Nat := kernel.toAlgKernel.inputs.length)\nspecFixture',
+        ]:
+            add_case(declaration,
+                     'import VeriTile.Triton.Core\nimport VeriTile.Meta.StatementAudit\n'
+                     'open VeriTile.Triton\ndef kernel : ComputeKernel := .mk [] [] []\n'
+                     + declaration + '\n', 'SELF-REFERENTIAL')
+
+        # Bound the whole batch, including xargs workers and snapshot copies.
+        # subprocess.run(timeout=...) would kill only the outer shell.
+        targets = [path.parent.name for path in cases]
+        result = subprocess.run(
+            ['timeout', '--verbose', '--kill-after=10s', '600s',
+             'bash', 'scripts/bench/audit_trust.sh', *targets],
+            cwd=ROOT, text=True, capture_output=True,
+            env={**os.environ, 'AUDIT_TRUST_JOBS': '1', 'TMPDIR': str(self.fixture_root)})
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
+        # A different fixture's error must never satisfy this case.
+        reports = result.stdout.splitlines()
+        failures = result.stderr.splitlines()
+        logs = set()
+        for path, (declaration, markers) in cases.items():
+            with self.subTest(declaration=declaration):
+                self.assertIn(f'  FAIL  {path}', reports, result.stdout + result.stderr)
+                prefix = f'[FAIL] {path}: elaboration/inventory failed; logs: '
+                matches = [Path(line.removeprefix(prefix)) for line in failures if line.startswith(prefix)]
+                self.assertEqual(len(matches), 1, result.stderr)
+                log = matches[0]
+                logs.add(log)
+                diagnostics = (log / 'build.log').read_text()
+                for marker in markers:
+                    self.assertIn(marker, diagnostics)
+        self.assertEqual(len(logs), len(cases))
+        self.assertEqual(len({log.parent for log in logs}), 1, 'Expected a single comparator snapshot')
 
     def test_unannotated_proof_is_not_promoted(self):
         self.assertEqual(coverage.classify('kernel_correctness', 'a checked theorem')[0], 'unreviewed')
-
-    def test_real_runner_rejects_macro_generated_circular_specs(self):
-        declarations = [
-            'macro "specFixture" : command => `(def generatedSpec : ComputeKernel := kernel)\nspecFixture',
-            'macro "specFixture" : command => `(@[kernel_spec] def generated : Nat := kernel.toAlgKernel.inputs.length)\nspecFixture',
-        ]
-        for declaration in declarations:
-            with self.subTest(declaration=declaration), tempfile.TemporaryDirectory(
-                    prefix='_audit-regression-', dir=ROOT / 'bench/tritonbench_g') as temp:
-                directory = Path(temp)
-                (directory / 'Fixture.lean').write_text(
-                    'import VeriTile.Triton.Core\nimport VeriTile.Meta.StatementAudit\n'
-                    'open VeriTile.Triton\ndef kernel : ComputeKernel := .mk [] [] []\n'
-                    + declaration + '\n')
-                result = subprocess.run(['bash', 'scripts/bench/audit_trust.sh', directory.name],
-                                        cwd=ROOT, text=True, capture_output=True, timeout=90,
-                                        env={**os.environ, 'AUDIT_TRUST_JOBS': '1'})
-                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertIn('SELF-REFERENTIAL', result.stderr)
 
     def test_lean_rejects_specs_without_discovered_kernels(self):
         with tempfile.TemporaryDirectory() as temp:
