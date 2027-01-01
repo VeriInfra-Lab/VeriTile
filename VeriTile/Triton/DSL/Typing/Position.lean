@@ -59,6 +59,15 @@ def start (ctx : Context) (names : List (Name × Family Slot)) (statements : Lis
 private def always? {α} (x : Family α) (error? : α → Option Failure) : Option Failure :=
   if x.any fun a => (error? a).isNone then none else x.results[0]?.bind error?
 
+/-- The state with the types of the names only. What the walk keeps to decide whether the kernel is accepted, where a value comes
+from and what it must not be used for, does not change a type, but makes the tables of a long kernel large. -/
+private def typesOnly (s : TypeState) : TypeState :=
+  let plain : Slot → Slot
+    | .held value _ => .held value
+    | other => other
+  { s with names := s.names.foldl (init := s.names) fun names name slot =>
+      if slot.any fun one => one != plain one then names.insert name (slot.map plain) else names }
+
 /-- The visit of `st`, which has this view and assigns the names `written`. -/
 def visitView (p : Position) (st : TSyntax `tritonStmt) (view : Except Reject StmtView) (written : List Name) : Visited :=
   let unknown (reason : String) (s : TypeState) : Position :=
@@ -74,14 +83,48 @@ def visitView (p : Position) (st : TSyntax `tritonStmt) (view : Except Reject St
       -- An error in some cases means that the kernel does not come to later statements there. The kernel
       -- itself has no error in all cases, so such a one is about a form that the lowering wrote.
       let (always, partly) := after.failures.partition fun x => (always? x id).isSome
-      let state := { after with starts := [], failures := p.state.failures ++ partly }
+      let state := typesOnly { after with starts := [], failures := p.state.failures ++ partly }
       match always.findSome? (always? · id) with
       | some failure => { after := .ok (unknown s!"the walk has an error for a statement before: {failure.error.message}" state), starts }
       | none => { after := .ok { p with state, untyped := written.foldl (·.erase ·) p.untyped }, starts }
 
-def visit (p : Position) (st : TSyntax `tritonStmt) (written : List Name) : Visited :=
+private def computeVisit (p : Position) (st : TSyntax `tritonStmt) (written : List Name) : Visited :=
   let st : TSyntax `tritonStmt := ⟨withoutNotes st.raw⟩
   p.visitView st (viewStmt st p.ctx.descriptors) written
+
+/-- A number that is the same for two statements with the same text. -/
+private partial def textHash : Syntax → UInt64
+  | .node _ kind args => args.foldl (fun found arg => mixHash found (textHash arg)) (hash kind)
+  | .atom _ text => hash text
+  | .ident _ _ name _ => hash name
+  | .missing => 7
+
+/-- What is known of the statements that follow one position, by their text. -/
+private structure KnownVisits where
+  position : Position
+  visits : Std.HashMap UInt64 (Syntax × List Name × Visited) := {}
+
+/-- The positions whose statements were visited last, the newest first. -/
+private initialize lastVisits : IO.Ref (List KnownVisits) ← IO.mkRef []
+
+private unsafe def keptVisitImpl (p : Position) (text : Syntax) (written : List Name) (compute : Unit → Visited) : Visited := unsafeBaseIO do
+  let known ← lastVisits.get
+  let (here, others) := known.partition fun known => ptrAddrUnsafe known.position == ptrAddrUnsafe p
+  let here := here.head?.getD { position := p }
+  let key := textHash text
+  if let some (other, names, visited) := here.visits[key]? then
+    if names == written && other.structEq text then return visited
+  let visited := compute ()
+  lastVisits.set ({ here with visits := here.visits.insert key (text, written, visited) } :: others.take 63)
+  return visited
+
+/-- `compute ()`, which is the visit of `text`. The lowering tries a statement more than once, so the last visits are kept. -/
+@[implemented_by keptVisitImpl]
+private def keptVisit (_p : Position) (_text : Syntax) (_written : List Name) (compute : Unit → Visited) : Visited := compute ()
+
+/-- The visit of a statement. -/
+def visit (p : Position) (st : TSyntax `tritonStmt) (written : List Name) : Visited :=
+  p.keptVisit st.raw written fun _ => computeVisit p st written
 
 /-- The starts that say something of their own. -/
 private def distinct (starts : List Start) : List Start :=
@@ -96,12 +139,11 @@ def visitNumber : Name := `«visit of the loop»
 
 local instance : BEq TypeState := ⟨TypeState.sameNames⟩
 
-/-- The start of the suite `part` of a visited statement. -/
-def suite (p : Position) (visited : Visited) (place : Syntax) (part : Nat) : Position? :=
+private def computeSuite (p : Position) (visited : Visited) (place : Syntax) (part : Nat) : Position? :=
   match distinct (visited.starts.filter (·.part == part)) with
   | [] => .error "Triton does not visit this suite"
   | first :: rest =>
-      let state (s : Start) : TypeState := { names := s.names, control := s.control, returned := s.returned }
+      let state (s : Start) : TypeState := typesOnly { names := s.names, control := s.control, returned := s.returned }
       let states := rest.zipIdx.foldl (init := Family.one (state first)) fun states (s, i) =>
         Family.ofCondition (.between (.name visitNumber .natural) (some (i + 1)) (some (i + 1))) (.one (state s)) states
       let facts := if rest.all (·.facts == first.facts) then first.facts else p.facts
@@ -110,28 +152,90 @@ def suite (p : Position) (visited : Visited) (place : Syntax) (part : Nat) : Pos
         facts
         state := { TypeState.combine states facts place with failures := p.state.failures } }
 
+/-- The suites asked last, by the visit and the part. -/
+private initialize lastSuites : IO.Ref (List (Visited × Nat × Position?)) ← IO.mkRef []
+
+private unsafe def suiteImpl (p : Position) (visited : Visited) (place : Syntax) (part : Nat) : Position? := unsafeBaseIO do
+  let known ← lastSuites.get
+  if let some (_, _, start) := known.find? fun (other, n, _) => n == part && ptrAddrUnsafe other == ptrAddrUnsafe visited then return start
+  let start := computeSuite p visited place part
+  lastSuites.set ((visited, part, start) :: known.take 63)
+  return start
+
+/-- The start of the suite `part` of a statement visited from `p`. It is the same position each time. -/
+@[implemented_by suiteImpl]
+def suite (p : Position) (visited : Visited) (place : Syntax) (part : Nat) : Position? := computeSuite p visited place part
+
 /-- The start of the arm of an `if` with this condition. -/
 def under (p : Position) (condition : Node) (holds : Bool) : Position? :=
-  p.suite (p.visitView ⟨condition.raw⟩ (.ok (.branch [(condition, #[])] #[])) []) condition.raw (Visited.arm holds)
+  let visited := p.keptVisit condition.raw [] fun _ => p.visitView ⟨condition.raw⟩ (.ok (.branch [(condition, #[])] #[])) []
+  p.suite visited condition.raw (Visited.arm holds)
 
 /-- What `typeOf` says: the type in each case, or why there is no type in any case. A case with an error is
 one in which Triton does not come here, or rejects the expression. -/
 abbrev Answer := Except String (Result TTy)
 
-/-- The type of `e`. -/
-def typeOf (p : Position) (e : Node) : Answer :=
-  let e : Node := ⟨withoutNotes e.raw⟩
-  let type := (typeExpr p.ctx p.state p.facts e).map (facts := p.facts) fun | .ok x => .ok x.type | .error f => .error f
-  let type : Result TTy := p.state.failures.foldl (init := type) fun type failure =>
+/-- The type of `e`, also in the cases in which Triton does not come here. -/
+private def typeAnywhere (p : Position) (e : Node) : Result TTy :=
+  (typeExpr p.ctx p.state p.facts ⟨withoutNotes e.raw⟩).map (facts := p.facts) fun | .ok x => .ok x.type | .error f => .error f
+
+/-- `types` with an error in the cases of the `failures`, in which Triton does not come here. -/
+private def withoutFailures (p : Position) (failures : List Failures) (types : Result TTy) : Result TTy :=
+  failures.foldl (init := types) fun types failure =>
     failure.bind (facts := p.facts) fun facts => fun
       | some f => .one (.error f)
-      | none => type.restrict facts
+      | none => types.restrict facts
+
+/-- The type of `e`. -/
+def typeOf (p : Position) (e : Node) : Answer :=
+  let type := p.typeAnywhere e
+  let type := p.withoutFailures p.state.failures type
   match always? type fun | .ok _ => none | .error f => some f with
   | none => .ok type
   | some f => .error <| match f.unbound.bind p.untyped.find? with
       | some reason => reason
       | none => if isMissing f.error then s!"a form that the walk does not know: {f.error.message}"
           else s!"the walk has an error here: {f.error.message}"
+
+private def one? (types : Result TTy) : Option TTy := do
+  let type :: rest := types.results.toList.filterMap (·.toOption) | none
+  if rest.all (·.describe == type.describe) then some type else none
+
+private def computeOneType? (p : Position) (e : Node) : Option TTy :=
+  let types := p.typeAnywhere e
+  one? types <|> do
+    guard (types.size ≤ 200)
+    let questions := types.nodes.map (·.question)
+    let failures := p.state.failures.filter fun failure => failure.nodes.any fun node => questions.any node.question.related
+    guard !failures.isEmpty
+    let left := types.leaves.filter fun (facts, type) => type.isOk && !failures.any fun failure => (failure.restrict facts).all (·.isSome)
+    let (_, .ok type) :: rest := left | none
+    guard <| rest.all fun (_, other) => other.toOption.any (·.describe == type.describe)
+    return type
+
+/-- The answers for the expressions of one position, by the address of the expression, which is kept with its answer. -/
+private structure Known where
+  position : Position
+  answers : Std.HashMap USize (Node × Option TTy) := {}
+
+/-- The answers for the positions asked last, the newest first. -/
+private initialize lastKnown : IO.Ref (List Known) ← IO.mkRef []
+
+private unsafe def oneTypeOfImpl? (p : Position) (e : Node) : Option TTy := unsafeBaseIO do
+  let known ← lastKnown.get
+  let (here, others) := known.partition fun known => ptrAddrUnsafe known.position == ptrAddrUnsafe p
+  let here := here.head?.getD { position := p }
+  let address := ptrAddrUnsafe e
+  if let some (_, answer) := here.answers[address]? then return answer
+  let answer := computeOneType? p e
+  lastKnown.set ({ here with answers := here.answers.insert address (e, answer) } :: others.take 7)
+  return answer
+
+/-- The one type that `e` has in every case in which Triton comes to it. `none` where it has several, or the walk has no
+answer. Of the cases in which Triton does not come here, only those count that ask what the type asks: there may be many, and each has
+constants of its own. The lowering asks for the same expression many times, so the last answers are kept. -/
+@[implemented_by oneTypeOfImpl?]
+def oneTypeOf? (p : Position) (e : Node) : Option TTy := computeOneType? p e
 
 end Position
 

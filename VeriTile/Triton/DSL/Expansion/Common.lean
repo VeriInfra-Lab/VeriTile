@@ -1750,8 +1750,16 @@ partial def integerTypeIn (env : Env) (bareLoad : Option IntegerType) :
           integerTypeIn env bareLoad ⟨raw[0]⟩
         else none
 
-/-- `integerTypeIn`, noted for a report. -/
+/-- The integer type of `e`. Where it differs with the constexprs, or the walk has no answer, it is that of
+`integerTypeIn`, noted for a report. -/
 def integerTypeOf (env : Env) (bareLoad : Option IntegerType) (e : TSyntax `tritonExpr) : Option IntegerType :=
+  if let some type := env.oneTypeOf? e then
+    match type with
+    | .tensor .int1 | .py (.bool _) => some .bool
+    | .tensor (.int signed width) => some (.tensor signed width.bits)
+    | .py (.int _) => some .python
+    | _ => none
+  else
   let type? := integerTypeIn env bareLoad e
   let text (_ : Unit) : Option String := type?.map fun
     | .bool => "int1"

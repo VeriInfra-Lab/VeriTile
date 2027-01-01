@@ -569,12 +569,9 @@ namespace Env
 def typeOf (env : Env) (e : TSyntax `tritonExpr) : Walk.Position.Answer := do
   (← env.types.get).typeOf e
 
-/-- The one type that `e` has in every case in which Triton comes to it. `none` where it has several, or the walk has no
-answer. -/
-def oneTypeOf? (env : Env) (e : TSyntax `tritonExpr) : Option Types.TTy := do
-  let .ok types := env.typeOf e | none
-  let type :: rest := types.results.toList.filterMap (·.toOption) | none
-  if rest.all (·.describe == type.describe) then some type else none
+/-- The one type of `e`, if it has one in every case in which Triton comes to it. -/
+def oneTypeOf? (env : Env) (e : TSyntax `tritonExpr) : Option Types.TTy :=
+  env.types.get.toOption.bind (·.oneTypeOf? e)
 
 /-- `value`, which rests on a guess about the type of `e`: `text` for a reader, `agrees` for the types it is right for. -/
 @[inline] def guessed {α : Type} (env : Env) (kind : String) (e : TSyntax `tritonExpr) (text : Unit → Option String)

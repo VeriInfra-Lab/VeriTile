@@ -2187,7 +2187,8 @@ partial def requireIntegerType (env : Env) (stx : TSyntax `tritonExpr) (out : EO
     | DInfo.int | DInfo.int8 | DInfo.int32 | DInfo.nat => Bool.true
     | _ => Bool.false
   if carrier then
-    if (integerType? env stx).isNone then
+    -- A name that the walk knows as something else gets its own message where it is used.
+    if (integerType? env stx).isNone && (env.oneTypeOf? stx).isNone then
       Macro.throwErrorAt stx s!"the DSL does not know the integer type of `{ErrorText.shown stx.raw}`; convert it with `tl.cast(x, dtype)`"
     -- The operands are integers: a value read through a pointer whose
     -- element type nothing names is int32 here.
