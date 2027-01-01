@@ -130,6 +130,18 @@ partial def expandMinReturnIndices (env : Env) (valueName indexName : TSyntax `i
              ComputeStmt.assign $idt $ish $indexLit $indexExpr]),
     env', value.computeTerm.isSome || index.computeTerm.isSome)
 
+/-- The Python integer `e` for a register of natural or of signed numbers. A negative number has no
+value in a register of natural ones. -/
+def pythonRegisterValue (env : Env) (isNatural : Bool) (e : TSyntax `tritonExpr) : MacroM (TSyntax `term) := do
+  let e : TSyntax `tritonExpr := ⟨← resolveIndices env e⟩
+  let some number ← pythonNumber? env e
+    | Macro.throwErrorAt e "the DSL cannot compute this as a Python integer; use another name for the index of one of the loops"
+  match isNatural, number.dtype == .nat with
+  | Bool.true, Bool.true | Bool.false, Bool.false => return number.term
+  | Bool.false, Bool.true => `(Op.castNatToInt $number.term)
+  | Bool.true, Bool.false => `(Op.castIntToNat (Op.intRequire
+      (Op.ge ComparableDType.int Broadcast.nil $number.term (Op.constInt 0)) $number.term))
+
 /-- What a statement expands to: the statement of the exact semantics, that of
 the rounded one, the variables after it, and whether it computes a rounded
 value. -/

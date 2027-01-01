@@ -1072,7 +1072,7 @@ def viewStmt (s : TSyntax `tritonStmt) (descriptors : List Name := []) : Except 
   match tokens with
   | [] | [.word "pass" _] | [.word ";" _] => return .nothing
   | .word "tl.evaluated" _ :: value => return .evaluate (cut value)
-  | .word "tl.call_signature" _ :: _ | .word "tl.ports" _ :: _ => return .nothing
+  | .word "tl.call_signature" _ :: _ | .word "tl.ports" _ :: _ | [.word "tl.__python_indices" _] => return .nothing
   | .word "tl.region" _ :: rest =>
       return .pointers (← (commaParts rest).mapM fun
         | .name n _ :: .word "=" _ :: type => return (n, ← typeOf type)

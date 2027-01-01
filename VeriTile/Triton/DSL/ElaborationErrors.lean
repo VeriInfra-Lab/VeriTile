@@ -83,6 +83,9 @@ private def explanation? (assigned onSomePath unread arguments : List Name) (isI
     -- The register of a load inside a larger expression.
     if spelled.startsWith "__veritile_load_" then
       return "a loaded value stands here, and a length, a shape or a count needs a constexpr"
+    if let some index := ErrorText.reusedIndex? spelled then
+      return s!"`{index}` is the index of a loop inside another loop with the same index name, and the DSL needs its number here when it \
+        reads the kernel, which is not one number for all constants and iterations; use another name for one of the indices"
     -- Any other value that a pass gave a name.
     if (name.getRoot.toString.startsWith "__") && name.isAtomic then
       return "a value that is known only when the kernel runs stands here, and a length, a shape or a count needs a constexpr"

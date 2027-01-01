@@ -41,6 +41,15 @@ structure Context where
   optional : Bool := Bool.false
   /-- A walk whose tables take more than this stops (`TypeState.work`), and says nothing of the kernel then. -/
   largestWork : Option Nat := none
+  /-- The kernel reuses the index name of a loop around it. The numbers that such a name has may be new ones in each
+  visit of each loop, and nests of such loops multiply them, so there are more limits for them (`Context.stops`). -/
+  reusesIndex : Bool := Bool.false
+
+/-- The walk stops with these tables. Each new table with errors is compared with all of them, and one operation on
+two names may multiply their tables. `TypeState.work` has neither. -/
+def Context.stops (ctx : Context) (s : TypeState) : Bool :=
+  ctx.largestWork.any (· < s.work) ||
+    ctx.reusesIndex && (s.failures.length > 160 || s.names.any fun _ slot => slot.size > 100)
 
 /-! ## Errors -/
 
@@ -926,7 +935,7 @@ partial def branches (ctx : Context) (facts : Facts) (s : TypeState) (arms : Lis
 partial def visitAll (ctx : Context) (facts : Facts) (s : TypeState) (statements : List (TSyntax `tritonStmt)) : TypeState :=
   let isReturn (st : TSyntax `tritonStmt × Except Reject StmtView) : Bool := st.2 matches .ok (.return_ _)
   let step (s : TypeState) (st : TSyntax `tritonStmt × Except Reject StmtView) : Id TypeState :=
-    if ctx.largestWork.any (· < s.work) then s else match st with
+    if ctx.stops s then s else match st with
     | (st, .error error) => s.check (α := Unit) facts (.one (.error { error, place := st.raw }))
     | (st, .ok view) => visit ctx facts s st view
   Types.statements isReturn step s (statements.map fun st => (st, viewStmt st ctx.descriptors))

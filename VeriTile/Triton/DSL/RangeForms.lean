@@ -64,6 +64,17 @@ syntax "tl.static_range " ident " in " &"ascending " "$(" term ")" ", " "$(" ter
 syntax "tl.static_range " ident " in " &"descending " "$(" term ")" ", " "$(" term ")" ", " "$(" term ")"
   " { " tritonStmt* " }" : tritonStmt
 
+/-- The mark of a kernel in which a loop reuses the index name of a loop around it, if one of the two is a
+`tl.static_range` loop (`SourceBinding.markReusedIndices`). `Typing/PythonNames.lean` gives each index name of
+such a kernel a register for its Python integer. -/
+syntax (name := tritonPythonIndices) "tl.__python_indices" : tritonStmt
+/-- From here on the register `name` holds this natural number, a Python integer. -/
+syntax "tl.__python " ident " = " tritonExpr : tritonStmt
+/-- The same for an integer that may be negative. -/
+syntax "tl.__python_signed " ident " = " tritonExpr : tritonStmt
+/-- A loop from 0 to below a Python integer, which may be negative, with this step. -/
+syntax "tl.__python_range " ident " in " "(" tritonExpr ", " num ")" " { " tritonStmt* " }" : tritonStmt
+
 namespace RangeForms
 
 /-- A `tl.static_range` operand: an integer literal, or a natural constant
@@ -232,12 +243,28 @@ private partial def fixCounts (name : Name) (value : Int) (raw : Syntax) : Macro
     unless args[i]!.isIdent do out := out.set! i (← foldPythonLiterals (← replaceIndex name value args[i]!))
   return raw.setArgs out
 
+def isMark (raw : Syntax) : Bool := raw.isOfKind ``tritonPythonIndices
+
+/-- The names of the indices of the `tl.static_range` loops in `raw`, also of those that a pass wrote out. -/
+partial def indexNames (raw : Syntax) : List Name :=
+  let own := if let some (i, _) := staticLoop? raw then [i.getId]
+    else if raw.getNumArgs > 1 && raw[0].isAtom && raw[0].getAtomVal.trimAscii.toString == "tl.static_range" then [raw[1].getId]
+    else if raw.getNumArgs == 3 && raw[0].isIdent && isPythonIndexLiteral raw[2] then [raw[0].getId] else []
+  own ++ raw.getArgs.toList.flatMap indexNames
+
 /-- Rewrite one node. A statement may become several, so a statement list is
-rebuilt from what each of its statements returns. -/
-partial def rewrite (raw : Syntax) : MacroM (Array Syntax) := withRef raw do
+rebuilt from what each of its statements returns. In a kernel with the mark, `followed` are the index names:
+the number of one may be known only when the kernel runs, so a range that reads it stays an expression. -/
+partial def rewrite (raw : Syntax) (followed : List Name := []) : MacroM (Array Syntax) := withRef raw do
   let .node info kind args := raw | return #[raw]
   if let some (i, bounds, body) := staticLoop? raw then
-    if body.any (countReads i.getId ·.raw) then
+    if bounds.any fun bound => followed.any (reads · bound.raw) then
+      let args ← args.mapIdxM fun k arg => do
+        if k > 0 && args[k-1]!.isAtom && args[k-1]!.getAtomVal.trimAscii.toString == "{" then
+          return arg.setArgs (← arg.getArgs.mapM (rewrite · followed)).flatten
+        else return arg
+      return #[.node info kind args]
+    if body.any (countReads i.getId ·.raw) && followed.isEmpty then
       let some values ← staticValues? bounds
         | Macro.throwErrorAt raw "tl.static_range: the count of an inner loop reads this index, so this loop is \
             written out when the kernel is read, and its own count must be a number: the DSL does not support \
@@ -252,11 +279,11 @@ partial def rewrite (raw : Syntax) : MacroM (Array Syntax) := withRef raw do
       return out
   if kind == nullKind then
     let mut out := #[]
-    for arg in args do out := out ++ (← rewrite arg)
+    for arg in args do out := out ++ (← rewrite arg followed)
     return #[.node info kind out]
   let mut inner := #[]
   for arg in args do
-    let parts ← rewrite arg
+    let parts ← rewrite arg followed
     inner := inner.push (if h : parts.size = 1 then parts[0] else mkNullNode parts)
   let next : TSyntax `tritonStmt := ⟨.node info kind inner⟩
   match next with
@@ -286,7 +313,7 @@ partial def rewrite (raw : Syntax) : MacroM (Array Syntax) := withRef raw do
 any other pass reads the body. -/
 @[macro tritonBlock]
 def rewriteBlock : Macro := fun source => do
-  let prepared ← rewrite source
+  let prepared ← rewrite source (if (source.find? isMark).isSome then (indexNames source).eraseDups else [])
   let prepared := if h : prepared.size = 1 then prepared[0] else source
   if prepared == source then Macro.throwUnsupported
   return prepared

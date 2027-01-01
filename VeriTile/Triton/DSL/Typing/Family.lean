@@ -39,6 +39,30 @@ def readsIndex (index : Lean.Name) : PyExpr → Bool
   | .neg a | .invert a | .not a | .toFloat a => a.readsIndex index
   | .binary _ a b | .compare _ a b | .extremum _ a b => a.readsIndex index || b.readsIndex index
 
+/-- The number of `carried`. No name of a kernel begins so. -/
+private def isCarriedName : Lean.Name → Bool
+  | .str front text => text == "__carried" || isCarriedName front
+  | .num front _ => isCarriedName front
+  | .anonymous => false
+
+/-- Some loop in the expression has a range that reads the index of the same loop: a visit of it began
+with the number that the visit before left, as in `for g in tl.static_range(m):` around
+`for h in tl.static_range(h):`. -/
+def readsItself : PyExpr → Bool
+  | .index loop start stop step =>
+      isCarriedName loop || start.readsIndex loop || stop.readsIndex loop || step.readsIndex loop ||
+        start.readsItself || stop.readsItself || step.readsItself
+  | .name .. | .bool _ | .int _ | .float _ | .string _ => false
+  | .neg a | .invert a | .not a | .toFloat a => a.readsItself
+  | .binary _ a b | .compare _ a b | .extremum _ a b => a.readsItself || b.readsItself
+
+/-- A number that `name` has after some visit of the body of the loop `index`, with no more said about it.
+A number that each visit computes from the one before would never be the same for two visits. -/
+def carried (index name : Lean.Name) (e : PyExpr) : PyExpr :=
+  let carried := Lean.Name.num (index ++ `__carried ++ name) 0
+  let unknown : PyExpr := .name carried .integer
+  .index carried (if e.nonneg then .int 0 else unknown) unknown (.int 1)
+
 /-- The last number of a loop with this range, if it has one. -/
 def lastIndex? (start stop step : PyExpr) : Option PyExpr := do
   let .int step := step | none

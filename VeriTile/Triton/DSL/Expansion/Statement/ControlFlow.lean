@@ -472,6 +472,16 @@ def expandLoop (site : StatementSite) (otherwise : MacroM StatementOut) : MacroM
       checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
       pure (← `(Stmt.forRange $nameLit $start $stop $step [$algBody,*]),
         ← `(ComputeStmt.forRange $nameLit $start $stop $step [$computeBody,*]), site.env, bodyHasCompute)
+  | `(tritonStmt| tl.__python_range $i:ident in ($stop:tritonExpr, $step:num) { $stmts:tritonStmt* }) => do
+      let nameLit ← identAsStr i
+      -- An empty range may end below zero.
+      let stop ← pythonRegisterValue site.env Bool.false stop
+      let stop ← `(Op.castIntToNat $stop)
+      let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.nat, SInfo.scalar, none) :: site.env)
+      let (algBody, computeBody, loopExitEnv, bodyHasCompute) ← site.expandStatements bodyEnv site.facts stmts.toList
+      checkLoopCarried (some i.getId.toString) bodyEnv loopExitEnv
+      pure (← `(Stmt.forRangeDyn $nameLit (Op.constNat 0) $stop (Op.constNat $step) [$algBody,*]),
+        ← `(ComputeStmt.forRangeDyn $nameLit (Op.constNat 0) $stop (Op.constNat $step) [$computeBody,*]), site.env, bodyHasCompute)
   | `(tritonStmt| tl.static_range $i:ident in ascending $($start:term), $($stop:term), $($step:term) { $stmts:tritonStmt* }) => do
       let nameLit ← identAsStr i
       let bodyEnv := markPythonIndex ((i.getId.toString, DInfo.int, SInfo.scalar, none) :: site.env)

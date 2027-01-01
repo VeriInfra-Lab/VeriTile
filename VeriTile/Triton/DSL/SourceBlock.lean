@@ -119,7 +119,7 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
   let parsed := BodyReader.ownForms own_modules% (← getEnv) (← BodyReader.read raw names)
   let `(lowered_triton { $stmts:tritonStmt* }) := parsed
     | throwErrorAt raw "expected a complete Triton body"
-  liftMacroM <| SourceBinding.rejectReusedIndices (stmts.toList.map (·.raw))
+  let stmts ← liftMacroM <| SourceBinding.markReusedIndices stmts
   let stmts : Array (TSyntax `tritonStmt) :=
     ((← liftMacroM <| SourceBinding.unrollAnnotated (stmts.toList.map (·.raw))).map (⟨·⟩)).toArray
   -- A scalar of the header is a run-time argument, not the Lean value of its name.
@@ -134,6 +134,8 @@ def elaborate (stx : Syntax) (build : Syntax → Array (TSyntax `tritonStmt) →
   let parameters := targets.filter fun name => (context.findFromUserName? name).any (!·.isImplementationDetail)
   withDefinitions (read.filter fun name => !names.contains name) do
   let scope ← SourceBinding.initial scalars targets read
+  let followed := if stmts.any (RangeForms.isMark ·.raw) then (stmts.toList.flatMap (RangeForms.indexNames ·.raw)).eraseDups else []
+  let scope := {scope with followed}
   let pointers := (← pointersInScope).map Name.mkSimple
   SourceBinding.checkFinishedIndices scalars (stmts.toList.map (·.raw))
   let start := arguments.map fun argument =>

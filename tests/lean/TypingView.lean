@@ -167,6 +167,13 @@ def withNames (stx : Syntax) : List Syntax :=
 /-- Forms that Triton 3.7.1 rejects whatever the arguments are. -/
 def rejectedForms : List String := ["tl.async_copy(x,x,x=tl.float32)", "tl.async_wait()", "tl.arange(x)"]
 
+/-- Forms that `Walk.pythonNames` writes after the walk. No walk sees them. -/
+def laterForms : List String := ["tl.__python", "tl.__python_signed", "tl.__python_range"]
+
+def isLater (stx : Syntax) : Bool := match stx with
+  | .node _ _ args => args[0]?.any fun | .atom _ text => laterForms.contains text.trimAscii.toString | _ => false
+  | _ => false
+
 def outcome {α} (view : Except Types.Reject α) : Option Types.Reject := match view with
   | .ok _ => none
   | .error r => some r
@@ -183,6 +190,7 @@ run_cmd do
       match parserExamples env (← getOptions) name with
       | .error e => wrong := wrong.push s!"{name}: no example, because of {e}"
       | .ok examples =>
+          if examples.usual[0]?.any isLater then continue
           let mut accepted := false
           let mut last := ""
           for example_ in #[examples.usual] ++ examples.others do

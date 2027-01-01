@@ -191,7 +191,7 @@ partial def lengthText (length : Syntax) : String :=
   let inner := outerNat length
   match inner with
   | .atom _ text => text.trimAscii.toString
-  | .ident _ _ name _ => name.eraseMacroScopes.toString
+  | .ident _ _ name _ => let text := name.eraseMacroScopes.toString; (ErrorText.reusedIndex? text).getD text
   | .node _ _ args =>
       let part (arg : Syntax) : String :=
         if arg.isOfKind ``Lean.Parser.Term.paren || arg.isOfKind ``Lean.Parser.Term.typeAscription then

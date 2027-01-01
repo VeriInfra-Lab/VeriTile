@@ -388,7 +388,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       let `(lowered_triton { $stmts:tritonStmt* }) := parsed
         | throwErrorAt raw "expected a complete Triton function body"
       let stmts := withoutTerminalReturn stmts
-      liftMacroM <| SourceBinding.rejectReusedIndices (stmts.toList.map (·.raw))
+      let stmts ← liftMacroM <| SourceBinding.markReusedIndices stmts
       let profile ← elabTermEnsuringType profile (mkConst ``Triton.CallSignature)
       let profile ← instantiateMVars profile
       if let some discriminator ← finitePointerDiscriminator? profile then
@@ -460,7 +460,8 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
         return (← whnfR (← instantiateMVars decl.type)).isConstOf ``Bool
       let scope ← SourceBinding.initial runtime changed (changed ++ flags)
       let pointerNames := (pointers.map Prod.fst ++ floatingPointers.map Prod.fst).map Name.mkSimple
-      let scope := {scope with pointers := pointerNames}
+      let followed := if stmts.any (RangeForms.isMark ·.raw) then (stmts.toList.flatMap (RangeForms.indexNames ·.raw)).eraseDups else []
+      let scope := {scope with pointers := pointerNames, followed}
       SourceBinding.checkFinishedIndices runtime (stmts.toList.map (·.raw))
       let start := pointers.map (fun (name, type) => (Name.mkSimple name, (LoopCarries.signatureType? (dtypeText type)).map ("*" ++ ·))) ++
         floatingPointers.map (fun (name, _) => (Name.mkSimple name, none)) ++
@@ -474,7 +475,7 @@ private partial def elaborateCall (profile : TSyntax `term) (raw : Syntax)
       SourceBinding.withHidden [] hidden do
       -- `tl.range` and the multi-argument `tl.static_range` become the loop
       -- forms the source passes below read.
-      let ranged ← liftMacroM (RangeForms.rewrite (mkNullNode bound))
+      let ranged ← liftMacroM (RangeForms.rewrite (mkNullNode bound) followed)
       let stmts : Array (TSyntax `tritonStmt) := (ranged[0]?.getD (mkNullNode bound)).getArgs.map (⟨·⟩)
       let selfCast (name : Name) (st : TSyntax `tritonStmt) : Bool := argumentSignedCast? st.raw == some name
       let reassigned := scalars.filterMap fun (name, kind) =>
