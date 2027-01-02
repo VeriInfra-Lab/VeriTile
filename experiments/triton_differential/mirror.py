@@ -1,7 +1,7 @@
 """Evaluates a dumped kernel expansion the way `execR (.triton R)` does
 (VeriTile/Triton/Float/EvalOpR.lean, StepR.lean): integers are exact
 mathematical integers that `natFit`/`intFit` bring back into their type."""
-import re, itertools
+import re, itertools, operator
 from fractions import Fraction
 class NoValue(Exception): pass          # the model gives the program no value
 class Unsupported(Exception): pass      # this evaluator does not cover the operation
@@ -29,7 +29,7 @@ def lst(x):
     while isinstance(x, list) and x[0] == 'List.cons': out.append(x[1]); x = x[2]
     return out
 def head(x): return x[0] if isinstance(x, list) else x
-def num(x, args=None, *, real=False):
+def num(x, args=None, *, real=False, in_condition=False):
     if isinstance(x, str) and re.fullmatch(r'\d+', x): return int(x)
     h = head(x)
     if h == 'DSL.CallValue.integer32' or (isinstance(x, str) and x.startswith('$')):
@@ -37,10 +37,13 @@ def num(x, args=None, *, real=False):
         if args is None or name not in args: raise Unsupported('argument ' + name)
         return args[name]
     # Resolve parameters inside the expression, e.g. Int.toNat (- -↑n).
-    def child(i): return num(x[i], args, real=real)
+    def child(i): return num(x[i], args, real=real, in_condition=in_condition)
     # The dump omits the type argument of HDiv.hDiv. An integer cast starts
     # an integer subexpression even when its result is used as a real.
-    if h in ('Int.ofNat', 'Nat.cast', 'Int.cast', 'IntCast.intCast', 'NatCast.natCast'): return num(x[1], args)
+    if h in ('Int.ofNat', 'Nat.cast', 'Int.cast', 'IntCast.intCast', 'NatCast.natCast'): return num(x[1], args, in_condition=in_condition)
+    # Launch conditions use numeric 0/1 comparisons to correct Python
+    # floor division to a signed tensor quotient truncated toward zero.
+    if in_condition and h == 'ite': return child(2 if condition(x[1], args) else 3)
     if h == 'Int.toNat': return max(0, child(1))
     if h == 'Int.negSucc': return -child(1) - 1
     if h in ('Neg.neg', 'Int.neg'): return -child(1)
@@ -48,14 +51,43 @@ def num(x, args=None, *, real=False):
     if h == 'HMul.hMul': return child(1) * child(2)
     if h == 'HAdd.hAdd': return child(1) + child(2)
     if h == 'HSub.hSub': return child(1) - child(2)
+    if h in ('Int.fdiv', 'Int.fmod', 'HMod.hMod'):
+        # Lean's total operations inside a proposition. The proposition
+        # decides whether the source division can actually be evaluated.
+        a, b = child(1), child(2)
+        if h == 'Int.fdiv': return a // b if b else 0
+        return a % b if b else a
     if h == 'HDiv.hDiv':
         a, b = child(1), child(2)
+        if b == 0 and in_condition: return 0
         if b == 0: raise Unsupported('division by zero in a constant')
         return Fraction(a) / b if real else a // b
     if h == 'OfScientific.ofScientific':
         m, neg, e = child(1), x[2] == 'Bool.true', child(3)
         return Fraction(m, 10 ** e) if neg else Fraction(m * 10 ** e)
     raise Unsupported('number ' + str(x)[:60])
+
+# Op.constBool may contain the decision of a proposition about constexpr
+# arguments. Keep unknown propositions distinct from a false condition.
+COMPARISONS = {'Eq': operator.eq, 'Ne': operator.ne, 'LT.lt': operator.lt,
+               'LE.le': operator.le, 'GT.gt': operator.gt, 'GE.ge': operator.ge}
+
+def condition(x, args):
+    if x in ('Bool.true', 'True'): return True
+    if x in ('Bool.false', 'False'): return False
+    if isinstance(x, str) and x.startswith('$') and isinstance(args.get(x[1:]), bool):
+        return args[x[1:]]
+    h = head(x)
+    if h == 'Decidable.decide': return condition(x[1], args)
+    if h == 'Not': return not condition(x[1], args)
+    if h == 'And': return condition(x[1], args) and condition(x[2], args)
+    if h == 'Or': return condition(x[1], args) or condition(x[2], args)
+    if h in COMPARISONS:
+        def operand(v):
+            if v in ('Bool.true', 'Bool.false'): return condition(v, args)
+            return num(v, args, in_condition=True)
+        return COMPARISONS[h](operand(x[1]), operand(x[2]))
+    raise Unsupported('condition ' + str(x)[:60])
 
 class T:
     def __init__(s, shape, data): s.shape, s.data = tuple(shape), list(data)
@@ -202,7 +234,7 @@ class Machine:
             if h == 'ComputeExpr.compute': return s.ev(a[0])
             if h == 'ComputeOp.alg': return s.ev(a[-1])
             if h == 'ComputeOp.full':
-                v = s.ev(a[1]); sh = tuple(num(d) for d in lst(a[0]))
+                v = s.ev(a[1]); sh = tuple(s.n(d) for d in lst(a[0]))
                 return T(sh, [v.data[0]] * size(sh))
             if h == 'ComputeOp.load': return s.load(a[1], a[2], *a[3:4])
             if h == 'ComputeExpr.fma': return lift(lambda x, y, z: x * y + z, s.ev(a[3]), s.ev(a[4]), s.ev(a[5]))
@@ -232,7 +264,7 @@ class Machine:
             deltas = [num(d) for d in lst(a[1])] if op == 'advanceBlockPtr' else [s.ev(d).data[0] for d in lst(a[1])]
             if UNDEF in deltas: raise NoValue('undetermined advance')
             return T(ptrs.shape, [bp.advance(deltas) for bp in ptrs.data])
-        if op == 'constBool': return T((), [a[0] == 'Bool.true'])
+        if op == 'constBool': return T((), [condition(a[0], s.args)])
         if op == 'programId': return T((), [s.pid])
         if op == 'numPrograms': return T((), [s.nprog])
         if op == 'ref':
@@ -242,7 +274,7 @@ class Machine:
         if op == 'arange': return T((s.n(a[0]),), range(s.n(a[0])))
         if op in ('full', 'broadcast'):
             shape, e = (a[0], a[1]) if op == 'full' else (a[1], a[0])
-            v = s.ev(e); sh = tuple(num(d) for d in lst(shape))
+            v = s.ev(e); sh = tuple(s.n(d) for d in lst(shape))
             return T(sh, [v.data[0]] * size(sh))
         if op == 'withPrecision': return s.ev(a[2])
         if op == 'castFloat': return s.ev(a[2])
@@ -335,6 +367,10 @@ class Machine:
         if op == 'indexedMaxValue': return reduce_axis(s.ev(a[2]), axis(a[1]), False, max)
         if op == 'remap':
             f = a[1]
+            if head(f) == 'TileShape.flipPairIndex':
+                n = s.n(f[1])
+                if n < 2 or n & (n - 1): raise NoValue('invalid vector length for tl.flip')
+                return T((n // 2, 2), reversed(s.ev(a[2]).data))
             if head(f) != 'fun' or head(f[2]) != 'TileShape.flipIndex': raise Unsupported('remap ' + str(head(f[2]) if head(f) == 'fun' else f)[:40])
             return along(s.ev(a[2]), axis(f[2][2]), lambda vs: vs[::-1])
         if op == 'gather':
@@ -380,7 +416,7 @@ class Machine:
             t = s.ev(a[1]); ax = axis(a[0])
             return T(t.shape[:ax] + (1,) + t.shape[ax:], t.data)
         if op == 'reshape':
-            t = s.ev(a[1]); return T(tuple(num(d) for d in lst(a[0])), t.data)
+            t = s.ev(a[1]); return T(tuple(s.n(d) for d in lst(a[0])), t.data)
         if op in ('floatToInt', 'floatToNat'):
             w = s.n(a[2]); signed = op == 'floatToInt'
             lo, hi = (-2 ** (w - 1), 2 ** (w - 1) - 1) if signed else (0, 2 ** w - 1)
@@ -423,17 +459,17 @@ class Machine:
         if h == 'ComputeStmt.assign':
             s.regs[a[2].strip('"')] = s.ev(a[3])
         elif h == 'ComputeStmt.store':
-            shape = tuple(num(d) for d in lst(a[1])); v = s.ev(a[3])
+            shape = tuple(s.n(d) for d in lst(a[1])); v = s.ev(a[3])
             for ix, region, off in list(s.lanes(a[2], a[4], shape)): s.write(region, off, bget(v, shape, ix))
         elif h == 'ComputeStmt.atomicAdd':
-            shape = tuple(num(d) for d in lst(a[1])); v = s.ev(a[3])
+            shape = tuple(s.n(d) for d in lst(a[1])); v = s.ev(a[3])
             width = check(a[5][1]) if head(a[5]) == 'Option.some' else None
             for ix, region, off in list(s.lanes(a[2], a[4], shape)):
                 new = s.mem[region][s.cell(region, off)] + bget(v, shape, ix)
                 if width is not None: new = wrap(width[0], width[1], new)
                 s.write(region, off, new)
         elif h == 'ComputeStmt.atomicRMW':
-            kind = a[0].split('.')[-1]; shape = tuple(num(d) for d in lst(a[2])); dtype = a[1].split('.')[-1]
+            kind = a[0].split('.')[-1]; shape = tuple(s.n(d) for d in lst(a[2])); dtype = a[1].split('.')[-1]
             v = s.ev(a[4]); extra = s.ev(a[5][1]) if head(a[5]) == 'Option.some' else None
             dest = a[7][1].strip('"') if head(a[7]) == 'Option.some' else None
             seen = [UNDEF] * size(shape)
@@ -453,8 +489,9 @@ class Machine:
         elif h == 'ComputeStmt.forLoop':
             for k in range(s.n(a[1])):
                 s.regs[a[0].strip('"')] = T((), [k]); s.run(lst(a[2]))
-        elif h in ('ComputeStmt.forRangeDyn', 'ComputeStmt.forRangeInt'):
-            start, stop, stepv = (s.ev(a[k]).data[0] for k in (1, 2, 3))
+        elif h in ('ComputeStmt.forRange', 'ComputeStmt.forRangeDyn', 'ComputeStmt.forRangeInt'):
+            bound = s.n if h == 'ComputeStmt.forRange' else lambda x: s.ev(x).data[0]
+            start, stop, stepv = map(bound, a[1:4])
             if UNDEF in (start, stop, stepv): raise NoValue('undetermined loop bound')
             s.loop_ends(start, stop, stepv); cur = start; guard = 0
             while cur < stop:

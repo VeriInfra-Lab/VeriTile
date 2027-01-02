@@ -23,19 +23,27 @@ uses the value. `constexpr` as in `Types.Held`. `written`: the part of the kerne
 visited has assigned the name. -/
 inductive Slot where
   | unbound
-  | held (type : TTy) (constexpr written limit : Bool)
+  | held (type : TTy) (constexpr written limit : Bool) (folded : TensorConst := .runtime)
 
 def Slot.isWritten : Slot → Bool
   | .unbound => false
-  | .held _ _ w _ => w
+  | .held _ _ w _ _ => w
 
 def Slot.clear : Slot → Slot
-  | .held t c _ l => .held t c false l
+  | .held t c _ l n => .held t c false l n
   | s => s
+
+/-- Clear the write flag as for any branch. A repeated test also
+determines which constant reached this arm. -/
+def Slot.enterArm (test : Option Nat) (truth : Bool) : Slot → Slot
+  | .held t c _ l k => .held t c false l (match test with
+      | some i => k.inArm i truth
+      | none => k)
+  | .unbound => .unbound
 
 /-- `after` is what an arm made of `before`. -/
 def Slot.restore (before after : Slot) : Slot := match after with
-  | .held t c w l => .held t c (w || before.isWritten) l
+  | .held t c w l n => .held t c (w || before.isWritten) l n
   | s => s
 
 /-! ### Names of indices in a value -/
@@ -68,18 +76,24 @@ def freeNum (i : Lean.Name) : PyNum → Bool
   | .bool (.unknown a) | .int (.unknown a) | .float (.unknown a) => free i a
   | _ => true
 
-/-- Only a number that a name holds itself may have an index in it; a tuple has tensors. -/
+/-- The index can occur in a Python number or in the source of a converted integer. -/
 def Slot.replace (i : Lean.Name) (e : PyExpr) : Slot → Slot
-  | .held (.py n) c w l => .held (.py (replaceNum i e n)) c w l
+  | .held (.py n) c w l _ => .held (.py (replaceNum i e n)) c w l
+  | .held t c w l k => .held t c w l (k.mapExpr (Checked.replace i e))
   | s => s
 
 def Slot.free (i : Lean.Name) : Slot → Bool
-  | .held (.py n) _ _ _ => freeNum i n
-  | .held (.string (.unknown a)) _ _ _ => Checked.free i a
-  | .held (.tuple parts) _ _ _ => parts.all fun
+  | .held (.py n) _ _ _ _ => freeNum i n
+  | .held (.string (.unknown a)) _ _ _ _ => Checked.free i a
+  | .held (.tuple parts) _ _ _ k => k.allExpr (Checked.free i) && parts.all fun
       | .tensor _ | .ptr _ => true
       | _ => false
+  | .held _ _ _ _ k => k.allExpr (Checked.free i)
   | _ => true
+
+def Slot.folded : Slot → TensorConst
+  | .held t _ _ _ k => .ofValue t k.common
+  | _ => .runtime
 
 /-! ### States -/
 
@@ -182,7 +196,7 @@ inductive P where
   | set (x : Var) (value : W Slot)
   | check (value : W Unit)
   /-- One arm for a known condition, else both. -/
-  | branch (test : W Test) (yes no : List P)
+  | branch (test : W Test) (yes no : List P) (repeated : Option Nat := none)
   /-- `for x in tl.static_range(…)`. The constant `indexName (2 * j)` stands for the index, and
   `indexName (2 * j + 1)` for that of the iteration before. -/
   | staticFor (x : Var) (j : Nat) (range : W StaticRange) (body : List P)
@@ -193,14 +207,14 @@ inductive P where
 
 private def held? : Slot → Option Held
   | .unbound => none
-  | .held t c _ _ => some { type := t, constexpr := c }
+  | .held t c _ _ _ => some { type := t, constexpr := c }
 
 private def assigned? : Slot → Option TTy
-  | .held t _ true _ => some t
+  | .held t _ true _ _ => some t
   | _ => none
 
 private def hasLimit : Slot → Bool
-  | .held _ _ _ l => l
+  | .held _ _ _ l _ => l
   | _ => false
 
 /-- A rule that asks nothing. -/
@@ -211,10 +225,10 @@ def decided {α} (r : Rule α) : Except Reject α := match r.run none with
 
 /-- The first slot is what the name holds before the statement. A name that an arm binds without
 an assignment (an index, or a constexpr) ends with it. -/
-def joinIf (before a b : Slot) : Except Reject Slot :=
+def joinIf (before a b : Slot) (repeated : Option Nat := none) : Except Reject Slot :=
   -- The new type, if the arm changed the name.
   let changed (s : Slot) : Option TTy := match before, s with
-    | _, .held t _ true _ => some t
+    | _, .held t _ true _ _ => some t
     | .held (.py _) .., _ | .unbound, _ => none
     | .held .., .held (.py n) .. => some (.py n)
     | _, _ => none
@@ -223,7 +237,7 @@ def joinIf (before a b : Slot) : Except Reject Slot :=
   | first, second => do
       match ← decided (joinBranches "a name" (held? before) first second) with
       | none => return .unbound
-      | some h => return .held h.type h.constexpr true (hasLimit a || hasLimit b)
+      | some h => return .held h.type h.constexpr true (hasLimit a || hasLimit b) (.joinAt repeated a.folded b.folded)
 
 /-- The index of a `static_range` in the body, where the name held a value of the program. -/
 private def becomesIndex : Slot → Slot → Bool
@@ -300,14 +314,14 @@ def P.run (v : Env R) : P → St → Except Reject St
   | .check w, s => do
       let _ ← w.run v s
       .ok s
-  | .branch t yes no, s => do
+  | .branch t yes no repeated, s => do
       match ← t.run v s with
-      | .known true => do .ok (s.restore (← runs v yes (s.mapSlots .clear)))
-      | .known false => do .ok (s.restore (← runs v no (s.mapSlots .clear)))
+      | .known true => do .ok (s.restore (← runs v yes (s.mapSlots (.enterArm repeated true))))
+      | .known false => do .ok (s.restore (← runs v no (s.mapSlots (.enterArm repeated false))))
       | .runtime => do
-          let a ← runs v yes (s.mapSlots .clear)
-          let b ← runs v no (s.mapSlots .clear)
-          joinAll (fun x => joinIf (s.get x) (a.get x) (b.get x)) (names (keys s ++ keys a ++ keys b))
+          let a ← runs v yes (s.mapSlots (.enterArm repeated true))
+          let b ← runs v no (s.mapSlots (.enterArm repeated false))
+          joinAll (fun x => joinIf (s.get x) (a.get x) (b.get x) repeated) (names (keys s ++ keys a ++ keys b))
   | .staticFor x j r body, s => do
       let r ← r.run v s
       let s ← iterate (fun k s => do (← runs (v.iteration r j k) body (s.set x (indexSlot r j (s.get x)))).next r j)

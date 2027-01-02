@@ -308,6 +308,171 @@ where
 private def lies (n : PyInt) (low high : Option Int) (role : Role := .expect true) : Rule Bool :=
   liftM (n.within low high role : Cases Reject Bool)
 
+/-- Constant information for a tensor, separate from its type. A tuple keeps
+the information for each position (a cons list ending in `runtime`). A constant
+that went through a float has no integer value that we can compute exactly. -/
+inductive TensorConst where
+  | runtime
+  | integer (value : PyInt) (agreements : List PyExpr := [])
+  | throughFloat
+  | cons (head tail : TensorConst)
+  /-- Only on a local. One pair of alternatives, never a tree of paths. -/
+  | guarded (test : Nat) (yes no : TensorConst)
+  deriving DecidableEq, Repr
+
+namespace TensorConst
+
+/-- Python numbers carry their own value until an operation makes a tensor. -/
+def ofValue (type : TTy) (saved : TensorConst) : TensorConst :=
+  match type with
+  | .py n => match n.toInt? with
+    | some i => .integer i
+    | none => .throughFloat
+  | .tensor _ | .tuple _ => saved
+  | _ => .runtime
+
+def tuple (parts : List TensorConst) : TensorConst := parts.foldr .cons .runtime
+
+def part : TensorConst → Nat → TensorConst
+  | .cons x _, 0 => x
+  | .cons _ xs, i + 1 => xs.part i
+  | _, _ => .runtime
+
+private def combine (xs ys : List PyExpr) : List PyExpr :=
+  if xs == ys then xs else (xs ++ ys).eraseDups
+
+/-- A runtime choice retains just the values common to both arms. Two
+expressions may agree only after specialization. Defer testing equality
+until a division actually needs the constant. -/
+def join : TensorConst → TensorConst → TensorConst
+  | .cons x xs, .cons y ys => .cons (join x y) (join xs ys)
+  | .integer x xs, .integer y ys =>
+    if x == y then .integer x (combine xs ys)
+    else if (x, y) matches (.known _, .known _) then .runtime
+    else .integer x (.compare .eq x.expr y.expr :: combine xs ys)
+  | .throughFloat, .throughFloat => .throughFloat
+  | _, _ => .runtime
+
+/-- Keep the last pair of values only for a test that occurs again.
+The ordinary join still applies everywhere outside the matching arms. -/
+def joinAt (test : Option Nat) (yes no : TensorConst) : TensorConst :=
+  match test with
+  | some i => if yes == no then yes else .guarded i yes no
+  | none => yes.join no
+
+def common : TensorConst → TensorConst
+  | .guarded _ yes no => yes.join no
+  | x => x
+
+def inArm (test : Nat) (truth : Bool) (x : TensorConst) : TensorConst :=
+  match x with
+  | .guarded i yes no => if i == test then (if truth then yes else no) else x
+  | _ => x
+
+def mapExpr (f : PyExpr → PyExpr) : TensorConst → TensorConst
+  | .integer (.unknown e) tests => .integer (.unknown (f e)) (tests.map f)
+  | .integer n tests => .integer n (tests.map f)
+  | .cons x xs => .cons (mapExpr f x) (mapExpr f xs)
+  | .guarded i a b => .guarded i (mapExpr f a) (mapExpr f b)
+  | x => x
+
+def allExpr (f : PyExpr → Bool) : TensorConst → Bool
+  | .integer (.unknown e) tests => f e && tests.all f
+  | .integer _ tests => tests.all f
+  | .cons x xs | .guarded _ x xs => allExpr f x && allExpr f xs
+  | _ => true
+
+/-- Apply the result width after *each* operation. The signed residue is
+IntType.wrap_def, also for a symbolic integer in a launch condition. -/
+private def wrap (target : Elem) (n : PyInt) (tests : List PyExpr) : TensorConst :=
+  match target.range with
+  | none => .throughFloat
+  | some (low, high) =>
+    let modulus := high - low + 1
+    match n with
+    | .known x => .integer (.known ((x - low) % modulus + low)) tests
+    | .unknown e =>
+      if low == 0 then .integer (.unknown (.binary .mod e (.int modulus))) tests
+      else
+        let bias := PyExpr.int (-low)
+        .integer (.unknown (.binary .sub (.binary .mod (.binary .add e bias) (.int modulus)) bias)) tests
+
+/-- Conversion to int1 tests the value before conversion (S 864-873).
+Widening preserves the value left by an earlier narrowing. -/
+def cast (source : TTy) (target : Elem) (saved : TensorConst) : TensorConst := Id.run do
+  let x := ofValue source saved
+  let .integer n tests := x | return x
+  if let .tensor e := source then
+    if let some (a, b) := e.range then
+      if let some (low, high) := target.range then
+        if low ≤ a && b ≤ high then return x
+  if target == .int1 then
+    match (PyNum.int n).truth with
+    | .known b => return .integer (.known (if b then 1 else 0)) tests
+    | .unknown e => return .integer (.unknown e) tests
+  return wrap target n tests
+
+private def agreed : TensorConst → Rule Bool
+  | .integer _ tests => tests.allM fun p => liftM (Cases.truth p .both : Cases Reject Bool)
+  | _ => pure true
+
+/-- Triton 3.7.1 can fail during coalescing, before a runtime branch
+can skip a used constant division. Runtime operands still use the check at
+the operation. Do not guess the result of rounding a constant float. -/
+private def checkDivisor (a b : TensorConst) : Rule Unit := do
+  if a == .runtime then return
+  match b with
+  | .integer d _ =>
+    if ← lies d (some 0) (some 0) .both then
+      if (← agreed a) && (← agreed b) then backendRejects "integer tensor division or remainder by a constant zero"
+  | .throughFloat =>
+    unsupported "the DSL does not support a constant integer tensor division or remainder whose divisor was converted from a float"
+  | _ => pure ()
+
+/-- Tensor quotient rounds toward zero. Python floor division needs a
+correction precisely for a negative, non-integral quotient. -/
+private def divMod (op : BinaryOp) (x y : PyInt) : PyInt :=
+  match x, y with
+  | .known a, .known b => .known (if op == .floordiv then a.tdiv b else a.tmod b)
+  | _, _ =>
+    let a := x.expr
+    let b := y.expr
+    let r := PyExpr.binary .mod a b
+    let diff := PyExpr.compare .ne (.compare .lt a (.int 0)) (.compare .lt b (.int 0))
+    let fix := PyExpr.binary .mul diff (.compare .ne r (.int 0))
+    if a.nonneg && b.nonneg then .unknown (.binary op a b)
+    else if op == .floordiv then .unknown (.binary .add (.binary .floordiv a b) fix)
+    else .unknown (.binary .sub r (.binary .mul b fix))
+
+/-- Integer tensor operations on two constants. A shift is defined only
+for counts in the width, so a symbolic exponent need never grow past it. -/
+def binary (op : BinaryOp) (t : TTy) (a b : TensorConst) : Rule TensorConst := do
+  let .tensor e := t | return .runtime
+  if a == .runtime || b == .runtime then return .runtime
+  if e.isFloat then return .throughFloat
+  if op matches .floordiv | .mod then checkDivisor a b
+  let (.integer x xs, .integer y ys) := (a, b) | return .throughFloat
+  let tests := combine xs ys
+  if op matches .floordiv | .mod then return wrap e (divMod op x y) tests
+  let y := if op matches .shl | .shr then
+      match y with
+      | .known k => PyValue.known (k % e.bits)
+      | .unknown k => .unknown (.binary .mod k (.int e.bits))
+    else y
+  match x, y with
+  | .known _, .known _ => return wrap e (← ofPython (PyInt.arith op x y)) tests
+  | _, _ => return wrap e (.unknown (.binary op x.expr y.expr)) tests
+
+/-- Unary minus and bitwise complement in the operand's type. -/
+def unary (invert : Bool) (t : TTy) (a : TensorConst) : TensorConst :=
+  match t, a with
+  | .tensor e, .integer (.known x) tests => wrap e (.known (if invert then -x - 1 else -x)) tests
+  | .tensor e, .integer (.unknown x) tests => wrap e (.unknown (if invert then .invert x else .neg x)) tests
+  | .tensor _, _ => a
+  | _, _ => .runtime
+
+end TensorConst
+
 private def holds (value : PyValue Bool) (role : Role) : Rule Bool :=
   liftM (value.isTrue role : Cases Reject Bool)
 
@@ -890,6 +1055,14 @@ def cdiv (x d : TTy) : Rule Cdiv :=
     let less ← binaryPlan .sub d (.py (.int (.known 1)))
     let sum ← binaryPlan .add x less.type
     return ⟨less, sum, ← binaryPlan .floordiv sum.type d⟩
+
+/-- Use each intermediate type in the body of tl.cdiv, including the
+narrowing of d - 1 before the addition. -/
+def TensorConst.cdiv (plan : Cdiv) (x d : TensorConst) : Rule TensorConst := do
+  let less ← TensorConst.binary .sub plan.less.type d (.integer (.known 1))
+  let less := TensorConst.ofValue plan.less.type less
+  let sum ← TensorConst.binary .add plan.sum.type x less
+  TensorConst.binary .floordiv plan.quotient.type (TensorConst.ofValue plan.sum.type sum) d
 
 /-! ## Operators and functions with one operand -/
 
@@ -1676,6 +1849,8 @@ structure Held where
   /-- The name is a `tl.constexpr` parameter or a `tl.static_range` index, and
   nothing was assigned to it since. A Python number in a name always is. -/
   constexpr : Bool := type matches .py _
+  /-- Tensor constants, including those in a tuple. -/
+  folded : TensorConst := .runtime
   deriving Repr
 
 /-- Triton holds the value as one of its own objects. After an assignment None
@@ -1729,7 +1904,7 @@ def joinBranches (name : String) (before : Option Held) (then_ else_ : Option TT
     | none, none => return before
     | _, _ =>
       match before with
-      | some ⟨old, constexpr⟩ =>
+      | some ⟨old, constexpr, _⟩ =>
           -- Python numbers give the program no value, so two of them count as one.
           if ((then_.getD old).isPython && (else_.getD old).isPython) then return before
           if constexpr && !identical then reject s!"it is {old}, a compile-time constant, and cannot change here"
@@ -1753,7 +1928,7 @@ def loopCarried (name : String) (before : Option Held) (after : Option TTy) : Ru
     match before, after with
     | none, _ => return none
     | some _, none => return before
-    | some ⟨old, constexpr⟩, some new =>
+    | some ⟨old, constexpr, _⟩, some new =>
         if old.isPython && new.isPython then return before
         unless isTritonValue old && !constexpr && isTritonValue new do
           reject s!"it is {old} before the loop and cannot change in it"

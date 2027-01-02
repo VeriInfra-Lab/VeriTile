@@ -42,6 +42,10 @@ structure Context where
   terms : Std.HashMap String (Except String (Family Slot)) := {}
   /-- Why a name of the surrounding Lean context cannot be read. -/
   unreadable : NameMap String := {}
+  /-- Only a division that can have a zero divisor needs the integer behind a local tensor. -/
+  trackIntegerLocals : Bool := Bool.true
+  /-- Equal tests share an index only if the value cannot change. -/
+  repeated : Array (List Node) := #[]
   /-- The names that hold a tensor descriptor. -/
   descriptors : List Name := []
   /-- The helpers of the kernel: name, parameter and result. -/
@@ -96,7 +100,7 @@ private def ofModule? (name : Name) : Option String :=
 private def readValue (ctx : Context) (s : TypeState) (name : Name) : Typing Typed := fun facts place =>
   (s.slot name).bindWith none facts fun facts slot =>
     match slot with
-    | .held held trace => .one (.ok ({ type := held.type, trace }, none))
+    | .held held trace => .one (.ok ({ type := held.type, trace, folded := held.folded.common }, none))
     | .finishedIndex _ =>
         fail "Triton leaves it undefined after the loop; give the last index a name in the loop"
           s!"`{shownName name}`, the index of a `range` loop that has ended," .unsupported facts place
@@ -188,6 +192,12 @@ private def python (n : Int) : TTy := .py (.int (.known n))
 private def pythonFloat (x : Float) : TTy := .py (.float (.known x))
 
 private def op (op : BinaryOp) (a b : TTy) : Rule TTy := Plan.type <$> binary op a b
+
+/-- Tensor arithmetic reads both operands, including their backend limits. -/
+private def arithmetic (o : BinaryOp) (a b : Typed) : Typing Typed := do
+  Typing.needs (a.trace.limit?.or b.trace.limit?)
+  let type ← op o a.type b.type
+  return { type, folded := ← (TensorConst.binary o type a.constant b.constant : Rule _) }
 
 private def tensorOf (what : String) (t : TTy) : Rule Elem :=
   match t with
@@ -319,8 +329,8 @@ private def component (x : Typed) (index : TTy) : Typing Typed := do
   let size : Int := parts.length
   for (_, i) in parts.zipIdx do
     let is (n : Int) : Typing Bool := liftM (m := Rule) (liftM (index.within (some n) (some n) .both : Cases Reject Bool))
-    if ← is i then return { type := parts[i]?.getD .none, trace := x.trace.part i }
-    if ← is (i - size) then return { type := parts[i]?.getD .none, trace := x.trace.part i }
+    if ← is i then return { type := parts[i]?.getD .none, trace := x.trace.part i, folded := x.folded.part i }
+    if ← is (i - size) then return { type := parts[i]?.getD .none, trace := x.trace.part i, folded := x.folded.part i }
   fail "the tuple has no such part" subject
 
 /-- So many Python numbers does an expression keep apart. -/
@@ -424,6 +434,23 @@ where
     run do
       let a ← .of a
       f a (← .of b)
+  operands (a b : Node) (f : Typed → Typed → Typing Typed) : Result Typed :=
+    let (a, b) := (sub a, sub b)
+    runTyped do f (← Typing.typed a) (← Typing.typed b)
+  unary (x : Node) (f : TTy → Typing TTy) (value : TTy → TensorConst → TensorConst) : Result Typed :=
+    let x := sub x
+    runTyped do
+      let x ← Typing.typed x
+      Typing.needs x.trace.limit?
+      let type ← f x.type
+      return { type, folded := value type x.constant }
+  converted (x : Node) (f : TTy → Typing Elem) : Result Typed :=
+    let x := sub x
+    runTyped do
+      let x ← Typing.typed x
+      Typing.needs x.trace.limit?
+      let e ← f x.type
+      return { type := .tensor e, folded := TensorConst.cast x.type e x.folded }
   all (xs : List Node) (f : List TTy → Typing TTy) : Result Typed :=
     let xs := xs.map sub
     run do f (← xs.mapM .of)
@@ -431,7 +458,9 @@ where
     all [a, b, c] fun | [a, b, c] => f a b c | _ => return .none
   /-- A missing argument is `None`. -/
   option (x : Option Node) : Result Typed := (x.map sub).getD (.one (.ok { type := .none }))
-  tuple (parts : List Typed) : Typed := { type := .tuple (parts.map (·.type)), trace := .parts (parts.map (·.trace)) }
+  tuple (parts : List Typed) : Typed :=
+    { type := .tuple (parts.map (·.type)), trace := .parts (parts.map (·.trace))
+      folded := if ctx.trackIntegerLocals then .tuple (parts.map (·.constant)) else .runtime }
   tensor (e : Rule Elem) : Typing TTy := return .tensor (← e)
   dtype (type : Option TypeRef) : Typing (Option Elem) := match type with
     | none => return none
@@ -510,7 +539,9 @@ where
           runTyped do
             let t ← Typing.typed t
             component t (← .of index)
-  | .binary o a b => two a b fun a b => op o a b
+  | .binary o a b =>
+      if ctx.trackIntegerLocals then operands a b (arithmetic o)
+      else two a b (fun a b => op o a b)
   | .compare op a b => two a b fun a b => return (← compare op a b).type
   | .sameDType name equal type => run do
       let same (b : Bool) : TTy := .py (.bool (.known (b == equal)))
@@ -554,8 +585,8 @@ where
             for x in xs do Typing.needs x.trace.limit?
             return { type := .tensor .int1 }
   | .not x => one x fun x => return (← not_ x).type
-  | .neg x => one x fun x => neg x
-  | .invert x => one x fun x => invert x
+  | .neg x => unary x (fun t => neg t) (TensorConst.unary Bool.false)
+  | .invert x => unary x (fun t => invert t) (TensorConst.unary Bool.true)
   | .conditional test yes no =>
       let (test, yes, no) := (sub test, sub yes, sub no)
       runTyped do
@@ -564,7 +595,7 @@ where
         | .both _ ((a, _), (b, _), type) =>
             discard <| Typing.of test
             Typing.needs (a.trace.limit?.or b.trace.limit?)
-            return { type }
+            return { type, folded := a.constant.join b.constant }
   | .isNone x equal =>
       let x := sub x
       run do return .py (.bool (.known (((← Typing.typed x).type matches .none) == equal)))
@@ -577,7 +608,10 @@ where
   | .fdiv a b => two a b fun a b => return .tensor (← fdiv a b).result
   | .divRn a b => two a b fun a b => return .tensor (← divRn a b).result
   | .umulhi a b => two a b fun a b => return .tensor (← umulhi a b).result
-  | .cdiv a b => two a b fun a b => return (← cdiv a b).quotient.type
+  | .cdiv a b => operands a b fun a b => do
+      Typing.needs (a.trace.limit?.or b.trace.limit?)
+      let p ← (cdiv a.type b.type : Rule _)
+      return { type := p.quotient.type, folded := ← (TensorConst.cdiv p a.constant b.constant : Rule _) }
   | .hostCdiv a b => two a b fun a b => do
       require (a matches .py _ && b matches .py _) s!"triton.cdiv between {a} and {b}" "it needs two Python integers; use tl.cdiv"
       return (← cdiv a b).quotient.type
@@ -592,45 +626,45 @@ where
   | .libdevice f x => one x fun x => tensor (libdevice f x)
   | .sigmoid x => one x fun x => tensor (sigmoid x)
   | .abs x => one x fun x => tensor (abs x)
-  | .toTensor x => one x fun x => toTensorCall x
+  | .toTensor x => unary x (fun t => toTensorCall t) (fun _ k => k)
   | .wordOperand x => one x fun x => do
       let (e, _) ← (ownType x : Rule _)
       require (e.isInt && e.bits == 32) s!"the operand {x} of `add.u32`" "it needs an integer of 32 bits"
       return .tensor e
-  | .cast x type rounding => one x fun x => do
+  | .cast x type rounding => converted x fun x => do
       let e ← castTarget ctx s sub type
       discard <| cast x e rounding
-      return .tensor e
-  | .castMethod x type rounding => one x fun x => do
+      return e
+  | .castMethod x type rounding => converted x fun x => do
       -- The value has to have the method before the type is of interest.
       let isNumber := !ctx.lowered && x matches .py _
       if isNumber then discard <| castMethod x .fp32 rounding
       let e ← castTarget ctx s sub type
       discard <| if ctx.lowered then cast x e rounding else castMethod x e rounding
-      return .tensor e
+      return e
   | .bitcast x type => one x fun x => do
       let e ← castTarget ctx s sub type
       discard <| bitcast x e
       return .tensor e
-  | .storeCast x type | .integerAs x type => one x fun x => do
+  | .storeCast x type | .integerAs x type => converted x fun x => do
       let e ← typeRef ctx s sub type
       discard <| cast x e
-      return .tensor e
+      return e
   | .launchIndex => .one (.ok { type := .tensor .int32 })
   | .arange a b => two a b fun a b => do
       discard <| arange a b
       return .tensor .int32
-  | .full value type => one value fun value => do
+  | .full value type => converted value fun value => do
       let some e ← dtype type | fail "the argument `dtype` is missing" "tl.full and tl.zeros"
       discard <| full value e
-      return .tensor e
+      return e
   | .zerosLike x => one x fun x => tensor (tensorOf "tl.zeros_like" x)
-  | .moved f x => one x fun x => do
+  | .moved f x => unary x (fun x => do
       match x with
       | .tensor _ | .ptr _ => return x
       -- `expand_dims` makes a tensor of a number (S 706-713).
       | .py _ => if f == "tl.expand_dims" || f == "tl.unsqueeze" then tensor (Prod.fst <$> ownType x) else tensor (tensorOf f x)
-      | _ => tensor (tensorOf f x)
+      | _ => tensor (tensorOf f x)) (fun _ k => k)
   | .joined f a b => two a b fun a b => tensor (joinBlocks f a b)
   | .split x => one x fun x => do
       let e ← tensorOf "tl.split" x
@@ -807,6 +841,70 @@ private partial def mentions (name : Name) : Syntax → Bool
   | .node _ _ args => args.any (mentions name)
   | _ => Bool.false
 
+/-- Conditions built from local values and launch indices. In particular,
+two loads with the same syntax need not return the same value. -/
+private partial def pureTest (test : Node) : Bool :=
+  match viewExpr test with
+  | .ok v => pureView v
+  | _ => Bool.false
+where
+  pureView : ExprView → Bool
+    | .name _ | .number _ | .launchIndex => Bool.true
+    | .compileTime parts v => parts.all pureTest && pureView v
+    | .same x | .not x | .neg x | .invert x => pureTest x
+    | .binary _ a b | .compare _ a b => pureTest a && pureTest b
+    | .boolOp _ a bs => pureTest a && bs.all pureTest
+    | _ => Bool.false
+
+/-- In source order, the tests and the names that may change between them.
+Loop writes also count at the back edge. -/
+private partial def testsAndWrites (st : TSyntax `tritonStmt) : List (Node ⊕ Name) :=
+  match viewStmt st with
+  | .ok v => collect v
+  | .error _ => []
+where
+  body (ss : Body) := ss.toList.flatMap testsAndWrites
+  loop (ss : Body) (index : List Name) : List (Node ⊕ Name) :=
+    let events := index.map Sum.inr ++ body ss
+    events ++ (events.filterMap Sum.getRight?).eraseDups.map Sum.inr
+  collect : StmtView → List (Node ⊕ Name)
+    | .compileTime _ v => collect v
+    | .assign (.name n) _ | .update n .. | .assignConstexpr n _ => [.inr n]
+    | .assign (.tuple ns) _ => ns.map Sum.inr
+    | .branch arms other => (arms.flatMap fun (t, ss) => .inl t :: body ss) ++ body other
+    | .while_ _ ss => loop ss []
+    | .for_ n _ _ _ ss | .staticFor n _ _ _ ss => loop ss [n]
+    | _ => []
+
+/-- Group occurrences of the same pure test, closing a group when an
+operand is written. A later assignment cannot invalidate an earlier pair.
+Syntax equality ignores positions but retains the actual launch axis. -/
+def repeatedTests (statements : List (TSyntax `tritonStmt)) : Array (List Node) := Id.run do
+  let mut active : List (Node × List Node) := []
+  let mut closed := []
+  for event in statements.flatMap testsAndWrites do
+    match event with
+    | .inl t =>
+      if pureTest t then
+        let prior := (active.lookup t).getD []
+        active := (t, t :: prior) :: active.filter (·.1 != t)
+    | .inr name =>
+      let (written, kept) := active.partition fun (t, _) => mentions name t.raw
+      closed := written ++ closed
+      active := kept
+  let groups := (active ++ closed).map Prod.snd
+  return if groups.any (· matches _ :: _ :: _) then groups.toArray else #[]
+
+/-- Locate this occurrence in its group. If generated syntax has the
+same source info in different groups, do not correlate those uses. -/
+def repeatedTest? (groups : Array (List Node)) (test : Node) : Option Nat := Id.run do
+  let mut found : Option Nat := none
+  for group in groups, i in [:groups.size] do
+    if group.any (·.raw.eqWithInfo test.raw) then
+      if found.isSome || group.length < 2 then return none
+      found := some i
+  return found
+
 /-- What the author stores, if a pass has made a Bool of it for a pointer to Bools
 (`SourceDType.storeValue`). -/
 private def storedByte? (value : Node) : Option Node := do
@@ -859,7 +957,9 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
     let value : Typing Slot := do
       unless name.isAtomic do fail "Triton does not assign attributes" s!"the assignment to `{shownName name}`"
       let x ← value
-      return .held { type := ← assigned x.type } x.trace
+      let type ← assigned x.type
+      let folded := if ctx.trackIntegerLocals then x.constant else .runtime
+      return .held { type, folded } x.trace
     s.assign facts place name (value.slot facts place)
   match view with
   | .nothing | .helper .. | .helperAlias .. => s
@@ -896,7 +996,7 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
             let value := expr value
             (names.zipIdx).foldl (init := s) fun s (name, i) => assign s name do
               let x ← Typing.typed value
-              return { type := (← unpack x.type names.length)[i]?.getD .none, trace := x.trace.part i }
+              return { type := (← unpack x.type names.length)[i]?.getD .none, trace := x.trace.part i, folded := x.folded.part i }
   | .assignConstexpr name value =>
       let value := expr value
       let state := s.assign facts place name <| Typing.slot (facts := facts) (place := place) do
@@ -913,8 +1013,8 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
   | .update name o value =>
       let value := expr value
       assign s name do
-        let old ← readName ctx s name
-        return { type := ← op o old (← .of value) }
+        let old ← readValue ctx s name
+        arithmetic o old (← Typing.typed value)
   | .evaluate value => s.check facts (expr value)
   | .store pointer value mask =>
       let stored := (storedByte? value).map expr
@@ -1011,7 +1111,8 @@ partial def branches (ctx : Context) (facts : Facts) (s : TypeState) (arms : Lis
         ((arms.findSome? fun arm => returnIn? arm.2.toList) <|> returnIn? otherwise.toList).map returnInLoop
       -- After a `return` in an arm, not every run comes here.
       let ctx := { ctx with optional := ctx.optional || s.returned }
-      s.visitIf facts test.raw (typeExpr ctx s facts test) (stops := stops) fun optional truth facts s =>
+      s.visitIf facts test.raw (typeExpr ctx s facts test) (stops := stops)
+          (repeated := repeatedTest? ctx.repeated test) fun optional truth facts s =>
         let ctx := { ctx with optional := ctx.optional || optional }
         noting ctx (Visited.arm truth) facts s fun ctx s =>
           if truth then visitAll ctx facts s body.toList else branches ctx facts s rest otherwise
@@ -1028,8 +1129,22 @@ end
 
 /-! ## Kernels -/
 
+/-- Tracking different integer values of the same type can multiply the cases of a
+static loop that permutes local names. Skip it when all divisors are nonzero
+literals. Still look for divisions inside the numerator. -/
+partial def needsIntegerLocals (raw : Syntax) : Bool :=
+  match (⟨raw⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| $a:tritonExpr // $n:num) | `(tritonExpr| $a:tritonExpr % $n:num)
+  | `(tritonExpr| tl.cdiv($a:tritonExpr, $n:num)) =>
+      n.getNat == 0 || needsIntegerLocals a.raw
+  | _ => match raw with
+    | .node _ _ args => args.any needsIntegerLocals
+    | .atom _ word => word.contains "//" || word.contains "%" || word.contains "cdiv"
+    | .ident _ _ name _ => name.eraseMacroScopes.toString.endsWith "cdiv"
+    | _ => Bool.false
+
 /-- The names that hold a tensor descriptor, and the helpers of the kernel. -/
-partial def declarations (ctx : Context) (statements : List (TSyntax `tritonStmt)) : Context :=
+private partial def collectDeclarations (ctx : Context) (statements : List (TSyntax `tritonStmt)) : Context :=
   statements.foldl (init := ctx) fun ctx st => match viewStmt st with
     | .ok view => of ctx view
     | .error _ => ctx
@@ -1044,10 +1159,16 @@ where
         if isDescriptor value then { ctx with descriptors := name :: ctx.descriptors } else ctx
     | .helper name parameter value => { ctx with helpers := (name, parameter, value) :: ctx.helpers }
     | .helperAlias name function => { ctx with aliases := (name, function) :: ctx.aliases }
-    | .branch arms otherwise => declarations (arms.foldl (fun ctx arm => declarations ctx arm.2.toList) ctx) otherwise.toList
-    | .while_ _ body | .for_ _ _ _ _ body | .staticFor _ _ _ _ body => declarations ctx body.toList
+    | .branch arms otherwise => collectDeclarations (arms.foldl (fun ctx arm => collectDeclarations ctx arm.2.toList) ctx) otherwise.toList
+    | .while_ _ body | .for_ _ _ _ _ body | .staticFor _ _ _ _ body => collectDeclarations ctx body.toList
     | .compileTime _ view => of ctx view
     | _ => ctx
+
+def declarations (ctx : Context) (statements : List (TSyntax `tritonStmt)) : Context :=
+  let trackIntegerLocals := statements.any (needsIntegerLocals ·.raw)
+  { collectDeclarations ctx statements with
+    trackIntegerLocals
+    repeated := if trackIntegerLocals then repeatedTests statements else #[] }
 
 /-- The statements without the values of the integer arguments. `A : i32 := a` is `A = $(a)`, then
 the type of `A`. The launch gives such a value, and Triton does not compile the kernel for it. -/

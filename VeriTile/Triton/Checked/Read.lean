@@ -21,6 +21,10 @@ structure Reading where
   terms : Std.HashMap String (Except String (Family VeriTile.Triton.DSL.Slot))
   constants : NameMap Expr
   statements : Array (TSyntax `tritonStmt)
+  /-- Use the same test as the source walk. A loop that permutes names
+  should not enumerate their values if only their types are needed. -/
+  trackIntegerLocals : Bool := statements.any (needsIntegerLocals ·.raw)
+  repeated : Array (List Node) := if trackIntegerLocals then repeatedTests statements.toList else #[]
   /-- The parts of the kernel that Triton visits for the constants for which it does not reject the kernel. -/
   visited : Std.HashSet Visited := {}
 
@@ -186,7 +190,7 @@ private partial def view (v : ExprView) (e : Node) : ReadM KExpr := do
   | .number n => return .value (← type (.py n))
   | .string s => return .value (.string (.known s))
   | .none => return none_
-  | .tuple parts => op .tuple parts
+  | .tuple parts => op (.tuple reading.trackIntegerLocals) parts
   | .component t i => op .component [t, i]
   | .dtype t => dtype t
   | .name n => held n
@@ -273,7 +277,8 @@ where
           let no ← stmts inLoop otherwise.toList
           arms.foldrM (init := no) fun (t, yes) no => do
             let arm (truth : Bool) (body : List KStmt) : List KStmt := leftOut (Visited.leavesArm reading.visited t truth) body
-            return [.branch (← expr t) (arm Bool.true (← stmts inLoop yes.toList)) (arm Bool.false no)]
+            return [.branch (← expr t) (arm Bool.true (← stmts inLoop yes.toList)) (arm Bool.false no)
+              (repeatedTest? reading.repeated t)]
       | .while_ t body => return [.while_ (← expr t) (← stmts Bool.true body.toList)]
       | .for_ i a b c body => do
           let (a, b, c) := (← bound a 0, ← bound b 0, ← bound c 1)
@@ -321,7 +326,7 @@ private def isParameter (st : TSyntax `tritonStmt) : Bool := match viewStmt st w
 private partial def targets (body : List KStmt) : List Var := body.flatMap fun
   | .assign x _ | .constexpr x _ | .index x _ => [x]
   | .assignTuple x xs _ => x :: xs
-  | .branch _ a b => targets a ++ targets b
+  | .branch _ a b _ => targets a ++ targets b
   | .while_ _ a | .leftOut a => targets a
   | .forRange x _ _ _ a | .staticFor x _ _ _ _ a => x :: targets a
   | _ => []
@@ -345,7 +350,7 @@ private partial def writeValues (value : Var → Option TTy) (st : KStmt) : KStm
   | .store p x m => .store (expr p) (expr x) (expr m)
   | .staticAssert e => .staticAssert (expr e)
   | .leftOut b => .leftOut (body b)
-  | .branch t yes no => .branch (expr t) (body yes) (body no)
+  | .branch t yes no repeated => .branch (expr t) (body yes) (body no) repeated
   | .while_ t b => .while_ (expr t) (body b)
   | .forRange x a b c s => .forRange x (expr a) (expr b) (expr c) (body s)
   | .staticFor x j a b c s => .staticFor x j (expr a) (expr b) (expr c) (body s)

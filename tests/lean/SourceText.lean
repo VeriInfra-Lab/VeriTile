@@ -223,7 +223,15 @@ def lengthsLowered (X Y : RegionName) (B D : Nat) : ComputeKernel :=
     z = tl.zeros([$(B * D), 4], tl.float32)
     tl.store($(Y) + o, tl.load($(X) + o))
   }
-example : lengths = lengthsLowered := rfl
+/-- The Python expression needs a check before the same three lengths
+can be used. Lean's division in `lengthsLowered` is already total. -/
+example (X Y : RegionName) (B D : Nat) : ∃ ok : Bool,
+    lengths X Y B D = .mk [X] [Y]
+      (.ifThen (.lt .nat .nil (.natRequire (.constBool ok) (.constNat 1)) (.constNat 0)) [] ::
+        (lengthsLowered X Y B D).surfaceBody) := ⟨_, rfl⟩
+
+example (X Y : RegionName) : (lengths X Y 1 0).surfaceBody.head? = some
+    (.ifThen (.lt .nat .nil (.natRequire (.constBool Bool.false) (.constNat 1)) (.constNat 0)) []) := rfl
 
 /-! An expression of constexpr names and numbers is computed as Python computes
 it, before a tensor type applies. -/

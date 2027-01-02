@@ -239,7 +239,7 @@ def showCondition (t : TTy) (ifTrue ifFalse ifBoth : String) : Rule String := do
 
 def showHeld (name : Option Held) : Rule String :=
   match name with
-  | some ⟨.none, true⟩ => .ok "K none"
+  | some { type := .none, constexpr := true, .. } => .ok "K none"
   | some held => .ok (showType held.type)
   | none => .error { kind := .tritonRejects, subject := "`v`", reason := "it has no value" }
 

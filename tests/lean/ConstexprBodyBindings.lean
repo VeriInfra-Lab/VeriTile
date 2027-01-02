@@ -12,7 +12,11 @@ def aliases (T S BT BS : Nat) : ComputeKernel :=
 def explicitConstants (T S BT BS : Nat) : ComputeKernel := lowered_triton {
   count = $((S / BS : Nat)) * $((T / BT : Nat))
 }
-example (T S BT BS : Nat) : aliases T S BT BS=explicitConstants T S BT BS := by rfl
+/-- The two Python divisions are checked before the aliased numbers are used. -/
+example (T S BT BS : Nat) : aliases T S BT BS = .mk [] []
+    (.ifThen (.lt .nat .nil (.natRequire
+      (.constBool (decide (¬ BS = 0 ∧ ¬ BT = 0 ∧ S / BS * (T / BT) ≤ 18446744073709551615)))
+      (.constNat 1)) (.constNat 0)) [] :: (explicitConstants T S BT BS).surfaceBody) := rfl
 
 /-- error: `N` is not known when the kernel is compiled, and the value of a constexpr must be; drop the annotation -/
 #guard_msgs in

@@ -62,7 +62,7 @@ private partial def stmtExpr : KStmt → Expr
   | .eval e => mkApp (mkConst ``KStmt.eval) (exprExpr e)
   | .store p x m => mkApp3 (mkConst ``KStmt.store) (exprExpr p) (exprExpr x) (exprExpr m)
   | .staticAssert e => mkApp (mkConst ``KStmt.staticAssert) (exprExpr e)
-  | .branch t yes no => mkApp3 (mkConst ``KStmt.branch) (exprExpr t) (body yes) (body no)
+  | .branch t yes no repeated => mkApp4 (mkConst ``KStmt.branch) (exprExpr t) (body yes) (body no) (toExpr repeated)
   | .while_ t b => mkApp2 (mkConst ``KStmt.while_) (exprExpr t) (body b)
   | .forRange x a b c s => mkApp5 (mkConst ``KStmt.forRange) (toExpr x) (exprExpr a) (exprExpr b) (exprExpr c) (body s)
   | .staticFor x j a b c s => mkApp6 (mkConst ``KStmt.staticFor) (toExpr x) (toExpr j) (exprExpr a) (exprExpr b) (exprExpr c) (body s)

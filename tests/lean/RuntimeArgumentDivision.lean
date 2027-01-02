@@ -6,8 +6,8 @@ import VeriTile.Triton.Semantics.Integer
 value where the argument is zero, as in a kernel that declares the argument
 itself (`IntegerDivisionByZero`). The argument is a tensor in Triton and not a
 number that Python knows, so the division is an LLVM instruction. The same
-holds for a tensor of `tl.full`. Only a division of two constexpr integers is
-Python's own and carries no condition. -/
+holds for a tensor of `tl.full`. The division of two constexpr integers is
+Python's own. Its condition applies before the first statement. -/
 namespace VeriTile.Tests.RuntimeArgumentDivision
 open VeriTile.Triton
 set_option linter.unusedVariables false
@@ -38,6 +38,9 @@ def signed (I : RegionName) (A W : Int) (n m : Nat) : ComputeKernel :=
   }
 
 example (I : RegionName) (A W : Int) (n m : Nat) : (signed I A W n m).surfaceBody = [
+    .ifThen (.lt .nat .nil (.natRequire
+      (.constBool (decide (n ≤ 2147483647 ∧ ¬ m = 0 ∧ n / m ≤ 18446744073709551615)))
+      (.constNat 1)) (.constNat 0)) [],
     .assign .int [] "a" (.alg (fits .i32 (Op.truncDiv .nil (.constInt 7) (nonzeroInt .nil (.constInt A))))),
     .assign .int [] "b" (.alg (.intRequire
       (.ge .int .nil (fits .i64 (Op.truncDiv .nil (.constInt W) (.constInt A)))
@@ -87,6 +90,10 @@ def bounds (I : RegionName) (A W n m : Nat) : ComputeKernel :=
   }
 
 example (I : RegionName) (A W n m : Nat) : (bounds I A W n m).surfaceBody = [
+    .ifThen (.lt .nat .nil (.natRequire
+      (.boolAnd .nil (.ne .nat .nil (.constNat n) (.constNat 0))
+        (.constBool (decide (Int.ofNat ((9 + n - 1) / n) ≤ 18446744073709551615))))
+      (.constNat 1)) (.constNat 0)) [],
     .forRangeInt "i" (.constInt 0) (Op.tritonDiv .int .nil
         (.intFit IntType.i32 (.add .int .nil (.castNatToInt (.constNat 9))
           (.intFit IntType.i32 (.sub .int .nil (.castNatToInt (.constNat A)) (.constInt 1)))))
@@ -194,6 +201,55 @@ def bound (I : RegionName) (A W : Int) (n m : Nat) : ComputeKernel :=
 
 noncomputable def run (k : ComputeKernel) (s : BlockState) : Option BlockState :=
   k.toAlgorithm?.toOption.bind fun a => VeriTile.Triton.exec a s
+
+/-- The call signature specializes all three forms of `range` to natural
+bounds. Python must evaluate the original divisions, even for an empty loop. -/
+def countSignature : CallSignature where
+  pointers := [("O", .i32)]
+  constexpr := ["K", "BK"]
+
+def stopOnly (O : RegionName) (K BK : Nat) : ComputeKernel :=
+  with_triton_call countSignature call_args [] in triton {
+    for k in range(tl.cdiv(K, BK)):
+        tl.store(O + k, 5)
+  }
+
+def startStop (O : RegionName) (K BK : Nat) : ComputeKernel :=
+  with_triton_call countSignature call_args [] in triton {
+    for k in range(tl.cdiv(K, BK), 0):
+        tl.store(O + k, 5)
+  }
+
+def withStep (O : RegionName) (K BK : Nat) : ComputeKernel :=
+  with_triton_call countSignature call_args [] in triton {
+    for k in range(0, 0, tl.cdiv(K, BK)):
+        tl.store(O + k, 5)
+  }
+
+def optionalStop (O : RegionName) (K BK : Nat) : ComputeKernel :=
+  with_triton_call countSignature call_args [] in triton {
+    if K > 0:
+        for k in range(0, tl.cdiv(K, BK)):
+            tl.store(O + k, 5)
+  }
+
+example (s : BlockState) : exec (stopOnly "O" 7 0).toAlgKernel s = none := by
+  simp [stopOnly, exec, stepStmts, stepStmt, evalOp]
+
+example (s : BlockState) : exec (startStop "O" 7 0).toAlgKernel s = none := by
+  simp [startStop, exec, stepStmts, stepStmt, evalOp]
+
+example (s : BlockState) : exec (withStep "O" 7 0).toAlgKernel s = none := by
+  simp [withStep, exec, stepStmts, stepStmt, evalOp]
+
+example (s : BlockState) : exec (optionalStop "O" 7 0).toAlgKernel s = none := by
+  simp [optionalStop, exec, stepStmts, stepStmt, evalOp]
+
+example (s : BlockState) : exec (optionalStop "O" 0 0).toAlgKernel s = some s := by
+  simp [optionalStop, exec, stepStmts, stepStmt, evalOp]
+
+example (s : BlockState) : exec (stopOnly "O" 0 2).toAlgKernel s = some s := by
+  simp [stopOnly, exec, stepStmts, stepStmt, evalOp]
 
 /-- No division by a zero argument has a run. -/
 theorem no_run_at_zero (I : RegionName) (W : Int) (w n m : Nat) (s : BlockState) :

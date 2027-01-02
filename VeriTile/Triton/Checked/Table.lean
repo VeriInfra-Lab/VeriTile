@@ -54,7 +54,8 @@ def sameBool : Bool → Bool → Bool
 
 def Slot.same : Slot → Slot → Bool
   | .unbound, .unbound => true
-  | .held t c w l, .held t' c' w' l' => sameType t t' && sameBool c c' && sameBool w w' && sameBool l l'
+  | .held t c w l n, .held t' c' w' l' n' =>
+      sameType t t' && sameBool c c' && sameBool w w' && sameBool l l' && decide (n = n')
   | _, _ => false
 
 /-- A test that is certain where it is true. -/
@@ -92,7 +93,8 @@ instance : Same Slot where
   eq a b h := by
     have bool (a b : Bool) (h : sameBool a b = true) : a = b := by revert h; cases a <;> cases b <;> decide
     cases a <;> cases b <;> simp only [Slot.same, Bool.and_eq_true, Bool.false_eq_true] at h ⊢
-    rw [sameType_eq _ _ h.1.1.1, bool _ _ h.1.1.2, bool _ _ h.1.2, bool _ _ h.2]
+    rw [sameType_eq _ _ h.1.1.1.1, bool _ _ h.1.1.1.2, bool _ _ h.1.1.2, bool _ _ h.1.2,
+      of_decide_eq_true h.2]
 
 /-! ## Facts -/
 
@@ -320,10 +322,10 @@ def joinTables (known : Known) (join : Var → Cases Reject Slot) : List Var →
       (needTree (void t) needs, (x, prune t) :: rest)
 
 /-- The name `y` after an `if` with the test `t`, where the arms leave the tables `A` and `B`. -/
-def joinArms (t : Cases Reject Test) (S A B : Tables) (y : Var) : Cases Reject Slot := t.bind fun
+def joinArms (t : Cases Reject Test) (S A B : Tables) (repeated : Option Nat) (y : Var) : Cases Reject Slot := t.bind fun
   | .known true => (S.get y).bind fun s => (A.get y).bind fun a => .ok (s.restore a)
   | .known false => (S.get y).bind fun s => (B.get y).bind fun b => .ok (s.restore b)
-  | .runtime => (S.get y).bind fun s => (A.get y).bind fun a => (B.get y).bind fun b => ofExcept (joinIf s a b)
+  | .runtime => (S.get y).bind fun s => (A.get y).bind fun a => (B.get y).bind fun b => ofExcept (joinIf s a b repeated)
 
 /-- What is known of the index in the iteration `k`, or in all from `k` on. -/
 def indexFacts (r : StaticRange) (j k : Nat) (single : Bool) : List (Condition × Bool) :=
@@ -385,18 +387,18 @@ def P.tables (known : Known) : P → Tables → Option (List Need × Tables)
       let t := clean known (w.on S)
       some (needTree (void t) [], S.set x (prune t))
   | .check w, S => some (needTree (clean known (w.on S)) [], S)
-  | .branch t yes no, S =>
+  | .branch t yes no repeated, S =>
       let t := clean known (t.on S)
       -- An arm that Triton never visits has no tables.
       let facts (known' : Known) : Known := { answers := known'.answers ++ known.answers, dtypes := known'.dtypes ++ known.dtypes }
       let visit (truth : Bool) (arm : Known → Tables → Option (List Need × Tables)) : Option (List Need × Tables) :=
         match paths (fun o => o = .runtime || o = .known truth) t with
         | [] => some ([], [])
-        | [path] => arm (facts path) (S.mapSlots .clear)
-        | _ => arm known (S.mapSlots .clear)
+        | [path] => arm (facts path) (S.mapSlots (.enterArm repeated truth))
+        | _ => arm known (S.mapSlots (.enterArm repeated truth))
       match visit true (fun known S => runTables known yes S), visit false (fun known S => runTables known no S) with
       | some (f, A), some (g, B) =>
-          let (needs, S') := joinTables known (joinArms t S A B) (names (keys S ++ keys A ++ keys B))
+          let (needs, S') := joinTables known (joinArms t S A B repeated) (names (keys S ++ keys A ++ keys B))
           some (needTest t f g ++ needs, S')
       | _, _ => none
   | .staticFor x j r body, S =>

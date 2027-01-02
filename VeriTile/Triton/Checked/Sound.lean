@@ -873,21 +873,21 @@ theorem P.sound (v : Env R) (known : Known) (hknown : known.Hold v) : ∀ (p : P
       | ok a =>
           rw [hw] at h1
           exact ⟨by rw [hold_tree, clean_ok _ hknown, h1]; simp [AllHold, Except.toOption], hr⟩
-  | .branch t yes no, S, s, needs, S', hr, h => by
+  | .branch t yes no repeated, S, s, needs, S', hr, h => by
       have ht := on_run hr t
       rw [← clean_ok _ hknown] at ht
       simp only [P.tables] at h
       generalize clean known (t.on S) = T at h ht
-      have hrc := hr.map .clear rfl
+      have hrc (b : Bool) := hr.map (.enterArm repeated b) rfl
       -- An arm that is visited.
       have arm (truth : Bool) (ps : List P) (f A) (o : Test) (ho : value v T = some o) (hw : o = .runtime ∨ o = .known truth)
-          (hrun : ∀ (known : Known), known.Hold v → ∀ f A, runTables known ps (S.mapSlots .clear) = some (f, A) →
-            Out v f A (runs v ps (s.mapSlots .clear)).toOption)
+          (hrun : ∀ (known : Known), known.Hold v → ∀ f A, runTables known ps (S.mapSlots (.enterArm repeated truth)) = some (f, A) →
+            Out v f A (runs v ps (s.mapSlots (.enterArm repeated truth))).toOption)
           (h : (match paths (fun o => o = .runtime || o = .known truth) T with
             | [] => some ([], [])
-            | [path] => runTables { answers := path.answers ++ known.answers, dtypes := path.dtypes ++ known.dtypes } ps (S.mapSlots .clear)
-            | _ => runTables known ps (S.mapSlots .clear)) = some (f, A)) :
-          Out v f A (runs v ps (s.mapSlots .clear)).toOption := by
+            | [path] => runTables { answers := path.answers ++ known.answers, dtypes := path.dtypes ++ known.dtypes } ps (S.mapSlots (.enterArm repeated truth))
+            | _ => runTables known ps (S.mapSlots (.enterArm repeated truth))) = some (f, A)) :
+          Out v f A (runs v ps (s.mapSlots (.enterArm repeated truth))).toOption := by
         obtain ⟨path, h1, h2⟩ := paths_ok (fun o => o = .runtime || o = .known truth) T ho (by simpa using hw)
         split at h
         · next e => rw [e] at h1; cases h1
@@ -902,8 +902,8 @@ theorem P.sound (v : Env R) (known : Known) (hknown : known.Hold v) : ∀ (p : P
       split at h
       · next f A g B hA hB =>
         cases h
-        have hA := fun o ho hw => arm1 f A o ho hw (fun known hk f A h => runs_sound v known hk yes _ _ _ _ hrc h) hA
-        have hB := fun o ho hw => arm2 g B o ho hw (fun known hk f A h => runs_sound v known hk no _ _ _ _ hrc h) hB
+        have hA := fun o ho hw => arm1 f A o ho hw (fun known hk f A h => runs_sound v known hk yes _ _ _ _ (hrc true) h) hA
+        have hB := fun o ho hw => arm2 g B o ho hw (fun known hk f A h => runs_sound v known hk no _ _ _ _ (hrc false) h) hB
         have test := hold_test v T f g
         simp only [P.run]
         cases hw : t.run v s with
@@ -929,17 +929,17 @@ theorem P.sound (v : Env R) (known : Known) (hknown : known.Hold v) : ∀ (p : P
             | runtime =>
                 have hA := hA _ ht (.inl rfl)
                 have hB := hB _ ht (.inl rfl)
-                cases ha : runs v yes (s.mapSlots .clear) with
+                cases ha : runs v yes (s.mapSlots (.enterArm repeated true)) with
                 | error e => rw [ha] at hA; exact fun hn => hA (test.mp ((hold_append ..).mp hn).1).1
                 | ok a =>
-                    cases hb : runs v no (s.mapSlots .clear) with
+                    cases hb : runs v no (s.mapSlots (.enterArm repeated false)) with
                     | error e => rw [hb] at hB; exact fun hn => hB (test.mp ((hold_append ..).mp hn).1).2
                     | ok b =>
                         rw [ha] at hA
                         rw [hb] at hB
                         obtain ⟨hA1, hA2⟩ := hA
                         obtain ⟨hB1, hB2⟩ := hB
-                        have hj := join_ok hknown (joinArms T S A B) (fun x => joinIf (s.get x) (a.get x) (b.get x)) (names (keys S ++ keys A ++ keys B)) (names (keys s ++ keys a ++ keys b))
+                        have hj := join_ok hknown (joinArms T S A B repeated) (fun x => joinIf (s.get x) (a.get x) (b.get x) repeated) (names (keys S ++ keys A ++ keys B)) (names (keys s ++ keys a ++ keys b))
                           (fun y => by
                             rw [joinArms, value_bind, ht]
                             simp only [Option.bind_some, value_bind, hr y, hA2 y, hB2 y, value_ofExcept])
@@ -952,19 +952,19 @@ theorem P.sound (v : Env R) (known : Known) (hknown : known.Hold v) : ∀ (p : P
                             simp only [s.get_none y hy.1.1, a.get_none y hy.1.2, b.get_none y hy.2]; rfl)
                         change Out v _ _ (joinAll _ _).toOption
                         revert hj
-                        cases (joinAll (fun x => joinIf (s.get x) (a.get x) (b.get x)) (names (keys s ++ keys a ++ keys b))).toOption with
+                        cases (joinAll (fun x => joinIf (s.get x) (a.get x) (b.get x) repeated) (names (keys s ++ keys a ++ keys b))).toOption with
                         | none => exact fun hj hn => hj ((hold_append ..).mp hn).2
                         | some s1 => exact fun hj => ⟨(hold_append ..).mpr ⟨test.mpr ⟨hA1, hB1⟩, hj.1⟩, hj.2⟩
             | known b =>
                 cases b with
                 | true =>
                     have hA := hA _ ht (.inr rfl)
-                    cases ha : runs v yes (s.mapSlots .clear) with
+                    cases ha : runs v yes (s.mapSlots (.enterArm repeated true)) with
                     | error e => rw [ha] at hA; exact fun hn => hA (test.mp ((hold_append ..).mp hn).1)
                     | ok a =>
                         rw [ha] at hA
                         obtain ⟨hA1, hA2⟩ := hA
-                        obtain ⟨h1, h2⟩ := joinTables_all hknown (joinArms T S A B) (names (keys S ++ keys A ++ keys B)) (s.restore a)
+                        obtain ⟨h1, h2⟩ := joinTables_all hknown (joinArms T S A B repeated) (names (keys S ++ keys A ++ keys B)) (s.restore a)
                           (fun y => by
                             rw [joinArms, value_bind, ht]
                             simp only [Option.bind_some, value_bind, hr y, hA2 y, value_ok, get_restore])
@@ -975,12 +975,12 @@ theorem P.sound (v : Env R) (known : Known) (hknown : known.Hold v) : ∀ (p : P
                         exact ⟨(hold_append ..).mpr ⟨test.mpr hA1, h1⟩, h2⟩
                 | false =>
                     have hB := hB _ ht (.inr rfl)
-                    cases hb : runs v no (s.mapSlots .clear) with
+                    cases hb : runs v no (s.mapSlots (.enterArm repeated false)) with
                     | error e => rw [hb] at hB; exact fun hn => hB (test.mp ((hold_append ..).mp hn).1)
                     | ok a =>
                         rw [hb] at hB
                         obtain ⟨hB1, hB2⟩ := hB
-                        obtain ⟨h1, h2⟩ := joinTables_all hknown (joinArms T S A B) (names (keys S ++ keys A ++ keys B)) (s.restore a)
+                        obtain ⟨h1, h2⟩ := joinTables_all hknown (joinArms T S A B repeated) (names (keys S ++ keys A ++ keys B)) (s.restore a)
                           (fun y => by
                             rw [joinArms, value_bind, ht]
                             simp only [Option.bind_some, value_bind, hr y, hB2 y, value_ok, get_restore])

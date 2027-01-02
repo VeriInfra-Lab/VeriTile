@@ -1,4 +1,5 @@
 import VeriTile.Triton.DSL.CallSignature
+import VeriTile.Triton.Memory.KernelSpec.StandardLaunch
 
 /-!
 # Statements that Triton does not compile
@@ -53,6 +54,49 @@ def flipUnitAxis (X : RegionName) : ComputeKernel := triton (X : *fp32) {
   x = tl.load(X + o)
   tl.store(X + o, tl.flip(x, 0))
 }
+
+/-- A length known only at launch has the same restriction as a literal. -/
+def flipVector (X : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp32) {
+  o = tl.arange(0, B)
+  x = tl.load(X + o)
+  tl.store(X + o, tl.flip(x, -1))
+}
+
+example (X : RegionName) : ¬ (flipVector X 1).StandardSizes := by
+  intro h
+  have := h.shapes
+  simp [flipVector] at this
+
+example (X : RegionName) (s : BlockState) : exec (flipVector X 1).toAlgKernel s = none := by
+  simp [flipVector, exec, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?]
+
+example (X : RegionName) : (flipVector X 2).toAlgKernel.StandardSizes := by
+  constructor <;> simp [flipVector, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?]
+
+example (X : RegionName) : (flipUnitAxis X).StandardSizes := by
+  constructor <;> simp [flipUnitAxis]
+
+/-- Both lanes of each pair, and the order of the pairs, are reversed. -/
+example {d : TileDType} (x : Tile d [4]) (i : Fin 4) :
+    (Tile.reshape (outShape := [4]) (Tile.remap (TileShape.flipPairIndex 4) x)).data (i, ()) =
+      x.data (i.rev, ()) := by
+  fin_cases i <;> rfl
+
+/-- The reversal used by descending sort has no such restriction. -/
+def sortVector (X : RegionName) (B : Nat) : ComputeKernel := triton (X : *fp32) {
+  o = tl.arange(0, B)
+  x = tl.load(X + o)
+  tl.store(X + o, tl.sort(x, descending=True))
+}
+
+example (X : RegionName) : (sortVector X 1).StandardSizes := by
+  constructor <;> simp [sortVector]
+
+example (X : RegionName) : sortVector X 1 = (triton (X : *fp32) {
+  o = tl.arange(0, 1)
+  x = tl.load(X + o)
+  tl.store(X + o, tl.sort(x, descending=True))
+} : ComputeKernel) := rfl
 
 /-! ## 8-bit floating tensors have no comparison -/
 

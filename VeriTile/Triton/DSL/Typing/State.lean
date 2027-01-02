@@ -212,11 +212,22 @@ end Trace
 structure Typed where
   type : TTy
   trace : Trace := .one
+  folded : TensorConst := .runtime
   deriving BEq
 
 instance : HasType Typed := ⟨Typed.type⟩
 
-instance : Distinct Typed := ⟨fun x => mixHash x.type.number (Distinct.number x.trace)⟩
+def Typed.constant (x : Typed) : TensorConst := .ofValue x.type x.folded
+
+instance : Distinct TensorConst := ⟨number⟩ where
+  number : TensorConst → UInt64
+    | .runtime => 0
+    | .integer n tests => mixHash (mixHash 1 (hash n.expr)) (hash tests)
+    | .throughFloat => 2
+    | .cons x xs => mixHash (number x) (number xs)
+    | .guarded i a b => mixHash (hash i) (mixHash (number a) (number b))
+
+instance : Distinct Typed := ⟨fun x => mixHash (mixHash x.type.number (Distinct.number x.trace)) (Distinct.number x.folded)⟩
 
 /-! ## Rules at work -/
 
@@ -310,7 +321,7 @@ inductive Slot where
 
 instance : Distinct Slot := ⟨fun
   | .unbound => 0
-  | .held value trace => mixHash value.type.number (Distinct.number trace)
+  | .held value trace => mixHash (mixHash value.type.number (Distinct.number trace)) (Distinct.number value.folded)
   | .finishedIndex type => TTy.number (.tensor type)⟩
 
 namespace Slot
@@ -319,6 +330,15 @@ def held? : Slot → Option Held
   | .unbound => none
   | .held value _ => some value
   | .finishedIndex type => some { type := .tensor type }
+
+def folded : Slot → TensorConst
+  | .held h _ => .ofValue h.type h.folded.common
+  | _ => .runtime
+
+private def inArm (test : Option Nat) (truth : Bool) (slot : Slot) : Slot :=
+  match test, slot with
+  | some i, .held h trace => .held { h with folded := h.folded.inArm i truth } trace
+  | _, _ => slot
 
 def trace : Slot → Trace
   | .held _ trace => trace
@@ -685,13 +705,21 @@ private inductive Route where
   | failed (failure : Failure)
   deriving BEq
 
+/-- A repeated runtime test refines only the constant information. -/
+private def enterArm (s : TypeState) (test : Option Nat) (truth : Bool) : TypeState :=
+  match test with
+  | none => s
+  | some _ =>
+    { s with names := s.names.foldl (fun m n v => m.insert n (v.map (Slot.inArm test truth))) s.names }
+
 /-- An `if` (G 928-957). `test` is the condition. `arm true` visits the
 body and `arm false` the `else` part. Each is visited once at most, from the state
 before the `if`, with the facts that hold in all cases in which Triton visits it. The
 first argument of `arm` says whether the kernel may have both arms. `stops` is the error of
 a kernel that has both. -/
 def visitIf (before : TypeState) (facts : Facts) (place : Lean.Syntax) (test : Result Typed)
-    (arm : Bool → Bool → Facts → TypeState → TypeState) (stops : Option Failure := none) : TypeState :=
+    (arm : Bool → Bool → Facts → TypeState → TypeState) (stops : Option Failure := none)
+    (repeated : Option Nat := none) : TypeState :=
   let decided : Typing Route := do
     let test ← Typing.typed test
     match ← condition test.type with
@@ -711,7 +739,7 @@ def visitIf (before : TypeState) (facts : Facts) (place : Lean.Syntax) (test : R
   let control := atBoth before
   let visit (truth : Bool) (work : Nat) : TypeState :=
     let region := route.map (visits truth) facts
-    let start := { before with written := {}, failures := [], returned := false, control, work }
+    let start := { before.enterArm repeated truth with written := {}, failures := [], returned := false, control, work }
     if !region.any id then start
     else arm (route.any (· matches .both _)) truth (facts.and region.holding) (start.visit facts place (Visited.arm truth) region)
   let yes := visit true before.work
@@ -725,8 +753,8 @@ def visitIf (before : TypeState) (facts : Facts) (place : Lean.Syntax) (test : R
       if first == .kept && second == .kept then return (old, .kept)
       -- An index or a constexpr that is new in an arm ends with it.
       let keeps (write : Write) : Bool := write == .kept || (write == .outside && old == .unbound)
-      let left ← if keeps first then pure old else Typing.family (yes.slot name)
-      let right ← if keeps second then pure old else Typing.family (no.slot name)
+      let left ← if keeps first then pure (old.inArm repeated true) else Typing.family (yes.slot name)
+      let right ← if keeps second then pure (old.inArm repeated false) else Typing.family (no.slot name)
       let assigned (write : Write) (slot : Slot) : Option TTy := if keeps write then none else slot.held?.map (·.type)
       let new ← joinBranches (ErrorText.variableText name) old.held? (assigned first left) (assigned second right)
         (left.trace.identical right.trace)
@@ -734,7 +762,7 @@ def visitIf (before : TypeState) (facts : Facts) (place : Lean.Syntax) (test : R
       return match new, old with
         | none, _ => (.unbound, .assigned)
         | some held, .held { type := .py _, .. } _ => (if some held == old.held? then old else .held held, .assigned)
-        | some held, _ => (Slot.filled { place := placeOf place, name } (.held held (.one none limit)), .assigned)
+        | some held, _ => (Slot.filled { place := placeOf place, name } (.held { held with folded := .joinAt repeated left.folded right.folded } (.one none limit)), .assigned)
   let later (name : Lean.Name) (new : Family Write) : Family Write :=
     Family.map₂ (fun old new => if new == .kept then old else new) (before.write name) new facts
   let join (state : TypeState) (name : Lean.Name) : TypeState :=
@@ -811,7 +839,7 @@ def visitLoop (before : TypeState) (facts : Facts) (place : Lean.Syntax)
       let limit := (old.trace.limit?.or new.trace.limit?).or (← Typing.family limit)
       match ← loopCarried (ErrorText.variableText name) old.held? (new.held?.map (·.type)) with
       | some held => return if held.type matches .py _ then old
-          else Slot.filled { place := placeOf place, name } (.held held (.one none limit))
+          else Slot.filled { place := placeOf place, name } (.held { held with folded := .runtime } (.one none limit))
       | none => return .unbound
     let slot := kept.map (facts := facts) fun
       | .ok slot => slot
@@ -847,7 +875,9 @@ has no form with an index, and for a number that grows with the index this is th
 nested loops the error for the index is left out then (`rests`). -/
 def forget (index : Lean.Name) (place : Lean.Syntax) (last : PyExpr) (isNested : Bool) (before after : TypeState) : TypeState :=
   let slot (s : Slot) : Slot := match s with
-    | .held h trace => .held { h with type := h.type.replaceIndex index last } trace
+    | .held h trace =>
+        let folded := h.folded.mapExpr (·.replaceIndex index last)
+        .held { h with type := h.type.replaceIndex index last, folded } trace
     | s => s
   let start : TypeState := { failures := before.failures, returned := after.returned, visits := after.visits, starts := after.starts, work := after.work
                              control := before.control.forgetIndex index `control after.control }

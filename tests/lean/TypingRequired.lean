@@ -274,6 +274,88 @@ example (I L : RegionName) (n : Nat) :
       tl.atomic_add(I, 1, mask=m > 3 and tl.load(L) > 0)
     } : ComputeKernel).surfaceBody.head? = some (requiresThat (3 ≤ n)) := rfl
 
+/-- A nonzero divisor is required even without another reason to emit a condition. -/
+def quotient (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i32) {
+  K: tl.constexpr = 7 // n
+  tl.store(L, K)
+}
+
+def remainder (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i32) {
+  tl.store(L, 7 % n)
+}
+
+example (L : RegionName) (s : BlockState) : exec (quotient L 0).toAlgKernel s = none := by
+  simp [quotient, exec, stepStmts, stepStmt, evalOp]
+
+example (L : RegionName) (s : BlockState) : exec (remainder L 0).toAlgKernel s = none := by
+  simp [remainder, exec, stepStmts, stepStmt, evalOp]
+
+example (L : RegionName) (s : BlockState) : (exec (quotient L 2).toAlgKernel s).isSome = Bool.true := by
+  simp [quotient, exec, stepStmts, stepStmt, evalOp]
+
+example (L : RegionName) (s : BlockState) : (exec (remainder L 1).toAlgKernel s).isSome = Bool.true := by
+  simp [remainder, exec, stepStmts, stepStmt, evalOp]
+
+/-- True division of two integers and of a float by an integer both run in Python. -/
+noncomputable def trueDivision (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
+  tl.store(X, 7 / n)
+}
+
+noncomputable def floatDivision (X : RegionName) (n : Nat) : ComputeKernel := triton (X : *fp32) {
+  tl.store(X, 7.5 / n)
+}
+
+example (X : RegionName) (s : BlockState) : exec (trueDivision X 0).toAlgKernel s = none := by
+  simp [trueDivision, exec, stepStmts, stepStmt, evalOp, conditionNotFromCheck,
+    ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?]
+
+example (X : RegionName) (s : BlockState) : exec (floatDivision X 0).toAlgKernel s = none := by
+  simp [floatDivision, exec, stepStmts, stepStmt, evalOp, conditionNotFromCheck,
+    ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?]
+
+/-- Python visits only the chosen arm. -/
+def conditionalRemainder (L : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton (L : *i32) {
+  if b:
+      K: tl.constexpr = 7 % n
+      tl.store(L, K)
+}
+
+example (L : RegionName) (s : BlockState) : exec (conditionalRemainder L 0 Bool.false).toAlgKernel s = some s := by
+  simp [conditionalRemainder, exec, stepStmts, stepStmt, evalOp]
+
+example (L : RegionName) (s : BlockState) : exec (conditionalRemainder L 0 Bool.true).toAlgKernel s = none := by
+  simp [conditionalRemainder, exec, stepStmts, stepStmt, evalOp]
+
+/-- The loop count is lowered to a Lean number. Python still evaluates its
+divisors before it can know whether there are any iterations. -/
+def modRange (O : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton (O : *i32) {
+  if b:
+      for i in tl.static_range(7 % n):
+          tl.store(O + i, 5)
+}
+
+def multiRange (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i32) {
+  for i in tl.static_range(7 // n, 10, 2):
+      tl.store(O + i, 5)
+}
+
+def cdivRange (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i32) {
+  for i in tl.static_range(tl.cdiv(7, n)):
+      tl.store(O + i, 5)
+}
+
+example (s : BlockState) : exec (modRange "O" 0 Bool.true).toAlgKernel s = none := by
+  simp [modRange, exec, stepStmts, stepStmt, evalOp, conditionNotFromCheck]
+
+example (s : BlockState) : exec (modRange "O" 0 Bool.false).toAlgKernel s = some s := by
+  simp [modRange, exec, stepStmts, stepStmt, evalOp, conditionNotFromCheck]
+
+example (s : BlockState) : exec (multiRange "O" 0).toAlgKernel s = none := by
+  simp [multiRange, exec, stepStmts, stepStmt, evalOp, conditionNotFromCheck]
+
+example (s : BlockState) : exec (cdivRange "O" 0).toAlgKernel s = none := by
+  simp [cdivRange, exec, stepStmts, stepStmt, evalOp, conditionNotFromCheck]
+
 /-- The remainder has no value for `m = 0`. -/
 example (L : RegionName) (n m : Nat) :
     (triton (L : *i64) {

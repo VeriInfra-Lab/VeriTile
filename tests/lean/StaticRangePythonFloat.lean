@@ -174,7 +174,7 @@ def pasted (Y : RegionName) (n COUNT BLOCK : Nat) (hB : Random.ArangeSizeDomain 
   }
 
 example (Y : RegionName) (n COUNT BLOCK : Nat) (hB : Random.ArangeSizeDomain BLOCK) :
-    (pasted Y n COUNT BLOCK hB).surfaceBody[1]? = some (.forLoop "q" ((COUNT + BLOCK - 1) / BLOCK)
+    (pasted Y n COUNT BLOCK hB).surfaceBody[2]? = some (.forLoop "q" ((COUNT + BLOCK - 1) / BLOCK)
       [.assign .real [Random.i32ArangeSize BLOCK hB] "acc" (.compute (.alg .fp32
         (.add .real .scalarR (.ref .real [Random.i32ArangeSize BLOCK hB] "acc")
           (.castFloat .fp32 .real (asFP32
