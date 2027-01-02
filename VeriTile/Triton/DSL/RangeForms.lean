@@ -273,7 +273,7 @@ partial def indexNames (raw : Syntax) : List Name :=
 /-- The loop stores its bounds as Lean numbers, where division by zero is
 total. Keep the Python computation for the typing walk, in the same suite as
 the loop. An embedded Lean value is already computed by the caller. -/
-private def checkedBounds (bounds : List (TSyntax `tritonExpr)) (loop : Array Syntax) :
+def checkedBounds (bounds : List (TSyntax `tritonExpr)) (loop : Array Syntax) :
     MacroM (Array Syntax) := do
   let mut checks := #[]
   for bound in bounds do

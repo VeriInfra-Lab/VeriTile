@@ -308,6 +308,36 @@ where
 private def lies (n : PyInt) (low high : Option Int) (role : Role := .expect true) : Rule Bool :=
   liftM (n.within low high role : Cases Reject Bool)
 
+/-- A Python integer used to make an integer tensor. Keep it separate from
+the type: the operation on the tensor has Triton's promotion and division rules. -/
+def tensorInteger? (source : TTy) (target : Elem) : Option PyInt := do
+  guard target.isInt
+  let .py value := source | none
+  value.toInt?
+
+/-- Assignment converts a Python number to a tensor, or copies a tensor. -/
+def assignedInteger? (source target : TTy) (converted : Option PyInt) : Option PyInt :=
+  match target with
+  | .tensor e => converted <|> tensorInteger? source e
+  | _ => none
+
+/-- On constant integer tensors Triton 3.7.1 can fail during coalescing,
+even inside a runtime branch. A load, a program id or a runtime argument
+has no such compile-time check. An unused result may be optimized away. -/
+def checkConstantDivision (a b : TTy) (castA castB : Option PyInt) : Rule Unit := do
+  if castA.isNone && castB.isNone then return
+  let integer (t : TTy) (cast : Option PyInt) := match t with
+    | .py n => n.toInt?
+    | _ => cast
+  unless (integer a castA).isSome do return
+  let some d := integer b castB | return
+  -- Narrowing an integer may give zero. Conversion to int1 tests truth.
+  let d ← match b with
+    | .tensor (.int _ w) => ofPython (PyInt.arith .mod d (.known (2 ^ w.bits)))
+    | _ => pure d
+  if ← lies d (some 0) (some 0) .both then
+    backendRejects "integer tensor division or remainder by a constant zero"
+
 private def holds (value : PyValue Bool) (role : Role) : Rule Bool :=
   liftM (value.isTrue role : Cases Reject Bool)
 
@@ -1676,6 +1706,9 @@ structure Held where
   /-- The name is a `tl.constexpr` parameter or a `tl.static_range` index, and
   nothing was assigned to it since. A Python number in a name always is. -/
   constexpr : Bool := type matches .py _
+  /-- An integer tensor made directly from a Python number. A runtime
+  assignment at a branch or loop join drops this information. -/
+  castInteger : Option PyInt := none
   deriving Repr
 
 /-- Triton holds the value as one of its own objects. After an assignment None
@@ -1729,7 +1762,7 @@ def joinBranches (name : String) (before : Option Held) (then_ else_ : Option TT
     | none, none => return before
     | _, _ =>
       match before with
-      | some ⟨old, constexpr⟩ =>
+      | some ⟨old, constexpr, _⟩ =>
           -- Python numbers give the program no value, so two of them count as one.
           if ((then_.getD old).isPython && (else_.getD old).isPython) then return before
           if constexpr && !identical then reject s!"it is {old}, a compile-time constant, and cannot change here"
@@ -1753,7 +1786,7 @@ def loopCarried (name : String) (before : Option Held) (after : Option TTy) : Ru
     match before, after with
     | none, _ => return none
     | some _, none => return before
-    | some ⟨old, constexpr⟩, some new =>
+    | some ⟨old, constexpr, _⟩, some new =>
         if old.isPython && new.isPython then return before
         unless isTritonValue old && !constexpr && isTritonValue new do
           reject s!"it is {old} before the loop and cannot change in it"

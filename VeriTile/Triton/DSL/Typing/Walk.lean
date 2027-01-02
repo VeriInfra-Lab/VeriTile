@@ -42,6 +42,8 @@ structure Context where
   terms : Std.HashMap String (Except String (Family Slot)) := {}
   /-- Why a name of the surrounding Lean context cannot be read. -/
   unreadable : NameMap String := {}
+  /-- Only a division that can have a zero divisor needs the integer behind a local tensor. -/
+  trackIntegerLocals : Bool := Bool.true
   /-- The names that hold a tensor descriptor. -/
   descriptors : List Name := []
   /-- The helpers of the kernel: name, parameter and result. -/
@@ -96,7 +98,7 @@ private def ofModule? (name : Name) : Option String :=
 private def readValue (ctx : Context) (s : TypeState) (name : Name) : Typing Typed := fun facts place =>
   (s.slot name).bindWith none facts fun facts slot =>
     match slot with
-    | .held held trace => .one (.ok ({ type := held.type, trace }, none))
+    | .held held trace => .one (.ok ({ type := held.type, trace, castInteger := held.castInteger }, none))
     | .finishedIndex _ =>
         fail "Triton leaves it undefined after the loop; give the last index a name in the loop"
           s!"`{shownName name}`, the index of a `range` loop that has ended," .unsupported facts place
@@ -424,6 +426,22 @@ where
     run do
       let a ← .of a
       f a (← .of b)
+  division (a b : Node) (f : TTy → TTy → Rule TTy) : Result Typed :=
+    let (a, b) := (sub a, sub b)
+    run do
+      let a ← Typing.typed a
+      let b ← Typing.typed b
+      Typing.needs (a.trace.limit?.or b.trace.limit?)
+      let t ← f a.type b.type
+      if let .tensor e := t then
+        if e.isInt then checkConstantDivision a.type b.type a.castInteger b.castInteger
+      return t
+  converted (x : Node) (f : TTy → Typing Elem) : Result Typed :=
+    let x := sub x
+    runTyped do
+      let t ← Typing.of x
+      let e ← f t
+      return { type := .tensor e, castInteger := tensorInteger? t e }
   all (xs : List Node) (f : List TTy → Typing TTy) : Result Typed :=
     let xs := xs.map sub
     run do f (← xs.mapM .of)
@@ -510,7 +528,9 @@ where
           runTyped do
             let t ← Typing.typed t
             component t (← .of index)
-  | .binary o a b => two a b fun a b => op o a b
+  | .binary o a b =>
+      if o matches .floordiv | .mod then division a b (op o)
+      else two a b fun a b => op o a b
   | .compare op a b => two a b fun a b => return (← compare op a b).type
   | .sameDType name equal type => run do
       let same (b : Bool) : TTy := .py (.bool (.known (b == equal)))
@@ -577,7 +597,7 @@ where
   | .fdiv a b => two a b fun a b => return .tensor (← fdiv a b).result
   | .divRn a b => two a b fun a b => return .tensor (← divRn a b).result
   | .umulhi a b => two a b fun a b => return .tensor (← umulhi a b).result
-  | .cdiv a b => two a b fun a b => return (← cdiv a b).quotient.type
+  | .cdiv a b => division a b fun a b => return (← cdiv a b).quotient.type
   | .hostCdiv a b => two a b fun a b => do
       require (a matches .py _ && b matches .py _) s!"triton.cdiv between {a} and {b}" "it needs two Python integers; use tl.cdiv"
       return (← cdiv a b).quotient.type
@@ -597,33 +617,33 @@ where
       let (e, _) ← (ownType x : Rule _)
       require (e.isInt && e.bits == 32) s!"the operand {x} of `add.u32`" "it needs an integer of 32 bits"
       return .tensor e
-  | .cast x type rounding => one x fun x => do
+  | .cast x type rounding => converted x fun x => do
       let e ← castTarget ctx s sub type
       discard <| cast x e rounding
-      return .tensor e
-  | .castMethod x type rounding => one x fun x => do
+      return e
+  | .castMethod x type rounding => converted x fun x => do
       -- The value has to have the method before the type is of interest.
       let isNumber := !ctx.lowered && x matches .py _
       if isNumber then discard <| castMethod x .fp32 rounding
       let e ← castTarget ctx s sub type
       discard <| if ctx.lowered then cast x e rounding else castMethod x e rounding
-      return .tensor e
+      return e
   | .bitcast x type => one x fun x => do
       let e ← castTarget ctx s sub type
       discard <| bitcast x e
       return .tensor e
-  | .storeCast x type | .integerAs x type => one x fun x => do
+  | .storeCast x type | .integerAs x type => converted x fun x => do
       let e ← typeRef ctx s sub type
       discard <| cast x e
-      return .tensor e
+      return e
   | .launchIndex => .one (.ok { type := .tensor .int32 })
   | .arange a b => two a b fun a b => do
       discard <| arange a b
       return .tensor .int32
-  | .full value type => one value fun value => do
+  | .full value type => converted value fun value => do
       let some e ← dtype type | fail "the argument `dtype` is missing" "tl.full and tl.zeros"
       discard <| full value e
-      return .tensor e
+      return e
   | .zerosLike x => one x fun x => tensor (tensorOf "tl.zeros_like" x)
   | .moved f x => one x fun x => do
       match x with
@@ -859,7 +879,9 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
     let value : Typing Slot := do
       unless name.isAtomic do fail "Triton does not assign attributes" s!"the assignment to `{shownName name}`"
       let x ← value
-      return .held { type := ← assigned x.type } x.trace
+      let type ← assigned x.type
+      let castInteger := if ctx.trackIntegerLocals then assignedInteger? x.type type x.castInteger else none
+      return .held { type, castInteger } x.trace
     s.assign facts place name (value.slot facts place)
   match view with
   | .nothing | .helper .. | .helperAlias .. => s
@@ -1028,8 +1050,22 @@ end
 
 /-! ## Kernels -/
 
+/-- Tracking different integer values of the same type can multiply the cases of a
+static loop that permutes local names. Skip it when all divisors are nonzero
+literals. Still look for divisions inside the numerator. -/
+private partial def needsIntegerLocals (raw : Syntax) : Bool :=
+  match (⟨raw⟩ : TSyntax `tritonExpr) with
+  | `(tritonExpr| $a:tritonExpr // $n:num) | `(tritonExpr| $a:tritonExpr % $n:num)
+  | `(tritonExpr| tl.cdiv($a:tritonExpr, $n:num)) =>
+      n.getNat == 0 || needsIntegerLocals a.raw
+  | _ => match raw with
+    | .node _ _ args => args.any needsIntegerLocals
+    | .atom _ word => word.contains "//" || word.contains "%" || word.contains "cdiv"
+    | .ident _ _ name _ => name.eraseMacroScopes.toString.endsWith "cdiv"
+    | _ => Bool.false
+
 /-- The names that hold a tensor descriptor, and the helpers of the kernel. -/
-partial def declarations (ctx : Context) (statements : List (TSyntax `tritonStmt)) : Context :=
+private partial def collectDeclarations (ctx : Context) (statements : List (TSyntax `tritonStmt)) : Context :=
   statements.foldl (init := ctx) fun ctx st => match viewStmt st with
     | .ok view => of ctx view
     | .error _ => ctx
@@ -1044,10 +1080,13 @@ where
         if isDescriptor value then { ctx with descriptors := name :: ctx.descriptors } else ctx
     | .helper name parameter value => { ctx with helpers := (name, parameter, value) :: ctx.helpers }
     | .helperAlias name function => { ctx with aliases := (name, function) :: ctx.aliases }
-    | .branch arms otherwise => declarations (arms.foldl (fun ctx arm => declarations ctx arm.2.toList) ctx) otherwise.toList
-    | .while_ _ body | .for_ _ _ _ _ body | .staticFor _ _ _ _ body => declarations ctx body.toList
+    | .branch arms otherwise => collectDeclarations (arms.foldl (fun ctx arm => collectDeclarations ctx arm.2.toList) ctx) otherwise.toList
+    | .while_ _ body | .for_ _ _ _ _ body | .staticFor _ _ _ _ body => collectDeclarations ctx body.toList
     | .compileTime _ view => of ctx view
     | _ => ctx
+
+def declarations (ctx : Context) (statements : List (TSyntax `tritonStmt)) : Context :=
+  { collectDeclarations ctx statements with trackIntegerLocals := statements.any (needsIntegerLocals ·.raw) }
 
 /-- The statements without the values of the integer arguments. `A : i32 := a` is `A = $(a)`, then
 the type of `A`. The launch gives such a value, and Triton does not compile the kernel for it. -/

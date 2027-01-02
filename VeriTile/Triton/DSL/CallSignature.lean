@@ -225,9 +225,7 @@ private def markedStaticBound? (term : TSyntax `term) : Option (TSyntax `term) :
 /-- These adapters have already turned `//` and `tl.cdiv` into natural
 division. Check their divisors in the suite that evaluates the bound. An
 unmarked Lean term is a value supplied by the caller. -/
-private def boundChecks (raw : Syntax) : MacroM (Array Syntax) := do
-  let `(tritonStmt| for $_:ident in range($($n:term)) { $_* }) := raw | return #[]
-  let some bound := markedStaticBound? n | return #[]
+private def boundChecks (bound : TSyntax `term) : MacroM (Array Syntax) := do
   let mut checks := #[]
   for node in bound.raw.topDown do
     if let `($_:term / $d:term) := node then
@@ -238,32 +236,35 @@ private def boundChecks (raw : Syntax) : MacroM (Array Syntax) := do
 /-- A per-call size has already been supplied before executing the body.
 Select the existing constant-bound range constructor only for known immutable
 Nat bounds. Runtime locals and signed casts retain their dynamic range path. -/
-private partial def specializeRanges (constants assigned : List Name) (raw : Syntax) : TermElabM Syntax := withRef raw do
-  if raw.isOfKind nullKind then
-    let mut args := #[]
-    for arg in raw.getArgs do
-      let checks ← liftMacroM (boundChecks arg)
-      args := (args ++ checks).push (← specializeRanges constants assigned arg)
-    return raw.setArgs args
-  let args ← raw.getArgs.mapM (specializeRanges constants assigned)
-  let next := match raw with | .node info kind _ => Syntax.node info kind args | _ => raw
-  if let `(tritonStmt| for $i:ident in range($n:tritonExpr) { $body:tritonStmt* }) := next then
-    if let some n ← staticNatBound constants assigned n then
+private def specializeRange (constants assigned : List Name) (raw : Syntax) : TermElabM (Array Syntax) := withRef raw do
+  -- Preserve each Python expression before specializing its value to a Lean
+  -- number. The check belongs to the same suite as the range.
+  let keep (bounds : List (TSyntax `tritonExpr)) (loop : TSyntax `tritonStmt) :=
+    liftMacroM (RangeForms.checkedBounds bounds #[loop.raw])
+  if let `(tritonStmt| for $i:ident in range($n:tritonExpr) { $body:tritonStmt* }) := raw then
+    if let some count ← staticNatBound constants assigned n then
       -- A bound marked by the `tl.static_range` adapters: the index is a
       -- Python integer, not the int32 tensor of a `range` loop.
-      if let some m := markedStaticBound? n then
-        return (← liftMacroM `(tritonStmt| for $i in tl.static_range($($m)) { $body* })).raw
-      return (← liftMacroM `(tritonStmt| tl.for $i in $($n) { $body* })).raw
-  if let `(tritonStmt| for $i:ident in range($a:tritonExpr, $b:tritonExpr) { $body:tritonStmt* }) := next then
-    if let some a ← staticNatBound constants assigned a then
-      if let some b ← staticNatBound constants assigned b then
-        return (← liftMacroM `(tritonStmt| for $i in range($($a), $($b), $(1)) { $body* })).raw
-  if let `(tritonStmt| for $i:ident in range($a:tritonExpr, $b:tritonExpr, $c:tritonExpr) { $body:tritonStmt* }) := next then
-    if let some a ← staticNatBound constants assigned a then
-      if let some b ← staticNatBound constants assigned b then
-        if let some c ← staticNatBound constants assigned c then
-          return (← liftMacroM `(tritonStmt| for $i in range($($a), $($b), $($c)) { $body* })).raw
-  return next
+      if let some m := markedStaticBound? count then
+        let checks ← liftMacroM (boundChecks m)
+        return checks.push (← liftMacroM `(tritonStmt| for $i in tl.static_range($($m)) { $body* })).raw
+      return ← keep [n] (← liftMacroM `(tritonStmt| tl.for $i in $($count) { $body* }))
+  if let `(tritonStmt| for $i:ident in range($a:tritonExpr, $b:tritonExpr) { $body:tritonStmt* }) := raw then
+    if let some start ← staticNatBound constants assigned a then
+      if let some stop ← staticNatBound constants assigned b then
+        return ← keep [a, b] (← liftMacroM `(tritonStmt| for $i in range($($start), $($stop), $(1)) { $body* }))
+  if let `(tritonStmt| for $i:ident in range($a:tritonExpr, $b:tritonExpr, $c:tritonExpr) { $body:tritonStmt* }) := raw then
+    if let some start ← staticNatBound constants assigned a then
+      if let some stop ← staticNatBound constants assigned b then
+        if let some step ← staticNatBound constants assigned c then
+          return ← keep [a, b, c] (← liftMacroM `(tritonStmt| for $i in range($($start), $($stop), $($step)) { $body* }))
+  return #[raw]
+
+private partial def specializeRanges (constants assigned : List Name) (raw : Syntax) : TermElabM Syntax := withRef raw do
+  let args ← raw.getArgs.mapM (specializeRanges constants assigned)
+  if raw.isOfKind nullKind then
+    return raw.setArgs (← args.mapM (specializeRange constants assigned)).flatten
+  return raw.setArgs args
 
 private partial def withoutPlace : Syntax → Syntax
   | .node _ kind args => .node .none kind (args.map withoutPlace)

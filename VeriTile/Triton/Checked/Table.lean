@@ -54,7 +54,8 @@ def sameBool : Bool → Bool → Bool
 
 def Slot.same : Slot → Slot → Bool
   | .unbound, .unbound => true
-  | .held t c w l, .held t' c' w' l' => sameType t t' && sameBool c c' && sameBool w w' && sameBool l l'
+  | .held t c w l n, .held t' c' w' l' n' =>
+      sameType t t' && sameBool c c' && sameBool w w' && sameBool l l' && decide (n = n')
   | _, _ => false
 
 /-- A test that is certain where it is true. -/
@@ -92,7 +93,8 @@ instance : Same Slot where
   eq a b h := by
     have bool (a b : Bool) (h : sameBool a b = true) : a = b := by revert h; cases a <;> cases b <;> decide
     cases a <;> cases b <;> simp only [Slot.same, Bool.and_eq_true, Bool.false_eq_true] at h ⊢
-    rw [sameType_eq _ _ h.1.1.1, bool _ _ h.1.1.2, bool _ _ h.1.2, bool _ _ h.2]
+    rw [sameType_eq _ _ h.1.1.1.1, bool _ _ h.1.1.1.2, bool _ _ h.1.1.2, bool _ _ h.1.2,
+      of_decide_eq_true h.2]
 
 /-! ## Facts -/
 

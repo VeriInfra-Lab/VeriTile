@@ -157,6 +157,7 @@ inductive KStmt where
 structure Typed where
   type : TTy
   limit : Bool := false
+  castInteger : Option PyInt := none
 
 instance : HasType Typed := ⟨Typed.type⟩
 
@@ -168,14 +169,26 @@ mutual
 def KExpr.type (m : Mode) : KExpr → W Typed
   | .value t => .ok { type := t }
   | .name x => .read x fun
-      | .held t _ _ l => .ok { type := t, limit := l }
+      | .held t _ _ l n => .ok { type := t, limit := l, castInteger := n }
       | .unbound => rejected "a name is not defined on every path to this place"
   | .op o args => do
       let args ← KExpr.types m args
-      let (t, l) ← limited m (o.rule (args.map (·.type)))
+      let (t, l) ← limited m do
+        let t ← o.rule (args.map (·.type))
+        match o, args, t with
+        | .binary .floordiv, [a, b], .tensor e | .binary .mod, [a, b], .tensor e
+        | .cdiv, [a, b], .tensor e =>
+            if e.isInt then checkConstantDivision a.type b.type a.castInteger b.castInteger
+        | _, _, _ => pure ()
+        return t
+      let castInteger := match o, args, t with
+        | .cast, x :: _, .tensor e | .castMethod, x :: _, .tensor e | .full, x :: _, .tensor e =>
+            tensorInteger? x.type e
+        | .compileTime, _, _ => args.getLast?.bind (·.castInteger)
+        | _, _, _ => none
       let l := l || args.any (·.limit)
       if o.isEffect then needs l
-      return { type := t, limit := l }
+      return { type := t, limit := l, castInteger }
   | .boolOp isAnd args => do
       let state ← KExpr.bools m isAnd args {}
       match ← used m (boolEnd isAnd state) with
@@ -210,7 +223,8 @@ private def perform (m : Mode) (args : List KExpr) (rule : List TTy → Rule Uni
   needs (l || args.any (·.limit))
 
 private def assignment (m : Mode) (e : Typed) : W Slot := do
-  return .held (← used m (assigned e.type)) false true e.limit
+  let t ← used m (assigned e.type)
+  return .held t false true e.limit (assignedInteger? e.type t e.castInteger)
 
 private def test (m : Mode) (e : KExpr) : W Test := do
   let t ← e.type m
@@ -226,7 +240,7 @@ def KStmt.program (m : Mode) : KStmt → List P
   | .assign x e => [.set x do assignment m (← e.type m)]
   | .assignTuple whole xs e =>
       .set whole (do assignment m (← e.type m)) :: xs.zipIdx.map fun (x, i) => .set x <| .read whole fun
-        | .held (.tuple parts) _ _ l =>
+        | .held (.tuple parts) _ _ l _ =>
             if parts.length < xs.length then rejected "the tuple has too few parts" else assignment m { type := parts.getD i .none, limit := l }
         | _ => rejected "the value has no parts"
   | .constexpr x e => [.set x do

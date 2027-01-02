@@ -1135,6 +1135,13 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   and offsets of a block pointer and in a bound of `range`. A nonzero literal divisor
   needs no check. An explicit conversion such as `tl.cast(7, tl.int64) // n`
   still divides tensors, even if the cast leaves the value unchanged.
+  When both operands are constant, the backend can reject this division
+  while compiling a runtime branch. The typing check keeps the integer
+  supplied to a cast, a full tensor or a local assignment. A used integer
+  quotient, remainder or `tl.cdiv` with these operands needs a nonzero
+  divisor even on programs that skip the branch. A constexpr branch that
+  Triton skips needs no such check. Division of a program id, a load or
+  a runtime argument keeps its check at the operation.
   For Python numbers the kernel checks the divisor before execution
   ([examples below](#accepted-with-no-value-where-triton-rejects-them)).
 - `tl.cdiv(x, y)` on `.nat`, lowered as `(x + y - 1) / y` with the current
@@ -2845,6 +2852,13 @@ rejected, not ignored.
 
 ### Accepted, without a value for some inputs
 
+- **A one-element vector reversed inside an empty static loop.** At
+  `B = 1` Triton 3.7.1 skips the body of `for i in tl.static_range(B // 2):`
+  and compiles a kernel with `tl.flip(x, 0)` there, where `x` has shape
+  `[B]`. The DSL checks shapes throughout a retained loop body, including
+  the reversal's intermediate shape `[0, 2]`. This launch fails
+  `StandardSizes` and has no execution. A search of VeriTileBench at
+  `b5dd3b05` found no kernel relying on this combination.
 - **Wide integers computed from a constexpr choice.** With `L` pointing to
   int64 and `b = True`, Triton 3.7.1 stores 4000000000 at `L` for
   `tl.atomic_xchg(L, (2000000000 if b else 7) << 1)`. The DSL keeps an
@@ -2911,8 +2925,11 @@ Examples with a constexpr Bool `b` and a natural number `n`:
   In `if b: …` Python evaluates the expression only when `b` is true.
   The source reader keeps divisions, remainders and `tl.cdiv` in the bounds
   of `tl.static_range` for this check before lowering the counts to Lean
-  numbers. A zero divisor can therefore stop compilation even for a loop
-  that would otherwise have zero iterations.
+  numbers. The same applies when a call signature specializes a bound of
+  `range`, including the start, stop and step. For example,
+  `range(tl.cdiv(K, BK))` requires `BK != 0` even when `K = 0`.
+  A zero divisor can therefore stop compilation even for a loop that
+  would otherwise have zero iterations.
 - `if n > 5 and 5 // 0:`. Python does not read the division for `n ≤ 5`, and the kernel
   needs this. A name that the kernel never defines is such an error too, so a wrong name
   under `if n > 5:` gives no message.

@@ -212,11 +212,13 @@ end Trace
 structure Typed where
   type : TTy
   trace : Trace := .one
+  /-- The Python number of an explicit integer tensor conversion. -/
+  castInteger : Option PyInt := none
   deriving BEq
 
 instance : HasType Typed := ⟨Typed.type⟩
 
-instance : Distinct Typed := ⟨fun x => mixHash x.type.number (Distinct.number x.trace)⟩
+instance : Distinct Typed := ⟨fun x => mixHash (mixHash x.type.number (Distinct.number x.trace)) (hash (x.castInteger.map PyInt.expr))⟩
 
 /-! ## Rules at work -/
 
@@ -734,7 +736,7 @@ def visitIf (before : TypeState) (facts : Facts) (place : Lean.Syntax) (test : R
       return match new, old with
         | none, _ => (.unbound, .assigned)
         | some held, .held { type := .py _, .. } _ => (if some held == old.held? then old else .held held, .assigned)
-        | some held, _ => (Slot.filled { place := placeOf place, name } (.held held (.one none limit)), .assigned)
+        | some held, _ => (Slot.filled { place := placeOf place, name } (.held { held with castInteger := none } (.one none limit)), .assigned)
   let later (name : Lean.Name) (new : Family Write) : Family Write :=
     Family.map₂ (fun old new => if new == .kept then old else new) (before.write name) new facts
   let join (state : TypeState) (name : Lean.Name) : TypeState :=
@@ -811,7 +813,7 @@ def visitLoop (before : TypeState) (facts : Facts) (place : Lean.Syntax)
       let limit := (old.trace.limit?.or new.trace.limit?).or (← Typing.family limit)
       match ← loopCarried (ErrorText.variableText name) old.held? (new.held?.map (·.type)) with
       | some held => return if held.type matches .py _ then old
-          else Slot.filled { place := placeOf place, name } (.held held (.one none limit))
+          else Slot.filled { place := placeOf place, name } (.held { held with castInteger := none } (.one none limit))
       | none => return .unbound
     let slot := kept.map (facts := facts) fun
       | .ok slot => slot
@@ -847,7 +849,11 @@ has no form with an index, and for a number that grows with the index this is th
 nested loops the error for the index is left out then (`rests`). -/
 def forget (index : Lean.Name) (place : Lean.Syntax) (last : PyExpr) (isNested : Bool) (before after : TypeState) : TypeState :=
   let slot (s : Slot) : Slot := match s with
-    | .held h trace => .held { h with type := h.type.replaceIndex index last } trace
+    | .held h trace =>
+        let castInteger := h.castInteger.map fun
+          | .unknown e => .unknown (e.replaceIndex index last)
+          | n => n
+        .held { h with type := h.type.replaceIndex index last, castInteger } trace
     | s => s
   let start : TypeState := { failures := before.failures, returned := after.returned, visits := after.visits, starts := after.starts, work := after.work
                              control := before.control.forgetIndex index `control after.control }

@@ -24,6 +24,7 @@ def explicitKernel (x y : RegionName) (N B : Nat) : ComputeKernel :=
   lowered_triton (x : *fp32, y : *fp32) {
     tl.call_signature
     «do» = tl.load(x)
+    tl.evaluated tl.cdiv(N, B)
     for «_» in range($(0), $(((N+B-1)/B : Nat)), $(1)) {
       «do» = «do» + 1.0
     }
