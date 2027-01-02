@@ -7,7 +7,7 @@ polynomial-bound proofs in `GeluTaylor20PolyLowerCases` /
 `GeluTaylor20PolyUpperCases` only need real arithmetic.
 -/
 
-import Mathlib.Data.Real.Basic
+import Mathlib.Basic.Real.Basic
 
 namespace VeriTile.Math
 

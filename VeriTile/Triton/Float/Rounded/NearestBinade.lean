@@ -21,7 +21,7 @@ theorem nearestIn_binade (f : Format) (k m : ℤ) (x : ℝ)
   have j : lastBit f.prec x = k - (f.prec - 1 : ℤ) := by simp [lastBit,l]
   have q : roundQ f.prec f.jmin x = (m:ℝ)*(2:ℝ)^(k - (f.prec - 1 : ℤ)) := by
     rw [roundQ_eq_roundP (j.symm ▸ space),roundP,j,rne_unique _ _ (Or.inl close)]
-  simp only [nearestIn,q,finite,if_true]
+  simp only [nearestIn,q,finite,ite_true]
 
 #axiomsClean nearestIn_binade
 end

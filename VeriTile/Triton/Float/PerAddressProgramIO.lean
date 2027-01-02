@@ -73,7 +73,7 @@ theorem patchOutputs_read {α β : Type} (io : MemoryIO α) (vals : io.Inputs)
   classical
   have hit : io.OutputHit vals (io.outputAddress vals key).1 (io.outputAddress vals key).2 :=
     ⟨key, active, rfl⟩
-  simp only [patchOutputs, dif_pos hit]
+  simp only [patchOutputs, dite_eq_left hit]
   have selected := Classical.choose_spec hit
   have same : Classical.choose hit = key := unique _ _ selected.1 active selected.2
   exact congrArg (fun k : io.OutputKey => Cell.mk (io.outputs[k.1]).dtype (values k)) same
@@ -94,7 +94,7 @@ theorem patchOutputs_frame {α β : Type} (io : MemoryIO α) (vals : io.Inputs)
     have hr := congrArg Prod.fst address
     have ho := congrArg Prod.snd address
     exact other.elim (fun ne => ne hr.symm) (fun ne => ne ho.symm)
-  simp only [patchOutputs, dif_neg miss]
+  simp only [patchOutputs, dite_eq_right miss]
 
 theorem patchOutputs_same {α β : Type} (io : MemoryIO α) (vals : io.Inputs)
     (values : io.RawOutputs β) (s : State β) (bound : io.OutputCells vals values s) :
@@ -103,12 +103,12 @@ theorem patchOutputs_same {α β : Type} (io : MemoryIO α) (vals : io.Inputs)
   have memory : (io.patchOutputs vals values s).mem = s.mem := by
     funext region offset
     by_cases hit : io.OutputHit vals region offset
-    · simp only [patchOutputs, dif_pos hit]
+    · simp only [patchOutputs, dite_eq_left hit]
       have selected := Classical.choose_spec hit
       have value := bound (Classical.choose hit) selected.1
       rw [selected.2] at value
       exact value.symm
-    · simp only [patchOutputs, dif_neg hit]
+    · simp only [patchOutputs, dite_eq_right hit]
   cases s
   simp_all only [patchOutputs]
 

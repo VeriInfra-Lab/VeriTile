@@ -18,13 +18,13 @@ theorem loop_eq_unit_range {α : Type} [Inhabited α] (M : Algebra α)
   induction remaining using Nat.strongRecOn generalizing cur s with
   | ind remaining ih=>
     by_cases active : cur<stop
-    · rw [loop,range,if_neg (by simp : ¬(cur<stop ∧ (1 : Nat)=0)),if_pos active,if_pos active]
+    · rw [loop,range,ite_eq_right (by simp : ¬(cur<stop ∧ (1 : Nat)=0)),ite_eq_left active,ite_eq_left active]
       cases ran : run M body (s.setReg index .nat [] (fun _=>cur)) with
       | none=>rfl
       | some t=>
         change loop M index (cur+1) stop body t=range M index (cur+1) stop 1 body t
         exact ih (stop-(cur+1)) (by omega) (cur+1) t rfl
-    · rw [loop,range,if_neg (by simp : ¬(cur<stop ∧ (1 : Nat)=0)),if_neg active,if_neg active]
+    · rw [loop,range,ite_eq_right (by simp : ¬(cur<stop ∧ (1 : Nat)=0)),ite_eq_right active,ite_eq_right active]
 
 def signature : CallSignature where
   pointers := [("X",.fp32),("Y",.fp32)]

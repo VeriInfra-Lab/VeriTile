@@ -172,7 +172,7 @@ theorem step_debug (s : BlockState) :
   simp only [BlockState.unspecifiedValue_int] at h1 h2
   kernel_simp [step, execR, stepStmtsR, stepStmtR, evalOpR, TritonConfig.model, Tile.bop,
     IntCheck.fitAll, IntCheck.fit]
-  rw [if_pos]
+  rw [ite_eq_left]
   · exact ⟨_, rfl⟩
   · generalize unspecifiedInt (some .i8) (s.undef "X" 0) = v at h1 h2 ⊢
     change v ≤ (127 : Int) at h1

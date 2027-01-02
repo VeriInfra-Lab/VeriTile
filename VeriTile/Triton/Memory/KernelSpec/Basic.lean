@@ -351,7 +351,7 @@ theorem ImplementsR.intro (io : KernelIO₂) {R : MachineModel}
             · exact hflat rfl
             · exact hnadr j (by rw [hoeq, hoj])
           · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 /-- A contract met in the strict integer mode is met, with the same final
 states, in every integer mode (`execR_of_strict`). -/
@@ -723,7 +723,7 @@ theorem ImplementsR.intro (io : KernelIO₁) {R : MachineModel} {od : FloatDType
             rcases hcond with hflat | hn
             · exact hflat rfl
             · exact hn.2 q hq k (by rw [hoeq, hok'])
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 /-- A contract met in the strict integer mode is met, with the same final
 states, in every integer mode (`execR_of_strict`). -/
@@ -1194,7 +1194,7 @@ theorem ImplementsR.intro (io : KernelIO₃) {R : MachineModel} {od : FloatDType
             rcases hcond with hflat | hn
             · exact hflat rfl
             · exact hn.2 q hq k (by rw [hoeq, hok'])
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 /-- A contract met in the strict integer mode is met, with the same final
 states, in every integer mode (`execR_of_strict`). -/
@@ -1667,7 +1667,7 @@ theorem ImplementsR.intro (io : KernelIO₃ₓ₂) {R : MachineModel} {od₁ od�
               · exact hflat rfl
               · exact hn.2 j (by rw [hoeq, hoj])
             · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 /-- A contract met in the strict integer mode is met, with the same final
 states, in every integer mode (`execR_of_strict`). -/
@@ -1825,7 +1825,7 @@ theorem Implements.intro (io : KernelIO₁ₓ₂)
             rcases hcond with hflat | ⟨_, _, hnsc⟩
             · exact hflat rfl
             · exact hnsc p hp j (by rw [hoeq, hrp, hoj])
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 
 /-- `io ⊨[M, od₁, od₂] f` — the one-input/two-output relation under a machine
@@ -1947,7 +1947,7 @@ theorem ImplementsR.intro (io : KernelIO₁ₓ₂) {R : MachineModel} {od₁ od�
             rcases hcond with hflat | hn
             · exact hflat rfl
             · exact hn.2.2 q hq k (by rw [hoeq, hok'])
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 /-- A contract met in the strict integer mode is met, with the same final
 states, in every integer mode (`execR_of_strict`). -/

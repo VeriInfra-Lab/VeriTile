@@ -31,15 +31,15 @@ theorem withBot_sup'_partial {ι : Type*}
   apply le_antisymm
   · apply Finset.sup'_le; intro i hi
     by_cases h : p i
-    · rw [if_pos h]; apply Ext.fin_le_fin.mpr
+    · rw [ite_eq_left h]; apply Ext.fin_le_fin.mpr
       apply Finset.le_sup'; rw [Finset.mem_filter]; exact ⟨hi, h⟩
-    · rw [if_neg h]; exact Ext.negInf_le _
+    · rw [ite_eq_right h]; exact Ext.negInf_le _
   · have h_mem : ∀ j ∈ s.filter p, Ext.fin (f j) ≤
         s.sup' h_ne (fun i => if p i then Ext.fin (f i) else Ext.negInf) := by
       intro j hj; rw [Finset.mem_filter] at hj
       have key := Finset.le_sup' (s := s)
         (f := fun i => if p i then Ext.fin (f i) else Ext.negInf) hj.1
-      rw [if_pos hj.2] at key; exact key
+      rw [ite_eq_left hj.2] at key; exact key
     have h_le := Finset.sup'_le h_filter (fun j => Ext.fin (f j)) h_mem
     rw [← Ext.sup'_coe] 
     exact h_le
@@ -154,8 +154,8 @@ theorem reduceSum_masked_sq_eq_some_sum
             Ext) := by
     intro k
     by_cases h : active k
-    · simp only [if_pos h]; rfl
-    · simp only [if_neg h]
+    · simp only [ite_eq_left h]; rfl
+    · simp only [ite_eq_right h]
       show Ext.realMul (Ext.fin (0.0 : ℝ)) (Ext.fin 0.0) = ((0 : ℝ) : Ext)
       have h0 : (0.0 : ℝ) * 0.0 = 0 := by norm_num
       rw [show Ext.realMul (Ext.fin (0.0 : ℝ)) (Ext.fin 0.0) =
@@ -198,8 +198,8 @@ theorem reduceSum_masked_dot_eq_some_sum
             Ext) := by
     intro k
     by_cases h : active k
-    · simp only [if_pos h]; rfl
-    · simp only [if_neg h]
+    · simp only [ite_eq_left h]; rfl
+    · simp only [ite_eq_right h]
       show Ext.realMul (Ext.fin (0.0 : ℝ)) (Ext.fin 0.0) = ((0 : ℝ) : Ext)
       have h0 : (0.0 : ℝ) * 0.0 = 0 := by norm_num
       rw [show Ext.realMul (Ext.fin (0.0 : ℝ)) (Ext.fin 0.0) =

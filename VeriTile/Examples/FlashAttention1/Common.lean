@@ -170,7 +170,7 @@ theorem mPartial_succ_of_lt {M D Bk : Nat}
           maskedScore qStart Q K scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) jLocal)) := by
   conv_lhs => rw [mPartial]
-  rw [dif_pos (Nat.succ_le_iff.mpr hk)]
+  rw [dite_eq_left (Nat.succ_le_iff.mpr hk)]
 
 /-- Recurrence unfold for `lPartial` at iteration `k+1`, when `k < N`. -/
 theorem lPartial_succ_of_lt {M D Bk : Nat}
@@ -192,7 +192,7 @@ theorem lPartial_succ_of_lt {M D Bk : Nat}
                 (StreamingAccumulator.blockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) jLocal))
               (mPartial Bk qStart Q numKVBlocks K scale (k + 1) i))).unbotD 0) := by
   conv_lhs => rw [lPartial]
-  rw [dif_pos (Nat.succ_le_iff.mpr hk)]
+  rw [dite_eq_left (Nat.succ_le_iff.mpr hk)]
 
 /-- Recurrence unfold for `oPartial` at iteration `k+1`, when `k < N`. -/
 theorem oPartial_succ_of_lt {M D Bk : Nat}
@@ -215,7 +215,7 @@ theorem oPartial_succ_of_lt {M D Bk : Nat}
               (mPartial Bk qStart Q numKVBlocks K scale (k + 1) idx.1))).unbotD 0 *
             V (j, idx.2.1, PUnit.unit)) := by
   conv_lhs => rw [oPartial]
-  rw [dif_pos (Nat.succ_le_iff.mpr hk)]
+  rw [dite_eq_left (Nat.succ_le_iff.mpr hk)]
 
 /-! ### Causal m-free reference sums
 
@@ -342,8 +342,8 @@ theorem maskedScore_negInfOrFin {M S D : Nat} (qStart : Nat)
     (i : Fin M) (j : Fin S) : (maskedScore qStart Q K scale i j).NegInfOrFin := by
   unfold maskedScore
   by_cases h : j.val ≤ qStart + i.val
-  · simp only [if_pos h]; exact Ext.negInfOrFin_fin _
-  · simp only [if_neg h]; exact Ext.negInfOrFin_negInf
+  · simp only [ite_eq_left h]; exact Ext.negInfOrFin_fin _
+  · simp only [ite_eq_right h]; exact Ext.negInfOrFin_negInf
 
 /-- The running max is a real number or the `-∞` seed. -/
 theorem mPartial_negInfOrFin {M D : Nat} (Bk qStart : Nat)
@@ -354,10 +354,10 @@ theorem mPartial_negInfOrFin {M D : Nat} (Bk qStart : Nat)
   | zero => exact Ext.negInfOrFin_negInf
   | succ k ih =>
       by_cases hk : k + 1 ≤ numKVBlocks
-      · simp only [mPartial, dif_pos hk]
+      · simp only [mPartial, dite_eq_left hk]
         exact ih.max (Ext.sup_nan_or_negInfOrFin _ _
           (fun j => maskedScore_negInfOrFin qStart Q K scale i _))
-      · simp only [mPartial, dif_neg hk]
+      · simp only [mPartial, dite_eq_right hk]
         exact ih
 
 /-- After the first block the running max is above `-∞`: the first key is
@@ -369,7 +369,7 @@ theorem negInf_lt_mPartial_succ {M D Bk : Nat} (hBk : 0 < Bk) (qStart : Nat)
     Ext.negInf < mPartial Bk qStart Q numKVBlocks K scale (k + 1) i := by
   induction k with
   | zero =>
-      simp only [mPartial, dif_pos hk]
+      simp only [mPartial, dite_eq_left hk]
       have hVis : (StreamingAccumulator.blockIndex Bk numKVBlocks 0 hk (⟨0, hBk⟩ : Fin Bk)).val
               ≤ qStart + i.val := by
         simp [StreamingAccumulator.blockIndex]
@@ -381,7 +381,7 @@ theorem negInf_lt_mPartial_succ {M D Bk : Nat} (hBk : 0 < Bk) (qStart : Nat)
       rw [maskedScore_of_le qStart Q K scale i _ hVis] at hSup
       exact lt_of_lt_of_le (Ext.negInf_lt_fin _) (le_max_of_le_right hSup)
   | succ k' ih =>
-      simp only [mPartial, dif_pos hk]
+      simp only [mPartial, dite_eq_left hk]
       exact lt_of_lt_of_le (ih (by omega)) (le_max_left _ _)
 
 theorem mPartial_succ_exists_coe {M D Bk : Nat} (hBk : 0 < Bk) (qStart : Nat)
@@ -931,7 +931,7 @@ theorem kernelIfSup_eq_maskedScoreSup {M D Bk N : Nat}
   by_cases h_mask : k * Bk + x.val ≤ qb * M + i.val
   · rw [maskedScore_of_le (qb * M) Q K scale i _
         (by simp [StreamingAccumulator.blockIndex]; exact h_mask)]
-    rw [if_pos h_mask]
+    rw [ite_eq_left h_mask]
     unfold StreamingAccumulator.scaledScore
     ring_nf
   · rw [maskedScore_of_not_le (qb * M) Q K scale i _

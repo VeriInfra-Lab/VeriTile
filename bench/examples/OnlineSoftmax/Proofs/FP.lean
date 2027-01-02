@@ -267,7 +267,7 @@ theorem recurrence_state {α : Type} (M : Algebra α) [M.ExactInt] (xs : Nat →
   induction i with
   | zero => rfl
   | succ i ih =>
-    rw [recurrence, dif_pos (by omega), ih (by omega)]
+    rw [recurrence, dite_eq_left (by omega), ih (by omega)]
     rfl
 
 def rowExpressions (x : RegionName) (N i : Nat) : Expr MemoryInput :=
@@ -433,7 +433,7 @@ theorem scheduled_recurrence {α : Type} (M : Algebra α) [M.ExactInt] (plans : 
   induction i with
   | zero => rfl
   | succ i ih =>
-    rw [OnlineSoftmaxFPExecution.recurrence, dif_pos (by omega), ih (by omega)]
+    rw [OnlineSoftmaxFPExecution.recurrence, dite_eq_left (by omega), ih (by omega)]
     rfl
 
 def loadRow (r : RegionName) (N pid i : Nat) : Op .real [] :=

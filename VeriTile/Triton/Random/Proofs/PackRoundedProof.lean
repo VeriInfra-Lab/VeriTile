@@ -22,7 +22,7 @@ theorem decode_packRounded (step : Int) (n : Nat)
       FP.Value.ofBits .fp32 ((step+carry+150).toNat*2^23+m-2^23) := by
     unfold packRounded
     change (if step+23+carry > 127 then _ else if m < 2^23 then _ else _) = _
-    rw [if_neg ho, if_neg hmlo]
+    rw [ite_eq_right ho, ite_eq_right hmlo]
     simp only [↓reduceIte, Nat.zero_add]
     rw [hsum]
   rw [hpack, decode_scaled_significand (step+carry) m (by omega) (by omega) hm.1 hm.2]

@@ -440,7 +440,7 @@ def gkey (BN nB : Nat) (b : Nat) (hb : b < nB) (a : Fin BN) : Fin (BN * nB) :=
 theorem gkey_eq_cast {BN nB : Nat} (b : Fin nB) (a : Fin BN) :
     gkey BN nB b.val b.isLt a = Fin.cast (Nat.mul_comm nB BN) (finProdFinEquiv (b, a)) := by
   apply Fin.ext
-  simp only [gkey, finProdFinEquiv_apply_val, Fin.coe_cast]
+  simp only [gkey, finProdFinEquiv_apply_val, Fin.val_cast]
   ring
 
 /-- Running per-row max of per-key scores over the first `c` blocks, seeded `-∞`. -/
@@ -463,7 +463,7 @@ theorem mPg_negInf_or_fin {Mq : Nat} {BN nB : Nat}
   | zero => exact Or.inl rfl
   | succ c ih =>
       by_cases hc : c + 1 ≤ nB
-      · simp only [mPg, dif_pos hc]
+      · simp only [mPg, dite_eq_left hc]
         by_cases hBN : (Finset.univ : Finset (Fin BN)).Nonempty
         · rw [← Finset.sup'_eq_sup hBN, Ext.sup'_coe]
           rcases ih with h | ⟨r, h⟩
@@ -472,7 +472,7 @@ theorem mPg_negInf_or_fin {Mq : Nat} {BN nB : Nat}
         · rw [Finset.not_nonempty_iff_eq_empty.mp hBN, Finset.sup_empty, Ext.bot_eq,
             Ext.max_nan_right]
           exact ih
-      · simp only [mPg, dif_neg hc]
+      · simp only [mPg, dite_eq_right hc]
         exact ih
 
 /-- The running max is finite (not the `-∞` seed) once at least one nonempty
@@ -482,7 +482,7 @@ theorem mPg_ne_bot {Mq : Nat} {BN nB : Nat}
     (c : Nat) (hc1 : 1 ≤ c) (hc : c ≤ nB) :
     mPg BN nB score i c ≠ Ext.negInf := by
   obtain ⟨c, rfl⟩ : ∃ c', c = c' + 1 := ⟨c - 1, by omega⟩
-  simp only [mPg, dif_pos hc]
+  simp only [mPg, dite_eq_left hc]
   have hle := Finset.le_sup (f := fun a : Fin BN =>
       ((score i (gkey BN nB c (by omega) a) : ℝ) : Ext))
       (Finset.mem_univ (⟨0, hBN⟩ : Fin BN))
@@ -571,17 +571,17 @@ theorem lPg_eq {Mq : Nat} {BN nB : Nat}
   induction c, hc1 using Nat.le_induction with
   | base =>
     have h1 : (1 : Nat) ≤ nB := hc
-    simp only [lPg, dif_pos h1, alphaPg_zero score i, zero_mul, zero_add]
+    simp only [lPg, dite_eq_left h1, alphaPg_zero score i, zero_mul, zero_add]
     rw [block_sum_shiftg score i 0 (by omega)]
-    simp only [lFree2g, dif_pos h1]
+    simp only [lFree2g, dite_eq_left h1]
     ring
   | succ c hc1 ih =>
     have hc' : c ≤ nB := by omega
     have ihc := ih hc'
-    simp only [lPg, dif_pos hc]
+    simp only [lPg, dite_eq_left hc]
     rw [ihc, alphaPg_succ score hBN i c hc1 hc,
         block_sum_shiftg score i c (by omega)]
-    simp only [lFree2g, dif_pos hc]
+    simp only [lFree2g, dite_eq_left hc]
     rw [show pow2 (mRg score i c - mRg score i (c+1))
             * (pow2 (-(mRg score i c)) * lFree2g score i c)
           = pow2 ((mRg score i c - mRg score i (c+1)) + (-(mRg score i c)))
@@ -643,17 +643,17 @@ theorem oPg_eq {Mq Dh : Nat} {BN nB : Nat}
   induction c, hc1 using Nat.le_induction with
   | base =>
     have h1 : (1 : Nat) ≤ nB := hc
-    simp only [oPg, dif_pos h1, alphaPg_zero score i, zero_mul, zero_add]
+    simp only [oPg, dite_eq_left h1, alphaPg_zero score i, zero_mul, zero_add]
     rw [block_sum_shiftg_v score V i d 0 (by omega)]
-    simp only [oFree2g, dif_pos h1]
+    simp only [oFree2g, dite_eq_left h1]
     ring
   | succ c hc1 ih =>
     have hc' : c ≤ nB := by omega
     have ihc := ih hc'
-    simp only [oPg, dif_pos hc]
+    simp only [oPg, dite_eq_left hc]
     rw [ihc, alphaPg_succ score hBN i c hc1 hc,
         block_sum_shiftg_v score V i d c (by omega)]
-    simp only [oFree2g, dif_pos hc]
+    simp only [oFree2g, dite_eq_left hc]
     rw [show pow2 (mRg score i c - mRg score i (c+1))
             * (pow2 (-(mRg score i c)) * oFree2g score V i d c)
           = pow2 ((mRg score i c - mRg score i (c+1)) + (-(mRg score i c)))
@@ -687,8 +687,8 @@ theorem lFree2g_range {Mq : Nat} {BN nB : Nat}
   | succ c ih =>
     rw [Finset.sum_range_succ, ← ih]
     by_cases h : c + 1 ≤ nB
-    · simp only [lFree2g, dif_pos h, dif_pos (show c < nB by omega)]
-    · simp only [lFree2g, dif_neg h, dif_neg (show ¬ c < nB by omega), add_zero]
+    · simp only [lFree2g, dite_eq_left h, dite_eq_left (show c < nB by omega)]
+    · simp only [lFree2g, dite_eq_right h, dite_eq_right (show ¬ c < nB by omega), add_zero]
 
 /-- Block-grid → flat reindex of the generalized denominator: after all `nB`
 blocks, `lFree2g` is the flat per-key sum `Σ_j pow2(score i j)`. -/
@@ -701,7 +701,7 @@ theorem lFree2g_flat {Mq : Nat} {BN nB : Nat}
             Finset.univ.sum (fun a : Fin BN => pow2 (score i (gkey BN nB b h a))) else 0) nB,
       sum_fin_eq_block_grid BN nB (fun j => pow2 (score i j))]
   apply Finset.sum_congr rfl; intro b _
-  rw [dif_pos b.isLt]; apply Finset.sum_congr rfl; intro a _; rw [← gkey_eq_cast]
+  rw [dite_eq_left b.isLt]; apply Finset.sum_congr rfl; intro a _; rw [← gkey_eq_cast]
 
 theorem oFree2g_range {Mq Dh : Nat} {BN nB : Nat}
     (score : Fin Mq → Fin (BN * nB) → ℝ) (V : TileIndex [BN * nB, Dh] → ℝ)
@@ -718,8 +718,8 @@ theorem oFree2g_range {Mq Dh : Nat} {BN nB : Nat}
   | succ c ih =>
     rw [Finset.sum_range_succ, ← ih]
     by_cases h : c + 1 ≤ nB
-    · simp only [oFree2g, dif_pos h, dif_pos (show c < nB by omega)]
-    · simp only [oFree2g, dif_neg h, dif_neg (show ¬ c < nB by omega), add_zero]
+    · simp only [oFree2g, dite_eq_left h, dite_eq_left (show c < nB by omega)]
+    · simp only [oFree2g, dite_eq_right h, dite_eq_right (show ¬ c < nB by omega), add_zero]
 
 /-- Block-grid → flat reindex of the generalized numerator. -/
 theorem oFree2g_flat {Mq Dh : Nat} {BN nB : Nat}
@@ -736,7 +736,7 @@ theorem oFree2g_flat {Mq Dh : Nat} {BN nB : Nat}
       sum_fin_eq_block_grid BN nB
         (fun j => pow2 (score i j) * V (j, d, PUnit.unit))]
   apply Finset.sum_congr rfl; intro b _
-  rw [dif_pos b.isLt]; apply Finset.sum_congr rfl; intro a _; rw [← gkey_eq_cast]
+  rw [dite_eq_left b.isLt]; apply Finset.sum_congr rfl; intro a _; rw [← gkey_eq_cast]
 
 /-- Generic attention spec for an arbitrary per-key score function: the base-2
 softmax `(Σ_j 2^(score i j)·V[j,d]) / (Σ_j 2^(score i j))`. -/
@@ -943,13 +943,13 @@ theorem sum_padHeadD_eq {D Bd : Nat} (hDLe : D ≤ Bd) (f : Fin D → ℝ) :
     · intro d _
       have hLt : (Fin.castLE hDLe d).val < D := by
         rw [Fin.val_castLE]; exact d.isLt
-      rw [dif_pos hLt]
+      rw [dite_eq_left hLt]
       congr 1
   · refine (Finset.sum_filter_of_ne ?_).symm
     intro d _ hNe
     by_contra hLt
     apply hNe
-    rw [dif_neg hLt]
+    rw [dite_eq_right hLt]
 
 theorem scaledScore_padHeadD_eq {M S D Bd : Nat} (hDLe : D ≤ Bd)
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S, D] → ℝ)

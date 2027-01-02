@@ -39,9 +39,9 @@ theorem range_congr_on_reachable {α : Type} [Inhabited α] (M : Algebra α)
       rw [range, range]
       by_cases hz : cur < stop ∧ stride = 0
       · simp [hz]
-      simp only [hz, if_false]
+      simp only [hz, ite_false]
       by_cases hc : cur < stop
-      · simp only [hc, if_true]
+      · simp only [hc, ite_true]
         have hz : stride ≠ 0 := fun h => hz ⟨hc, h⟩
         rw [← hbody cur s hr hz hc]
         cases he : run M lhs (s.setReg idx .nat [] (fun _ => cur)) with
@@ -82,9 +82,9 @@ theorem rangeInt_congr_on_reachable {α : Type} [Inhabited α] (M : Algebra α)
       rw [rangeInt, rangeInt]
       by_cases hz : cur < stop ∧ stride = 0
       · simp [hz]
-      simp only [hz, if_false]
+      simp only [hz, ite_false]
       by_cases hc : cur < stop
-      · simp only [hc, if_true]
+      · simp only [hc, ite_true]
         have hz : stride ≠ 0 := fun h => hz ⟨hc, h⟩
         rw [← hbody cur s hr hz hc]
         cases he : run M lhs (s.setReg idx .int [] (fun _ => cur)) with
@@ -126,11 +126,11 @@ theorem while_congr_on_reachable {α : Type} [Inhabited α] (M : Algebra α)
       | some c =>
         simp only [bind, Option.bind_some]
         by_cases hv : c PUnit.unit = Bool.true
-        · rw [if_pos hv, if_pos hv, ← hbody s c hr hc hv]
+        · rw [ite_eq_left hv, ite_eq_left hv, ← hbody s c hr hc hv]
           cases he : run M lhs s with
           | none => rfl
           | some t => exact ih t (.next hr hc hv he)
-        · rw [if_neg hv, if_neg hv]
+        · rw [ite_eq_right hv, ite_eq_right hv]
   unfold step
   exact congrArg firstValue (funext fun n => go n initial .initial)
 

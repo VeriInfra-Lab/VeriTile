@@ -24,7 +24,7 @@ theorem signed_empty :
 theorem signed_negative :
     discreteMaximum (shape := [2]) (β := Int) ⟨0,by simp⟩ Bool.false
       (fun i => if i.1.val = 0 then -7 else -2) = some (fun _ => -2) := by
-  simp only [discreteMaximum, axisDim, show 0 < (2 : Nat) by decide, dif_pos, Option.some.injEq]
+  simp only [discreteMaximum, axisDim, show 0 < (2 : Nat) by decide, dite_eq_left, Option.some.injEq]
   funext i
   change (Finset.univ : Finset (Fin 2)).sup' _
     (fun k => if k.val = 0 then (-7 : Int) else -2) = (-2 : Int)
@@ -33,7 +33,7 @@ theorem signed_negative :
 theorem signed_negative_keep :
     discreteMaximum (shape := [2]) (β := Int) ⟨0,by simp⟩ Bool.true
       (fun i => if i.1.val = 0 then -7 else -2) = some (fun _ => -2) := by
-  simp only [discreteMaximum, axisDim, show 0 < (2 : Nat) by decide, dif_pos, Option.some.injEq]
+  simp only [discreteMaximum, axisDim, show 0 < (2 : Nat) by decide, dite_eq_left, Option.some.injEq]
   funext i
   change (Finset.univ : Finset (Fin 2)).sup' _
     (fun k => if k.val = 0 then (-7 : Int) else -2) = (-2 : Int)
@@ -44,7 +44,7 @@ theorem second_axis :
     discreteMaximum (shape := [3,2]) (β := Int) ⟨1,by simp⟩ Bool.false
       (fun i => (i.1.val : Int) + if i.2.1.val = 0 then -7 else -2) =
       some (fun i => (i.1.val : Int) - 2) := by
-  simp only [discreteMaximum, axisDim, show 0 < (2 : Nat) by decide, dif_pos, Option.some.injEq]
+  simp only [discreteMaximum, axisDim, show 0 < (2 : Nat) by decide, dite_eq_left, Option.some.injEq]
   funext i
   change (Finset.univ : Finset (Fin 2)).sup' _
     (fun k => (i.1.val : Int) + if k.val = 0 then -7 else -2) = _
@@ -79,7 +79,7 @@ theorem natural_fp_execution {α : Type} [Inhabited α]
   change discreteMaximum (shape := [2]) ⟨0, by simp⟩ Bool.false
     (fun i => i.1.val) = some (fun _ => 1)
   simp only [discreteMaximum, axisDim,
-    show 0 < (2 : Nat) by decide, dif_pos, Option.some.injEq]
+    show 0 < (2 : Nat) by decide, dite_eq_left, Option.some.injEq]
   funext i
   change (Finset.univ : Finset (Fin 2)).sup' _ (fun k => k.val) = 1
   norm_num [Finset.univ_fin2]

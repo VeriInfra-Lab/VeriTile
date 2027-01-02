@@ -536,14 +536,14 @@ theorem rounded_chain (rest : Algebra Word) :
   constructor
   · obtain ⟨t, ht, r⟩ := plainChain_computes (mixedFP32 rest) "X" "Y" "Z" chainInput
     refine ⟨t, ht, r.trans (congrArg some (funext fun i => ?_))⟩
-    simp only [chainInput_lane, if_neg (by decide : ("X" : RegionName) ≠ "Y"),
-      if_neg (by decide : ("Z" : RegionName) ≠ "Y"), if_pos (rfl : ("Y" : RegionName) = "Y")]
+    simp only [chainInput_lane, ite_eq_right (by decide : ("X" : RegionName) ≠ "Y"),
+      ite_eq_right (by decide : ("Z" : RegionName) ≠ "Y"), ite_eq_left (rfl : ("Y" : RegionName) = "Y")]
     rw [mixed_widened, mixedFP32_add _ _ _ _ _ rfl, mixed_widened, mixedFP32_sub _ _ _ _ _ rfl]
     decide +kernel
   · obtain ⟨t, ht, r⟩ := wideChain_computes (mixedFP32 rest) "X" "Y" "Z" chainInput
     refine ⟨t, ht, r.trans (congrArg some (funext fun i => ?_))⟩
-    simp only [chainInput_lane, if_neg (by decide : ("X" : RegionName) ≠ "Y"),
-      if_neg (by decide : ("Z" : RegionName) ≠ "Y"), if_pos (rfl : ("Y" : RegionName) = "Y"),
+    simp only [chainInput_lane, ite_eq_right (by decide : ("X" : RegionName) ≠ "Y"),
+      ite_eq_right (by decide : ("Z" : RegionName) ≠ "Y"), ite_eq_left (rfl : ("Y" : RegionName) = "Y"),
       mixedFP32_cast_widen_real, mixedFP32_cast_narrow_real]
     rw [mixedFP32_add _ _ _ _ _ rfl, mixedFP32_sub _ _ _ _ _ rfl]
     decide +kernel

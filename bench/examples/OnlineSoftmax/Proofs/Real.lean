@@ -616,7 +616,7 @@ private theorem foldl_store_preserve_cell {α : Type} {region : RegionName}
       rw [List.foldl_cons,
         ih _ (fun k hk => hnot k (List.mem_cons_of_mem hd hk)),
         BlockState.writeMem_mem]
-      exact if_neg (fun hc =>
+      exact ite_eq_right (fun hc =>
         hnot hd List.mem_cons_self ⟨hc.1.symm, hc.2.symm⟩)
 
 /-- Execute the source's second pass with a completed mathematical normalizer. -/

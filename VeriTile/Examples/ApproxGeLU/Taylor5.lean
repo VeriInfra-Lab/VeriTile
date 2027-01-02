@@ -150,7 +150,7 @@ lemma gelu_tail_at_twenty :
   have h27 : (2.7 : ℝ) ≤ Real.exp 1 := by linarith [Real.exp_one_gt_d9]
   have h_exp_14 : Real.exp (-(14 : ℝ)) ≤ 1/1000000 := by
     have h_e14 : Real.exp 14 = Real.exp 1 ^ 14 := by
-      rw [show (14 : ℝ) = ((14:ℕ) : ℝ) * 1 from by norm_num, Real.exp_nat_mul]
+      rw [show (14 : ℝ) = ((14:ℕ) : ℝ) * 1 from by norm_num, Real.exp_natCast_mul]
     have h_e14_lower : (1000000 : ℝ) ≤ Real.exp 14 := by
       rw [h_e14]
       calc (1000000:ℝ) ≤ (2.7:ℝ)^14 := by norm_num
@@ -159,7 +159,7 @@ lemma gelu_tail_at_twenty :
         inv_mul_le_iff₀ (Real.exp_pos _)]; linarith
   have h_exp_28 : Real.exp (-(28 : ℝ)) ≤ 1/1000000000000 := by
     have h_e28 : Real.exp 28 = Real.exp 1 ^ 28 := by
-      rw [show (28 : ℝ) = ((28:ℕ) : ℝ) * 1 from by norm_num, Real.exp_nat_mul]
+      rw [show (28 : ℝ) = ((28:ℕ) : ℝ) * 1 from by norm_num, Real.exp_natCast_mul]
     have h_e28_lower : (1000000000000 : ℝ) ≤ Real.exp 28 := by
       rw [h_e28]
       calc (1000000000000:ℝ) ≤ (2.7:ℝ)^28 := by norm_num
@@ -197,7 +197,7 @@ lemma gelu_sharp_tail_at_four :
   have h27 : (2.7 : ℝ) ≤ Real.exp 1 := by linarith [Real.exp_one_gt_d9]
   have h_exp_10 : Real.exp (-(10 : ℝ)) ≤ 1/20000 := by
     have h_e10 : Real.exp 10 = Real.exp 1 ^ 10 := by
-      rw [show (10 : ℝ) = ((10:ℕ) : ℝ) * 1 from by norm_num, Real.exp_nat_mul]
+      rw [show (10 : ℝ) = ((10:ℕ) : ℝ) * 1 from by norm_num, Real.exp_natCast_mul]
     have h_e10_lower : (20000 : ℝ) ≤ Real.exp 10 := by
       rw [h_e10]
       calc (20000:ℝ) ≤ (2.7:ℝ)^10 := by norm_num
@@ -206,7 +206,7 @@ lemma gelu_sharp_tail_at_four :
         inv_mul_le_iff₀ (Real.exp_pos _)]; linarith
   have h_exp_8 : Real.exp (-(8 : ℝ)) ≤ 1/2700 := by
     have h_e8 : Real.exp 8 = Real.exp 1 ^ 8 := by
-      rw [show (8 : ℝ) = ((8:ℕ) : ℝ) * 1 from by norm_num, Real.exp_nat_mul]
+      rw [show (8 : ℝ) = ((8:ℕ) : ℝ) * 1 from by norm_num, Real.exp_natCast_mul]
     have h_e8_lower : (2700 : ℝ) ≤ Real.exp 8 := by
       rw [h_e8]
       calc (2700:ℝ) ≤ (2.7:ℝ)^8 := by norm_num
@@ -238,7 +238,7 @@ lemma gelu_sharp_tail_at_19_5 :
   have h_exp_99_10 : Real.exp (-(99/10 : ℝ)) ≤ 1/17000 := by
     have h_e99 : Real.exp (99/10 : ℝ) = Real.exp 1 ^ 9 * Real.exp (9/10) := by
       rw [show (99/10 : ℝ) = (9:ℝ) * 1 + 9/10 by norm_num, Real.exp_add]
-      rw [show (9:ℝ) * 1 = ((9:ℕ) : ℝ) * 1 by norm_num, Real.exp_nat_mul]
+      rw [show (9:ℝ) * 1 = ((9:ℕ) : ℝ) * 1 by norm_num, Real.exp_natCast_mul]
     have h_e99_lower : (17000 : ℝ) ≤ Real.exp (99/10 : ℝ) := by
       rw [h_e99]
       calc (17000:ℝ) ≤ (2.71:ℝ)^9 * (461/200:ℝ) := by norm_num
@@ -256,7 +256,7 @@ lemma gelu_sharp_tail_at_19_5 :
     linarith
   have h_exp_36_5 : Real.exp (36/5 : ℝ) = Real.exp 1 ^ 7 * Real.exp (1/5) := by
     rw [show (36/5 : ℝ) = (7:ℝ) * 1 + 1/5 by norm_num, Real.exp_add]
-    rw [show (7:ℝ) * 1 = ((7:ℕ) : ℝ) * 1 by norm_num, Real.exp_nat_mul]
+    rw [show (7:ℝ) * 1 = ((7:ℕ) : ℝ) * 1 by norm_num, Real.exp_natCast_mul]
   have h_exp_36_5_lower : (1300 : ℝ) ≤ Real.exp (36/5) := by
     rw [h_exp_36_5]
     calc (1300:ℝ) ≤ (2.71:ℝ)^7 * (61/50:ℝ) := by norm_num

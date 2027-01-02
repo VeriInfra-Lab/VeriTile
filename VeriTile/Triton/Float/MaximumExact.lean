@@ -1,6 +1,6 @@
 import VeriTile.Triton.Float.BitValue
 import VeriTile.Meta.StatementAudit
-import Mathlib.Data.Nat.Lattice
+import Mathlib.Order.Lattice.Nat
 import Mathlib.Tactic.SplitIfs
 
 /-! Exact laws for the existing maxnum profile, at FP32 and BF16 precision.
@@ -209,7 +209,7 @@ theorem max_neg_inf (target : Target f) (x : Word f) (hx : finite x) :
     dsimp only [rank]
     cases f <;> simp only [finite, magnitude, Format.width, Format.fractionBits] at * <;>
       split_ifs <;> omega
-  exact if_pos hr
+  exact ite_eq_left hr
 
 /-- Zero-sign boundary values are part of the proved domain, not samples used
 as a substitute for the general theorems. -/

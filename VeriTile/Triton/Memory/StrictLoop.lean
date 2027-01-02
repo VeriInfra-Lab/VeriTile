@@ -57,14 +57,14 @@ theorem stepForLoopAuxR_eq_of_body (M : MachineModel) (idx : RegName) (n : Nat)
   | start, t, ht => by
       rw [stepForLoopAuxR, stepForLoopAux]
       by_cases hlt : start < n
-      · simp only [if_pos hlt]
+      · simp only [ite_eq_left hlt]
         rw [hbody t start ht hlt]
         cases h : stepStmts body (t.setReg idx .nat [] (Tile.scalar start)) with
         | none => rfl
         | some s' =>
             exact stepForLoopAuxR_eq_of_body M idx n body P hbody hpres (start + 1) s'
               (hpres t s' start ht hlt h)
-      · simp only [if_neg hlt]
+      · simp only [ite_eq_right hlt]
   termination_by start => n - start
 
 /-- A loop is safe in `M` when its body is, and steps as in the exact
@@ -84,7 +84,7 @@ theorem forLoopTraceSafeR_of_body (M : MachineModel) (bounds : RegionBounds)
   | start, t, ht => by
       rw [Stmt.forLoopTraceSafeR]
       by_cases hlt : start < n
-      · rw [if_pos hlt]
+      · rw [ite_eq_left hlt]
         refine ⟨hsafe t start ht hlt, ?_⟩
         rw [hbody t start ht hlt]
         cases h : stepStmts body (t.setReg idx .nat [] (Tile.scalar start)) with
@@ -92,7 +92,7 @@ theorem forLoopTraceSafeR_of_body (M : MachineModel) (bounds : RegionBounds)
         | some s' =>
             exact forLoopTraceSafeR_of_body M bounds idx n body P hsafe hbody hpres
               (start + 1) s' (hpres t s' start ht hlt h)
-      · rw [if_neg hlt]; trivial
+      · rw [ite_eq_right hlt]; trivial
   termination_by start => n - start
 
 /-- Equal runs and strict-mode safety together, over a concatenation. -/

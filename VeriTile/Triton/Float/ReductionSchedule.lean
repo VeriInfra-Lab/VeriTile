@@ -106,7 +106,7 @@ def insertRewrite (x : Fin n) (xs : List (Fin n)) :
       rw [List.orderedInsert_cons, ite_eq_left h]
       exact .refl _
     else by
-      rw [List.orderedInsert_cons, if_neg h]
+      rw [List.orderedInsert_cons, ite_eq_right h]
       exact (Rewrite.associate (.input x) (.input y) (canonical ys)).symm.trans
         ((Rewrite.congr (.commute (.input x) (.input y)) (.refl (canonical ys))).trans
           ((Rewrite.associate (.input y) (.input x) (canonical ys)).trans

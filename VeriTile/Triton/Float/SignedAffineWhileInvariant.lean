@@ -51,7 +51,7 @@ theorem signed_range_to_trace_invariant (M : Algebra α) (counter bound : RegNam
           funext point
           change decide (current<stop)=Bool.true
           simp [active]
-        rw [rangeInt,if_neg (by omega),if_pos active,show state.setReg counter .int [] (fun _ => current)=state from normalized] at ran
+        rw [rangeInt,ite_eq_right (by omega),ite_eq_left active,show state.setReg counter .int [] (fun _ => current)=state from normalized] at ran
         cases bodyRan : run M body state with
         | none => simp [bodyRan] at ran
         | some middle =>
@@ -64,7 +64,7 @@ theorem signed_range_to_trace_invariant (M : Algebra α) (counter bound : RegNam
           funext point
           change decide (current<stop)=Bool.false
           simp [active]
-        rw [rangeInt,if_neg (by omega),if_neg active] at ran
+        rw [rangeInt,ite_eq_right (by omega),ite_eq_right active] at ran
         have equal : state=final := Option.some.inj ran
         subst final
         exact Trace.stop falseGuard

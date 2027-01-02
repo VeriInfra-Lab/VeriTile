@@ -325,7 +325,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₃ₓ₂)
             rcases hcond with hflat | ⟨_, hn2⟩
             · exact absurd rfl hflat
             · exact hn2 j hj (by rw [hoeq, hro, hoj])
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamMasked3DKernelIO₃ₓ₂
 
@@ -707,7 +707,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₆ₓ₂)
             rcases hcond with hflat | ⟨_, hn2⟩
             · exact absurd rfl hflat
             · exact hn2 j hj (by rw [hoeq, hro, hoj])
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamMasked3DKernelIO₆ₓ₂
 
@@ -956,7 +956,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₃)
             · intro hoj
               exact hn j hj (by rw [hoeq, hoj])
           · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamMasked3DKernelIO₃
 
@@ -1228,7 +1228,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₄)
             · intro hoj
               exact hn j hj (by rw [hoeq, hoj])
           · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamMasked3DKernelIO₄
 
@@ -1529,7 +1529,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₅)
             · intro hoj
               exact hn j hj (by rw [hoeq, hoj])
           · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamMasked3DKernelIO₅
 
@@ -1853,7 +1853,7 @@ theorem ImplementsR.intro (io : StreamMasked3DKernelIO₃ₓ₃)
             rcases hcond with hflat | ⟨_, _, hn3⟩
             · exact absurd rfl hflat
             · exact hn3 j hj (by rw [hoeq, hro, hoj])
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamMasked3DKernelIO₃ₓ₃
 

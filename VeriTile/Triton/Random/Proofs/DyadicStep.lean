@@ -11,7 +11,7 @@ theorem pow2_eq_zpow (e : Int) : FP.pow2 e = (2:Rat)^e := by
       change (((2:Nat)^n : Nat) : Rat) = _
       norm_cast
   | negSucc n =>
-      rw [FP.pow2, if_pos (by omega)]
+      rw [FP.pow2, ite_eq_left (by omega)]
       change mkRat 1 (2^(n+1)) = (2:Rat)^(-((n+1:Nat):Int))
       rw [zpow_neg, zpow_natCast, Rat.mkRat_eq_divInt, Rat.divInt_eq_div]
       simp only [Int.cast_one, Nat.cast_pow, Nat.cast_ofNat, one_div]
@@ -33,7 +33,7 @@ theorem dyadic_roundStep (n k : Nat) (hn : 0 < n) (hk : k ≤ 126) :
     apply (div_le_div_iff_of_pos_right (by positivity : (0:Rat)<2^k)).mpr
     exact_mod_cast Nat.log2_self_le (Nat.ne_of_gt hn)
   dsimp only
-  rw [if_neg (not_lt_of_ge hlow), max_eq_left (by omega)]
+  rw [ite_eq_right (not_lt_of_ge hlow), max_eq_left (by omega)]
 
 /-- Power-of-two scaling cancels before rounding the significand. -/
 theorem dyadic_significand_argument (n k : Nat) :

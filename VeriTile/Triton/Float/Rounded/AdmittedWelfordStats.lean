@@ -86,10 +86,10 @@ theorem welford_state_exact (r : Rounding) (h : AdmitsTable r) (plans : Plans) {
     rw [literal_exact r h plans, welfordMean, welfordS]
   | succ k ih =>
     have lt : k < n := by omega
-    rw [FP.WelfordInduction.state, ih (by omega), hx ⟨k,lt⟩, welfordS, dif_pos lt]
+    rw [FP.WelfordInduction.state, ih (by omega), hx ⟨k,lt⟩, welfordS, dite_eq_left lt]
     have nz : (k : ℝ) + 1 ≠ 0 := by positivity
     have hm : welfordMean x (k+1) = welfordMean x k +
-        (x ⟨k,lt⟩ - welfordMean x k) / ((k:ℝ)+1) := by rw [welfordMean, dif_pos lt]
+        (x ⟨k,lt⟩ - welfordMean x k) / ((k:ℝ)+1) := by rw [welfordMean, dite_eq_left lt]
     simp only [FP.WelfordInduction.update, FP.Welford.nextMean, FP.Welford.increment,
       FP.Welford.nextCount, FP.Welford.difference, FP.Welford.correction, FP.Welford.residual, FP.ScalarArithmetic.add, FP.ScalarArithmetic.sub,
       FP.ScalarArithmetic.div, FP.ScalarArithmetic.mul, FP.ScalarArithmetic.one,

@@ -1,7 +1,7 @@
 import VeriTile.Triton.Checked.Kernel
 import VeriTile.Triton.DSL.Typing.Walk
 import VeriTile.Triton.DSL.SourceBinding
-import Mathlib.Data.Real.Basic
+import Mathlib.Basic.Real.Basic
 
 /-
 The data of a kernel, from the text that `triton` elaborates.

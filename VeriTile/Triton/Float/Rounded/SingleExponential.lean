@@ -18,7 +18,7 @@ theorem single_overflow {x : ℝ} (hx : (2 : ℝ) ^ (128 : ℤ) ≤ x) : nearest
       le_trans (by simpa using mono) (le_abs_self _)
     simpa using not_lt.mpr this
   unfold nearestIn
-  rw [if_neg big,if_pos pos]
+  rw [ite_eq_right big,ite_eq_left pos]
 
 theorem exp0_exact : back.unary (some .fp32) .libdeviceExp (.fin 0)=.fin 1 := by
   simp [back,FP.ScalarReduction.algebra,algebraOf,Rounding.apply,unaryFin,nearestExactSingle,exactSingle,arith,nearest,kindFormat,format]

@@ -230,7 +230,7 @@ private theorem mhcWidth_frame (tau : ℝ) (s s1 : BlockState)
     ComputeKernel.toAlgKernel, stepStmts, stepStmt,
     NumericDType.mul, NumericDType.div] at hExec
   subst hExec
-  rw [BlockState.writeMem_mem, if_neg h2, BlockState.writeMem_mem, if_neg h1]
+  rw [BlockState.writeMem_mem, ite_eq_right h2, BlockState.writeMem_mem, ite_eq_right h1]
   rfl
 
 /-- **The region-model Hoare triple** — termination, both output-cell values,

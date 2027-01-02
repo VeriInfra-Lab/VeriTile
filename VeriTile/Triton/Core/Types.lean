@@ -4,7 +4,7 @@ VeriTile.Triton.Core.Types
 Basic names, dtype tags, carriers, and dtype witnesses for the Triton core AST.
 -/
 
-import Mathlib.Data.Real.Basic
+import Mathlib.Basic.Real.Basic
 import Mathlib.Order.WithBot
 import VeriTile.Triton.Core.FloatValue
 
@@ -40,7 +40,7 @@ def hi (t : IntType) : Int := if t.signed then 2 ^ (t.width - 1) - 1 else 2 ^ t.
 def choose (t : IntType) (v : Int) : Int := if t.lo ≤ v ∧ v ≤ t.hi then v else 0
 
 theorem choose_of_mem (t : IntType) {v : Int} (h : t.lo ≤ v ∧ v ≤ t.hi) : t.choose v = v :=
-  if_pos h
+  ite_eq_left h
 
 /-- The value `v` keeps in this type: its low `width` bits, read as signed or
 unsigned. Opaque, so that the kernel never unfolds the modular formula on a

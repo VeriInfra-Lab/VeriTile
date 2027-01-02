@@ -219,11 +219,11 @@ theorem fa1_step_strided_causal_boundary
     by_cases hLt : k * Bk + j.val < S_k
     · show (if k * Bk + ↑j < S_k then causalScores.data (i, j, PUnit.unit)
           else Ext.negInf) = _
-      rw [if_pos hLt]
+      rw [ite_eq_left hLt]
       by_cases hLe : k * Bk + j.val ≤ qb * M + i.val
       · show (if k * Bk + ↑j ≤ qb * M + ↑i then scoresRaw.data (i, j, PUnit.unit)
             else Ext.negInf) = _
-        rw [if_pos hLe]
+        rw [ite_eq_left hLe]
         have hkLoaded : ∀ d : Fin D,
             kLoaded.data (j, d, PUnit.unit)
               = Ext.fin (K (⟨k * Bk + j.val, hLt⟩, d, PUnit.unit)) := by
@@ -250,11 +250,11 @@ theorem fa1_step_strided_causal_boundary
         ring
       · show (if k * Bk + ↑j ≤ qb * M + ↑i then scoresRaw.data (i, j, PUnit.unit)
             else Ext.negInf) = _
-        rw [if_neg hLe]
+        rw [ite_eq_right hLe]
         rw [FA1MathCausalBoundary.maskedScore_of_lt_of_not_le Bk k (qb * M) Q K scale i j hLt hLe]
     · show (if k * Bk + ↑j < S_k then causalScores.data (i, j, PUnit.unit)
         else Ext.negInf) = _
-      rw [if_neg hLt]
+      rw [ite_eq_right hLt]
       rw [FA1MathCausalBoundary.maskedScore_of_not_lt Bk k (qb * M) Q K scale i j hLt]
   have h_kPtrs_eval :=
     fa1_boundary_eval_k_ptrs s Bk D k batch headIdx sKB sKH sKN sKD hk_base hoffs_d
@@ -1473,7 +1473,7 @@ theorem fa1_step_strided_boundary
         by_cases h : k * Bk + j.val < S_k
         · show (if k * Bk + ↑j < S_k then scoresRaw.data (idx.1, j, PUnit.unit)
               else Ext.negInf) = _
-          rw [if_pos h]
+          rw [ite_eq_left h]
           have hkLoaded : ∀ d : Fin D,
               kLoaded.data (j, d, PUnit.unit)
                 = Ext.fin (K (⟨k * Bk + j.val, h⟩, d, PUnit.unit)) := by
@@ -1500,7 +1500,7 @@ theorem fa1_step_strided_boundary
           ring
         · show (if k * Bk + ↑j < S_k then scoresRaw.data (idx.1, j, PUnit.unit)
               else Ext.negInf) = _
-          rw [if_neg h]
+          rw [ite_eq_right h]
           rw [FA1MathBoundary.maskedScore_of_not_lt Bk k Q K scale idx.1 j h]
       show max (FA1MathBoundary.mPartial Bk Q numKVBlocks K scale k idx.1) (mBlock.data idx)
         = FA1MathBoundary.mPartial Bk Q numKVBlocks K scale (k + 1) idx.1
@@ -1530,7 +1530,7 @@ theorem fa1_step_strided_boundary
         by_cases h : k * Bk + j.val < S_k
         · show (if k * Bk + ↑j < S_k then scoresRaw.data (idx.1, j, PUnit.unit)
               else Ext.negInf) = _
-          rw [if_pos h]
+          rw [ite_eq_left h]
           have hkLoaded : ∀ d : Fin D,
               kLoaded.data (j, d, PUnit.unit)
                 = Ext.fin (K (⟨k * Bk + j.val, h⟩, d, PUnit.unit)) := by
@@ -1557,7 +1557,7 @@ theorem fa1_step_strided_boundary
           ring
         · show (if k * Bk + ↑j < S_k then scoresRaw.data (idx.1, j, PUnit.unit)
               else Ext.negInf) = _
-          rw [if_neg h, FA1MathBoundary.maskedScore_of_not_lt Bk k Q K scale idx.1 j h]
+          rw [ite_eq_right h, FA1MathBoundary.maskedScore_of_not_lt Bk k Q K scale idx.1 j h]
       have h_mNew : mNew.data (idx.1, PUnit.unit)
           = FA1MathBoundary.mPartial Bk Q numKVBlocks K scale (k + 1) idx.1 := by
         show max (FA1MathBoundary.mPartial Bk Q numKVBlocks K scale k idx.1)
@@ -1616,7 +1616,7 @@ theorem fa1_step_strided_boundary
         by_cases h : k * Bk + j.val < S_k
         · show (if k * Bk + ↑j < S_k then scoresRaw.data (idx.1, j, PUnit.unit)
               else Ext.negInf) = _
-          rw [if_pos h]
+          rw [ite_eq_left h]
           have hkLoaded : ∀ d : Fin D,
               kLoaded.data (j, d, PUnit.unit)
                 = Ext.fin (K (⟨k * Bk + j.val, h⟩, d, PUnit.unit)) := by
@@ -1643,7 +1643,7 @@ theorem fa1_step_strided_boundary
           ring
         · show (if k * Bk + ↑j < S_k then scoresRaw.data (idx.1, j, PUnit.unit)
               else Ext.negInf) = _
-          rw [if_neg h, FA1MathBoundary.maskedScore_of_not_lt Bk k Q K scale idx.1 j h]
+          rw [ite_eq_right h, FA1MathBoundary.maskedScore_of_not_lt Bk k Q K scale idx.1 j h]
       have h_mNew : mNew.data (idx.1, PUnit.unit)
           = FA1MathBoundary.mPartial Bk Q numKVBlocks K scale (k + 1) idx.1 := by
         show max (FA1MathBoundary.mPartial Bk Q numKVBlocks K scale k idx.1)

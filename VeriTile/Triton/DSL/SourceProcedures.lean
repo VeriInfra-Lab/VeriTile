@@ -203,7 +203,7 @@ private def elaborateProcedure (stx materialized : Syntax) (expected : Option Ex
   validate f raw
   let strings (values : List Name):=mkListLit (mkConst ``String) (values.map (mkStrLit ∘ Name.toString))
   let helperValues ← helpers.mapM fun (name,value)=>mkAppM ``Prod.mk #[mkStrLit name.toString,value]
-  let helperType:=mkApp2 (mkConst ``Prod [levelZero,levelZero]) (mkConst ``String) (mkConst ``StatementJitFunction)
+  let helperType:=mkApp2 (mkConst ``Prod [Level.zero,Level.zero]) (mkConst ``String) (mkConst ``StatementJitFunction)
   ensureHasType expected (mkApp5 (mkConst ``SourceProcedure.mk)
     (← strings f.parameters) (← strings f.constants) (← strings f.materialized) (mkStrLit f.source)
     (← mkListLit helperType helperValues))
@@ -304,14 +304,14 @@ private def signatureFor (caller : Expr) (f : Function) (actuals : List (Name ×
         if (← textValue (← mkAppM ``Prod.fst #[supplied])).toName==actual then
           entries:=entries++[← mkAppM ``Prod.mk #[mkStrLit formal.toString,
             ← mkAppM ``Prod.snd #[supplied]]]
-    mkListLit (mkApp2 (mkConst ``Prod [levelZero,levelZero]) (mkConst ``String) (mkConst type)) entries
+    mkListLit (mkApp2 (mkConst ``Prod [Level.zero,Level.zero]) (mkConst ``String) (mkConst type)) entries
   let pointers ← field ``CallSignature.pointers ``SourceDType
   let floats ← field ``CallSignature.floatingPointers ``FloatDType
   let scalars ← field ``CallSignature.scalars ``ScalarType
   let constants ← mkListLit (mkConst ``String) (f.constants.map (mkStrLit ∘ Name.toString))
   mkAppM ``CallSignature.mk #[pointers,floats,scalars,constants,
-    ← mkListLit (mkApp2 (mkConst ``Prod [levelZero,levelZero]) (mkConst ``String) (mkConst ``String)) [],
-    ← mkListLit (mkApp2 (mkConst ``Prod [levelZero,levelZero]) (mkConst ``String) (mkConst ``String)) [],
+    ← mkListLit (mkApp2 (mkConst ``Prod [Level.zero,Level.zero]) (mkConst ``String) (mkConst ``String)) [],
+    ← mkListLit (mkApp2 (mkConst ``Prod [Level.zero,Level.zero]) (mkConst ``String) (mkConst ``String)) [],
     ← mkListLit (mkConst ``String) [],← mkListLit (mkConst ``String) [],
     ← mkListLit (mkConst ``String) []]
 

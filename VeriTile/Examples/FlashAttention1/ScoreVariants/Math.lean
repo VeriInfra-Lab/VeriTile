@@ -22,14 +22,14 @@ theorem real_max_delta_eq_natAbsDiff (a b : Nat) :
       (natAbsDiff a b : ℝ) := by
   unfold natAbsDiff
   by_cases h : a ≤ b
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     rw [Nat.cast_sub h]
     rw [show 0 - ((b : ℝ) - (a : ℝ)) = (a : ℝ) - (b : ℝ) by ring]
     have hreal : (a : ℝ) ≤ b := by exact_mod_cast h
     have hnonneg : 0 ≤ (b : ℝ) - (a : ℝ) := by nlinarith
     rw [max_eq_left]
     nlinarith [hnonneg]
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     have hb : b ≤ a := Nat.le_of_lt (Nat.lt_of_not_ge h)
     rw [Nat.cast_sub hb]
     rw [show 0 - ((b : ℝ) - (a : ℝ)) = (a : ℝ) - (b : ℝ) by ring]
@@ -808,9 +808,9 @@ theorem mScoreOnline_negInfOrFin {M S : Nat} (visible : Fin M → Fin S → Bool
   | zero => exact Ext.negInfOrFin_negInf
   | succ k ih =>
       by_cases h : k < S
-      · simp only [mScoreOnline, dif_pos h]
+      · simp only [mScoreOnline, dite_eq_left h]
         exact ih.max (Or.inr (scoreLane_negInfOrFin visible score i ⟨k, h⟩))
-      · simp only [mScoreOnline, dif_neg h]
+      · simp only [mScoreOnline, dite_eq_right h]
         exact ih
 
 noncomputable def alphaScoreOnline {M S : Nat}
@@ -877,7 +877,7 @@ theorem mScoreOnline_succ_of_lt {M S : Nat}
   change (if h : k < S then
       max (mScoreOnline visible score k i) (scoreLane visible score i ⟨k, h⟩)
     else mScoreOnline visible score k i) = _
-  rw [dif_pos hk]
+  rw [dite_eq_left hk]
 
 theorem lScoreOnline_succ_of_lt {M S : Nat}
     (visible : Fin M → Fin S → Bool)
@@ -895,7 +895,7 @@ theorem lScoreOnline_succ_of_lt {M S : Nat}
           (Ext.realExp
             (Ext.realSub (scoreLane visible score i ⟨k, h⟩) mNew)).unbotD 0)
     else lScoreOnline visible score k i) = _
-  rw [dif_pos hk]
+  rw [dite_eq_left hk]
 
 theorem oScoreOnline_succ_of_lt {M S D : Nat}
     (visible : Fin M → Fin S → Bool)
@@ -921,7 +921,7 @@ theorem oScoreOnline_succ_of_lt {M S D : Nat}
             (Ext.realSub (scoreLane visible score i ⟨k, h⟩) mNew)).unbotD 0 *
             V (⟨k, h⟩, d, PUnit.unit))
     else oScoreOnline visible score V k idx) = _
-  rw [dif_pos hk]
+  rw [dite_eq_left hk]
 
 theorem lScorePrefix_eq_zero_of_mScoreOnline_eq_bot {M S : Nat}
     (visible : Fin M → Fin S → Bool)
@@ -954,7 +954,7 @@ theorem lScorePrefix_eq_zero_of_mScoreOnline_eq_bot {M S : Nat}
           change (if h : k < S then
               max (mScoreOnline visible score k i) (scoreLane visible score i ⟨k, h⟩)
             else mScoreOnline visible score k i) = Ext.negInf at hm
-          rw [dif_neg hk] at hm
+          rw [dite_eq_right hk] at hm
           exact hm
         rw [lScorePrefix_succ visible score k i]
         have hPrefix : lScorePrefix visible score k i = 0 := ih hmPrev
@@ -993,7 +993,7 @@ theorem oScorePrefix_eq_zero_of_mScoreOnline_eq_bot {M S D : Nat}
               max (mScoreOnline visible score k idx.1)
                 (scoreLane visible score idx.1 ⟨k, h⟩)
             else mScoreOnline visible score k idx.1) = Ext.negInf at hm
-          rw [dif_neg hk] at hm
+          rw [dite_eq_right hk] at hm
           exact hm
         rw [oScorePrefix_succ visible score V k idx]
         have hPrefix : oScorePrefix visible score V k idx = 0 := ih hmPrev
@@ -1021,10 +1021,10 @@ theorem lScoreOnline_eq_zero_of_mScoreOnline_eq_bot {M S : Nat}
           change (if h : k < S then
               max (mScoreOnline visible score k i) (scoreLane visible score i ⟨k, h⟩)
             else mScoreOnline visible score k i) = Ext.negInf at hm
-          rw [dif_neg hk] at hm
+          rw [dite_eq_right hk] at hm
           exact hm
         change (if h : k < S then _ else lScoreOnline visible score k i) = 0
-        rw [dif_neg hk]
+        rw [dite_eq_right hk]
         exact ih hmPrev
 
 theorem oScoreOnline_eq_zero_of_mScoreOnline_eq_bot {M S D : Nat}
@@ -1051,10 +1051,10 @@ theorem oScoreOnline_eq_zero_of_mScoreOnline_eq_bot {M S D : Nat}
               max (mScoreOnline visible score k idx.1)
                 (scoreLane visible score idx.1 ⟨k, h⟩)
             else mScoreOnline visible score k idx.1) = Ext.negInf at hm
-          rw [dif_neg hk] at hm
+          rw [dite_eq_right hk] at hm
           exact hm
         change (if h : k < S then _ else oScoreOnline visible score V k idx) = 0
-        rw [dif_neg hk]
+        rw [dite_eq_right hk]
         exact ih hmPrev
 
 theorem lScoreOnline_eq_mShifted {M S : Nat}
@@ -1124,13 +1124,13 @@ theorem lScoreOnline_eq_mShifted {M S : Nat}
       · change (if h : k < S then _ else lScoreOnline visible score k i) =
           Real.exp (-(mScoreOnline visible score (k + 1) i).unbotD 0) *
             lScorePrefix visible score (k + 1) i
-        rw [dif_neg hk]
+        rw [dite_eq_right hk]
         rw [show mScoreOnline visible score (k + 1) i =
             mScoreOnline visible score k i by
           change (if h : k < S then
               max (mScoreOnline visible score k i) (scoreLane visible score i ⟨k, h⟩)
             else mScoreOnline visible score k i) = _
-          rw [dif_neg hk]]
+          rw [dite_eq_right hk]]
         rw [lScorePrefix_succ visible score k i]
         simp [hk, ih]
 
@@ -1203,14 +1203,14 @@ theorem oScoreOnline_eq_mShifted {M S D : Nat}
       · change (if h : k < S then _ else oScoreOnline visible score V k idx) =
           Real.exp (-(mScoreOnline visible score (k + 1) idx.1).unbotD 0) *
             oScorePrefix visible score V (k + 1) idx
-        rw [dif_neg hk]
+        rw [dite_eq_right hk]
         rw [show mScoreOnline visible score (k + 1) idx.1 =
             mScoreOnline visible score k idx.1 by
           change (if h : k < S then
               max (mScoreOnline visible score k idx.1)
                 (scoreLane visible score idx.1 ⟨k, h⟩)
             else mScoreOnline visible score k idx.1) = _
-          rw [dif_neg hk]]
+          rw [dite_eq_right hk]]
         rw [oScorePrefix_succ visible score V k idx]
         simp [hk, ih]
 

@@ -357,14 +357,14 @@ theorem stepWhileAuxR_succ (R : MachineModel) (cond : Op .bool []) (body : List 
           simp only [hc] at h ⊢
           split at h
           · rename_i hb
-            rw [if_pos hb]
+            rw [ite_eq_left hb]
             cases hs : stepStmtsR R body s with
             | none => simp [hs] at h
             | some mid =>
                 simp only [hs] at h ⊢
                 exact stepWhileAuxR_succ R cond body n mid s' h
           · rename_i hb
-            rw [if_neg hb]
+            rw [ite_eq_right hb]
             exact h
 
 /-- `stepStmt_whileLoop` under a machine model. -/
@@ -424,11 +424,11 @@ theorem stepStmtR_triv : ∀ (st : Stmt) (s : BlockState),
   | .forLoop idx n body, s => by
       simp only [stepStmtR, stepStmt, stepForLoopAuxR_triv idx 0 n body s]
   | .forRange idx start stop step body, s => by
-      simp only [stepStmtR, stepStmt, MachineModel.loopEnds_coe, if_true,
+      simp only [stepStmtR, stepStmt, MachineModel.loopEnds_coe, ite_true,
         stepForRangeAuxR_triv idx start stop step body s]
   | .forRangeDyn idx start stop step body, s => by
       simp only [stepStmtR, stepStmt, evalOpR_triv start s, evalOpR_triv stop s,
-        evalOpR_triv step s, MachineModel.loopEnds_coe, if_true]
+        evalOpR_triv step s, MachineModel.loopEnds_coe, ite_true]
       cases evalOp start s with
       | none => rfl
       | some start' =>
@@ -442,7 +442,7 @@ theorem stepStmtR_triv : ∀ (st : Stmt) (s : BlockState),
               (step'.data PUnit.unit) body s
   | .forRangeInt idx start stop step body, s => by
       simp only [stepStmtR, stepStmt, evalOpR_triv start s, evalOpR_triv stop s,
-        evalOpR_triv step s, MachineModel.loopEnds_coe, if_true]
+        evalOpR_triv step s, MachineModel.loopEnds_coe, ite_true]
       cases evalOp start s with
       | none => rfl
       | some start' =>
@@ -694,7 +694,7 @@ theorem stepStmtR_forRange (R : RoundingModel) (idx : RegName)
     (start stop step : Nat) (body : List Stmt) (s : BlockState) :
     stepStmtR R (.forRange idx start stop step body) s
       = stepForRangeAuxR R idx start stop step body s := by
-  simp only [stepStmtR, MachineModel.loopEnds_coe, if_true]
+  simp only [stepStmtR, MachineModel.loopEnds_coe, ite_true]
 
 /-- In a machine mode the loop must end at `stop` (`MachineModel.LoopEnds`). -/
 theorem stepStmtR_forRange_of_loopEnds (R : MachineModel) (idx : RegName)
@@ -702,7 +702,7 @@ theorem stepStmtR_forRange_of_loopEnds (R : MachineModel) (idx : RegName)
     (h : R.LoopEnds start stop step) :
     stepStmtR R (.forRange idx start stop step body) s
       = stepForRangeAuxR R idx start stop step body s := by
-  simp only [stepStmtR, h, if_true]
+  simp only [stepStmtR, h, ite_true]
 
 /-! ## R-scatter readback (#447 Phase C)
 
@@ -779,14 +779,14 @@ theorem foldl_writeMemAsR_preserve_masked {α : Type} (R : RoundingModel)
         fun k hk hmk => h k (List.mem_cons_of_mem hd hk) hmk
       by_cases hmaskhd : mask hd = true
       · have hhd : offsetFn hd ≠ o := h hd (List.mem_cons_self) hmaskhd
-        simp only [hmaskhd, if_true]
+        simp only [hmaskhd, ite_true]
         rw [ih _ htl, writeMemAsR_mem]
-        rw [if_neg (by intro hsame; exact hhd hsame.2.symm)]
+        rw [ite_eq_right (by intro hsame; exact hhd hsame.2.symm)]
       · have hmaskhd' : mask hd = false := by
           cases hm : mask hd
           · rfl
           · exact absurd hm hmaskhd
-        simp only [hmaskhd', if_false, Bool.false_eq_true]
+        simp only [hmaskhd', ite_false, Bool.false_eq_true]
         exact ih _ htl
 
 /-- An unmasked `writeMemAsR` scatter `foldl` leaves every memory cell it
@@ -809,7 +809,7 @@ theorem foldl_writeMemAsR_preserve_cell {α : Type} (R : RoundingModel)
       rw [List.foldl_cons,
         ih (fun k hk => hnot k (List.mem_cons_of_mem hd hk)) _,
         BlockState.writeMemAsR_mem]
-      exact if_neg (fun hc => hnot hd List.mem_cons_self ⟨hc.1.symm, hc.2.symm⟩)
+      exact ite_eq_right (fun hc => hnot hd List.mem_cons_self ⟨hc.1.symm, hc.2.symm⟩)
 
 /-- Readback of a `P`-masked `writeMemAsR` scatter store at lane `i`'s offset:
 the `R`-rounded stored cell if `P i`, else the prior contents, given injective
@@ -857,9 +857,9 @@ theorem scatter_memcell_R_prop_masked_nd (R : RoundingModel)
   rw [foldl_writeMemAsR_preserve_masked R dtype offsetFn valueFn (fun k => decide (P k))
     (offsetFn i) l₂ _ h_l2_not_in]
   by_cases hPi : P i
-  · simp only [hPi, if_true]
-    rw [writeMemAsR_mem, if_pos ⟨rfl, rfl⟩]
-  · simp only [hPi, if_false]
+  · simp only [hPi, ite_true]
+    rw [writeMemAsR_mem, ite_eq_left ⟨rfl, rfl⟩]
+  · simp only [hPi, ite_false]
     rw [foldl_writeMemAsR_preserve_masked R dtype offsetFn valueFn (fun k => decide (P k))
       (offsetFn i) l₁ _ h_l1_not_in]
 
@@ -901,9 +901,9 @@ theorem foldl_writeMemAsR_masked_pids {α : Type} (R : RoundingModel)
       intro s
       rw [List.foldl_cons]
       by_cases h : P hd
-      · simp only [h, if_true]
+      · simp only [h, ite_true]
         rw [ih, writeMemAsR_pids]
-      · simp only [h, if_false]
+      · simp only [h, ite_false]
         exact ih s
 
 /-- The R-write leaves every register untouched (foldl form): a `P`-masked
@@ -922,8 +922,8 @@ multi-store walks reduce without manual induction. -/
   | cons hd tl ih =>
       rw [List.foldl_cons]
       by_cases h : P hd
-      · rw [if_pos h, ih]; rfl
-      · rw [if_neg h, ih]
+      · rw [ite_eq_left h, ih]; rfl
+      · rw [ite_eq_right h, ih]
 
 /-- The R-write leaves the `undef` channel untouched (foldl form) — the
 `undef` sibling of `foldl_writeMemAsR_masked_regs`. -/
@@ -939,8 +939,8 @@ multi-store walks reduce without manual induction. -/
   | cons hd tl ih =>
       rw [List.foldl_cons]
       by_cases h : P hd
-      · rw [if_pos h, ih]; rfl
-      · rw [if_neg h, ih]
+      · rw [ite_eq_left h, ih]; rfl
+      · rw [ite_eq_right h, ih]
 
 /-- A `P`-masked `writeMemAsR` scatter `foldl` into `region` leaves every
 other region's cells untouched (the frame the pipeline composition needs). -/
@@ -959,9 +959,9 @@ theorem foldl_writeMemAsR_preserve_other_region {α : Type} (R : RoundingModel)
       intro s
       rw [List.foldl_cons]
       by_cases h : P hd
-      · simp only [h, if_true]
-        rw [ih, writeMemAsR_mem, if_neg (fun hc => hr hc.1)]
-      · simp only [h, if_false]
+      · simp only [h, ite_true]
+        rw [ih, writeMemAsR_mem, ite_eq_right (fun hc => hr hc.1)]
+      · simp only [h, ite_false]
         exact ih s
 
 /-- Tag-exact readback of a bf16 cell through the operational `tl.load`
@@ -1017,11 +1017,11 @@ theorem foldl_writeMemAsR_preserve_masked_prop {α : Type} (R : RoundingModel)
       intro s
       rw [List.foldl_cons]
       by_cases h : P hd
-      · simp only [h, if_true]
+      · simp only [h, ite_true]
         rw [ih (fun k hk hPk => ho k (List.mem_cons_of_mem hd hk) hPk),
           writeMemAsR_mem,
-          if_neg (fun hc => ho hd (List.mem_cons_self) h hc.2.symm)]
-      · simp only [h, if_false]
+          ite_eq_right (fun hc => ho hd (List.mem_cons_self) h hc.2.symm)]
+      · simp only [h, ite_false]
         exact ih (fun k hk hPk => ho k (List.mem_cons_of_mem hd hk) hPk) s
 
 end BlockState

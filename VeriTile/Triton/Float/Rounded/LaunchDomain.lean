@@ -57,7 +57,7 @@ theorem serialization_mapped_injective_on {ι : Type} (k : ComputeKernel) (ids :
     apply serialization_mapped_on k (a::rest) program identify _ order h
     intro i hi
     have ex : ∃ j∈a::rest,program j=program i := ⟨i,hi,rfl⟩
-    simp only [identify,dif_pos ex]
+    simp only [identify,dite_eq_left ex]
     exact inj _ (Classical.choose_spec ex).1 i hi (Classical.choose_spec ex).2
 
 #axiomsClean serialization_mapped_on

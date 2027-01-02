@@ -54,7 +54,7 @@ private theorem rowWiseSum_frame (xReg yReg : RegionName)
     TileShape.eraseAxis, TileShape.insertAxisIndex] at hExec
   subst hExec
   rw [BlockState.writeMem_mem]
-  exact if_neg (fun hc => hmiss ⟨hc.1.symm, hc.2.symm⟩)
+  exact ite_eq_right (fun hc => hmiss ⟨hc.1.symm, hc.2.symm⟩)
 
 /-- **The region-model Hoare triple** — termination, the output-cell value,
 and frame, from any launch state whose input row window is loaded. This is
@@ -228,7 +228,7 @@ theorem reversed_region_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : 
   · simpa [← BlockState.pid_eq, hrev] using Equiv.sum_comp Fin.revPerm xs
   · intro r o hmiss
     rw [BlockState.writeMem_mem]
-    apply if_neg
+    apply ite_eq_right
     rintro ⟨hr, ho⟩
     rcases hmiss with hr' | ho'
     · exact hr' hr

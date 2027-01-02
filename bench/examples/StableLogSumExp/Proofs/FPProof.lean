@@ -115,7 +115,7 @@ private theorem guarded_value : candidateValue back plans.sums Ext.lt Ext.le xs 
   rw [p,back_literal,back_literal]
   have h : (Ext.le (.fin (1/2)) (.fin lseProduct) && Ext.le (.fin lseProduct) (.fin 2)) = Bool.true := by
     norm_num [Ext.le,Ext.lt,Ext.eq,lseProduct,lseShift,lseEB]
-  simp only [h,if_true]
+  simp only [h,ite_true]
   rw [log_lseProduct]
   have eq (a : Ext) : back.cast (some .fp32) .real .bf16 a = back.cast none .real .bf16 a := by
     cases a <;> simp [back,FP.ScalarReduction.algebra,algebraOf,Rounding.apply,nearestExactSingle,exactSingle,arith,nearest,kindFormat,format]

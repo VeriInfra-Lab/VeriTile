@@ -1979,7 +1979,7 @@ theorem ImplementsR.intro (io : MetaMasked2DKernelIO₁ₓ₂) {R : MachineModel
               · intro hoj
                 exact hn2 j hj (by rw [hoeq, hoj])
             · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end MetaMasked2DKernelIO₁ₓ₂
 

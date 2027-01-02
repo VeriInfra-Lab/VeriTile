@@ -144,7 +144,7 @@ theorem loopEnds_strict_le (md : IntMode) {β : Type*} {a b : Int} {d : Nat} {x 
   intro v hv
   split at hv
   · rename_i hl
-    rw [if_pos (hl.of_strict md)]
+    rw [ite_eq_left (hl.of_strict md)]
     exact h v hv
   · cases hv
 
@@ -494,7 +494,7 @@ theorem stepSafe_mode (M : Algebra α) (m n : IntMode) (bounds : RegionName → 
       rw [evalOp_strict_le M m _ _ s c hc] at hs
       rw [evalOp_strict_le M n _ _ s c hc]
       by_cases hb : c PUnit.unit = Bool.true
-      · simp only [hb, if_true] at h hs ⊢
+      · simp only [hb, ite_true] at h hs ⊢
         exact traceSafeList_mode M m n bounds body s t h hs
       · simp [hb]
   | .ifThenElse cond yes no, s, t, h, hs => by
@@ -505,7 +505,7 @@ theorem stepSafe_mode (M : Algebra α) (m n : IntMode) (bounds : RegionName → 
       rw [evalOp_strict_le M m _ _ s c hc] at hs
       rw [evalOp_strict_le M n _ _ s c hc]
       by_cases hb : c PUnit.unit = Bool.true
-      · simp only [hb, if_true] at h hs ⊢
+      · simp only [hb, ite_true] at h hs ⊢
         exact traceSafeList_mode M m n bounds yes s t h hs
       · simp only [hb] at h hs ⊢
         exact traceSafeList_mode M m n bounds no s t h hs
@@ -542,13 +542,13 @@ theorem loopSafe_mode (M : Algebra α) (m n : IntMode) (bounds : RegionName → 
     loopSafe (M.withInt n) bounds idx start stop body s := by
   rw [loop] at h; rw [loopSafe] at hs ⊢
   by_cases hc : start < stop
-  · rw [if_pos hc] at h hs ⊢
+  · rw [ite_eq_left hc] at h hs ⊢
     obtain ⟨u, hu, h⟩ := Option.bind_eq_some_iff.mp h
     rw [run_strict_le M m body _ u hu] at hs
     rw [run_strict_le M n body _ u hu]
     exact ⟨traceSafeList_mode M m n bounds body _ u hu hs.1,
       loopSafe_mode M m n bounds idx (start + 1) stop body u t h hs.2⟩
-  · rw [if_neg hc]; trivial
+  · rw [ite_eq_right hc]; trivial
 termination_by (sizeOf body + 1, stop - start)
 decreasing_by all_goals omega
 
@@ -559,16 +559,16 @@ theorem rangeSafe_mode (M : Algebra α) (m n : IntMode) (bounds : RegionName →
     rangeSafe (M.withInt n) bounds idx cur stop stride body s := by
   rw [range] at h; rw [rangeSafe] at hs ⊢
   by_cases h0 : cur < stop ∧ stride = 0
-  · rw [if_pos h0]; trivial
-  rw [if_neg h0] at h hs ⊢
+  · rw [ite_eq_left h0]; trivial
+  rw [ite_eq_right h0] at h hs ⊢
   by_cases hc : cur < stop
-  · rw [if_pos hc] at h hs ⊢
+  · rw [ite_eq_left hc] at h hs ⊢
     obtain ⟨u, hu, h⟩ := Option.bind_eq_some_iff.mp h
     rw [run_strict_le M m body _ u hu] at hs
     rw [run_strict_le M n body _ u hu]
     exact ⟨traceSafeList_mode M m n bounds body _ u hu hs.1,
       rangeSafe_mode M m n bounds idx (cur + stride) stop stride body u t h hs.2⟩
-  · rw [if_neg hc]; trivial
+  · rw [ite_eq_right hc]; trivial
 termination_by (sizeOf body + 1, stop - cur)
 decreasing_by all_goals omega
 
@@ -579,16 +579,16 @@ theorem rangeIntSafe_mode (M : Algebra α) (m n : IntMode) (bounds : RegionName 
     rangeIntSafe (M.withInt n) bounds idx cur stop stride body s := by
   rw [rangeInt] at h; rw [rangeIntSafe] at hs ⊢
   by_cases h0 : cur < stop ∧ stride = 0
-  · rw [if_pos h0]; trivial
-  rw [if_neg h0] at h hs ⊢
+  · rw [ite_eq_left h0]; trivial
+  rw [ite_eq_right h0] at h hs ⊢
   by_cases hc : cur < stop
-  · rw [if_pos hc] at h hs ⊢
+  · rw [ite_eq_left hc] at h hs ⊢
     obtain ⟨u, hu, h⟩ := Option.bind_eq_some_iff.mp h
     rw [run_strict_le M m body _ u hu] at hs
     rw [run_strict_le M n body _ u hu]
     exact ⟨traceSafeList_mode M m n bounds body _ u hu hs.1,
       rangeIntSafe_mode M m n bounds idx (cur + stride) stop stride body u t h hs.2⟩
-  · rw [if_neg hc]; trivial
+  · rw [ite_eq_right hc]; trivial
 termination_by (sizeOf body + 1, (stop - cur).toNat)
 decreasing_by all_goals omega
 
@@ -608,7 +608,7 @@ theorem whileSafe_mode (M : Algebra α) (m n : IntMode) (bounds : RegionName →
       rw [evalOp_strict_le M m _ _ s c hc] at hs
       rw [evalOp_strict_le M n _ _ s c hc]
       by_cases hb : c PUnit.unit = Bool.true
-      · simp only [hb, if_true] at h hs ⊢
+      · simp only [hb, ite_true] at h hs ⊢
         obtain ⟨u, hu, h⟩ := Option.bind_eq_some_iff.mp h
         rw [run_strict_le M m body _ u hu] at hs
         rw [run_strict_le M n body _ u hu]

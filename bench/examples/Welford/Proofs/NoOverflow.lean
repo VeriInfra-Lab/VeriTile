@@ -61,7 +61,7 @@ theorem welfordLoop_agree (stride N p : Nat) (hfit : p * stride + N ≤ 21474836
   | start, t, hpid => by
       rw [stepForLoopAuxR, stepForLoopAux]
       by_cases hlt : start < N
-      · simp only [if_pos hlt]
+      · simp only [ite_eq_left hlt]
         rw [welfordBody_agree stride p start t hpid (by omega)]
         cases h : stepStmts (onlineWelfordLoopBody "x" stride)
             (t.setReg "i" .nat [] (Tile.scalar start)) with
@@ -69,7 +69,7 @@ theorem welfordLoop_agree (stride N p : Nat) (hfit : p * stride + N ≤ 21474836
         | some s' =>
             exact welfordLoop_agree stride N p hfit (start + 1) s'
               (by rw [welfordBody_pid_preserved "x" stride h]; simp [BlockState.setReg, hpid])
-      · simp only [if_neg hlt]
+      · simp only [ite_eq_right hlt]
   termination_by start => N - start
 
 /-- The loop runs to its end in the strict integer mode. -/

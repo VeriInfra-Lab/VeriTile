@@ -237,7 +237,7 @@ theorem ImplementsR.intro (io : StreamEmitMasked2DKernelIO₂)
             · intro hoj
               exact hn t j hj (by rw [hoeq, hoj])
           · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamEmitMasked2DKernelIO₂
 
@@ -417,7 +417,7 @@ theorem ImplementsR.intro (io : StreamEmitMasked2DKernelIO₁)
             · intro hoj
               exact hn t j hj (by rw [hoeq, hoj])
           · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamEmitMasked2DKernelIO₁
 
@@ -683,7 +683,7 @@ theorem ImplementsR.intro (io : StreamGridStrideEmitMasked2DKernelIO₁)
             · intro hoj
               exact hn t j hj (by rw [hoeq, hoj])
           · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamGridStrideEmitMasked2DKernelIO₁
 
@@ -908,7 +908,7 @@ theorem ImplementsR.intro (io : StreamEmitMasked2DKernelIO₃)
             · intro hoj
               exact hn t j hj (by rw [hoeq, hoj])
           · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamEmitMasked2DKernelIO₃
 
@@ -1101,7 +1101,7 @@ theorem ImplementsR.intro (io : StreamEmitMasked3DKernelIO₁)
             · intro hoj
               exact hn t j hj (by rw [hoeq, hoj])
           · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamEmitMasked3DKernelIO₁
 
@@ -1453,7 +1453,7 @@ theorem ImplementsR.intro (io : StreamMetaEmitMasked3DKernelIO₂)
             · intro hoj
               exact hn t j hj (by rw [hoeq, hoj])
           · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamMetaEmitMasked3DKernelIO₂
 
@@ -1686,7 +1686,7 @@ theorem ImplementsR.intro (io : StreamGroupedEmitMasked3DKernelIO)
           rcases hcond with hflat | hn
           · exact absurd rfl hflat
           · exact hn o₀ t j hj (by rw [hoeq, hro, hoj])
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamGroupedEmitMasked3DKernelIO
 

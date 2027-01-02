@@ -83,7 +83,7 @@ def iterations {α : Type} (M : Algebra α) (xs : Nat → α) (N : Nat) : Requir
   constructor
   · rintro ⟨hi, hs⟩
     refine ⟨hi, fun i hpos hn => ?_⟩
-    simpa only [if_pos hpos, step_holds] using hs ⟨i, hn⟩
+    simpa only [ite_eq_left hpos, step_holds] using hs ⟨i, hn⟩
   · intro h
     refine ⟨h.initial, fun i => ?_⟩
     split

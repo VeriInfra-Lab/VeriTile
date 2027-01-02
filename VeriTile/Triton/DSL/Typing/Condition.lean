@@ -448,8 +448,6 @@ alias not_and_or := _root_.not_and_or
 alias not_or := _root_.not_or
 alias ne_eq := _root_.ne_eq
 alias eq_self := _root_.eq_self
-alias if_true := _root_.if_true
-alias if_false := _root_.if_false
 alias ite_true := _root_.ite_true
 alias ite_false := _root_.ite_false
 alias imp_self := _root_.imp_self
@@ -516,7 +514,7 @@ open Simps
 -- Statements.
 attribute [condition_simps] Rule.true_and Rule.and_true Rule.false_and Rule.and_false Rule.true_or Rule.or_true Rule.false_or
   Rule.or_false Rule.and_self Rule.or_self Rule.not_true_eq_false Rule.not_false_eq_true Rule.Classical.not_not
-  Rule.not_and_or Rule.not_or Rule.ne_eq Rule.eq_self Rule.if_true Rule.if_false Rule.ite_true Rule.ite_false Rule.imp_self
+  Rule.not_and_or Rule.not_or Rule.ne_eq Rule.eq_self Rule.ite_true Rule.ite_false Rule.imp_self
   Rule.implies_true Rule.true_imp_iff Rule.false_imp_iff Rule.forall_const Rule.Bool.false_eq_true Rule.List.mem_singleton
   Rule.Bool.not_eq_true
 -- Integers.

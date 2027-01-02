@@ -12,7 +12,7 @@ theorem exp128_overflow : back.unary (some .fp32) .libdeviceExp (.fin 128)=.posI
   apply single_overflow
   have h : (2 : ℝ) ^ (128 : ℕ) ≤ Real.exp 1 ^ (128 : ℕ) :=
     pow_le_pow_left₀ (by norm_num) Real.exp_one_gt_two.le _
-  rw [← Real.exp_nat_mul] at h
+  rw [← Real.exp_natCast_mul] at h
   norm_num at h ⊢
   exact h
 

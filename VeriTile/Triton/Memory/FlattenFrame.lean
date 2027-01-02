@@ -16,7 +16,7 @@ theorem flattenState_frame (A : FlatAlloc) (s t : BlockState)
     (if r = A.flat then A.readFlat s off else MemCell.real 0)
   by_cases hr : r = A.flat
   · subst r
-    simp only [if_pos rfl]
+    simp only [ite_eq_left rfl]
     unfold readFlat
     cases hc : A.decode off with
     | none => rfl

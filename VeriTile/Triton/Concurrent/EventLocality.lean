@@ -28,8 +28,8 @@ theorem heap_update {A : Type} {sizes : Nat → Nat} {a b : Nat → Int → A}
   · subst r
     by_cases ha : i=address
     · simp [update,ha,equal]
-    · simpa only [update,ite_true,if_neg ha] using h region i hi
-  · simpa only [update,if_neg hr] using h r i hi
+    · simpa only [update,ite_true,ite_eq_right ha] using h region i hi
+  · simpa only [update,ite_eq_right hr] using h r i hi
 
 theorem expr_eval (b : Backend V) (bounds : Bounds) (s t : State V)
     (h : Agree bounds s t) (e : Expr) (safe : e.Safe bounds) : e.eval b s=e.eval b t := by

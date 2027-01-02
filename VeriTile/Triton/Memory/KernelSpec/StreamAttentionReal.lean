@@ -401,7 +401,7 @@ theorem Implements.intro (io : StreamMasked3DKernelIO₃ₓ₂)
             rcases hcond with hflat | ⟨_, hn2⟩
             · exact absurd rfl hflat
             · exact hn2 j hj (by rw [hoeq, hro, hoj])
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 
 end VeriTile.Triton.StreamMasked3DKernelIO₃ₓ₂

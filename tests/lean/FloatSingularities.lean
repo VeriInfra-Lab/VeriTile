@@ -41,7 +41,7 @@ example : Ext.realPow (.fin (-8)) (.fin (1 / 3)) = .nan := by
     have := Int.cast_injective h3
     omega
   simp only [Ext.realPow]
-  rw [if_pos ⟨by norm_num, h⟩]
+  rw [ite_eq_left ⟨by norm_num, h⟩]
 example (a b : ℝ) (h : 0 < a) : Ext.realPow (.fin a) (.fin b) = .fin (Real.rpow a b) :=
   Ext.realPow_some a b (Or.inl h)
 

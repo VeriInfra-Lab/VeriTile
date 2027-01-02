@@ -69,7 +69,7 @@ theorem loop_noOverflow {α : Type} [Inhabited α] (M : Algebra α) (idx : RegNa
       obtain ⟨t, ht, inv''⟩ := ih (start + 1) u (by omega) inv'
       refine ⟨t, ?_, inv''⟩
       rw [loop]
-      simp only [show start < stop by omega, if_true, hu, bind, Option.bind_some]
+      simp only [show start < stop by omega, ite_true, hu, bind, Option.bind_some]
       exact ht
 
 /-- `NoOverflow` from a strict run of the statements. -/
@@ -193,11 +193,11 @@ theorem Program.hasStandardLaunch_of_zero {ι : Type} {io : ι → ProgramIO Ext
     fun rg => if rg ∈ (io i).buffers then size else 0,
     { mem := fun _ _ => .mk .real ((io i).encode (.fin 0)), regs := fun _ _ _ => none, pids := fun _ => 0,
       numPids := fun _ => 1, undef := fun d _ _ => defaultValue d },
-    ⟨fun rg hn => if_neg hn, fun k j _ => ?_, fun k j _ => ?_, fun k j _ => ?_⟩,
+    ⟨fun rg hn => ite_eq_right hn, fun k j _ => ?_, fun k j _ => ?_, fun k j _ => ?_⟩,
     fun k _ _ => (zero _ (real k)).2⟩
-  · exact lt_of_lt_of_eq (read k _ j) (if_pos (buffers.1 k)).symm
-  · exact lt_of_lt_of_eq (write k _ j) (if_pos (buffers.2.1 k)).symm
-  · exact lt_of_lt_of_eq (scratch k _ j) (if_pos (buffers.2.2 k)).symm
+  · exact lt_of_lt_of_eq (read k _ j) (ite_eq_left (buffers.1 k)).symm
+  · exact lt_of_lt_of_eq (write k _ j) (ite_eq_left (buffers.2.1 k)).symm
+  · exact lt_of_lt_of_eq (scratch k _ j) (ite_eq_left (buffers.2.2 k)).symm
 
 #axiomsClean noOverflow_seq
 #axiomsClean loop_noOverflow

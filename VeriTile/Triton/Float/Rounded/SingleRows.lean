@@ -85,7 +85,7 @@ theorem half_overflow {x : ℝ} (hx : (2 : ℝ) ^ (16 : ℤ) ≤ x) : nearestIn 
     have : (2 : ℝ) ^ (16 : ℤ) ≤ |roundQ 11 f11.jmin x| :=
       le_trans (by simpa using mono) (le_abs_self _)
     simpa using not_lt.mpr this
-  simp only [nearestIn, big, if_false, pos, if_true]
+  simp only [nearestIn, big, ite_false, pos, ite_true]
 
 /-! ### Row reductions -/
 

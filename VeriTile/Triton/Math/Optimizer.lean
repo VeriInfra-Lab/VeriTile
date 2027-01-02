@@ -19,7 +19,7 @@ implementation:
     m (exp_avg) ← β₂·m + (1−β₂)·g
 -/
 
-import Mathlib.Data.Real.Sign
+import Mathlib.Basic.Real.Sign
 import Mathlib.Tactic.Ring
 
 namespace VeriTile.Triton
@@ -76,9 +76,9 @@ theorem lion_step_eq_branch (lr d : ℝ) :
     -lr * Real.sign d =
       (if d = 0 then 0 else if 0 < d then -lr else lr) := by
   rcases lt_trichotomy d 0 with h | h | h
-  · rw [Real.sign_of_neg h, if_neg h.ne, if_neg (not_lt.mpr h.le)]; ring
+  · rw [Real.sign_of_neg h, ite_eq_right h.ne, ite_eq_right (not_lt.mpr h.le)]; ring
   · subst h; rw [Real.sign_zero]; simp
-  · rw [Real.sign_of_pos h, if_neg h.ne', if_pos h]; ring
+  · rw [Real.sign_of_pos h, ite_eq_right h.ne', ite_eq_left h]; ring
 
 end TiledOptimizer
 

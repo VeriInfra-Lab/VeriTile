@@ -81,7 +81,7 @@ def exactSingle (n : Rounding) : Rounding where
     by_cases hpd : p = some .fp32 ∧ d = .real
     · simp [hpd]
     · have : ¬ (arith k ∧ p = some .fp32 ∧ d = .real) := fun h => hpd h.2
-      simp only [this, if_false] at hy
+      simp only [this, ite_false] at hy
       simpa [hpd] using n.into k p d x y hy
   exactOn p d x hx := by
     by_cases hpd : p = some .fp32 ∧ d = .real
@@ -90,9 +90,9 @@ def exactSingle (n : Rounding) : Rounding where
       simpa [hpd] using n.exactOn p d x hx'
   near k p d x y h := by
     by_cases c : arith k ∧ p = some .fp32 ∧ d = .real
-    · simp only [c, and_self, if_true] at h
+    · simp only [c, and_self, ite_true] at h
       injection h with h; subst h; simpa using allowance_nonneg k p d x
-    · simp only [c, if_false] at h
+    · simp only [c, ite_false] at h
       exact n.near k p d x y h
   finite k p d x hx := by
     by_cases c : arith k ∧ p = some .fp32 ∧ d = .real
@@ -104,9 +104,9 @@ def exactSingle (n : Rounding) : Rounding where
     · simpa [c] using n.odd p d x
   mono p d x x' y y' h hy hy' := by
     by_cases c : p = some .fp32 ∧ d = .real
-    · simp only [c, arith, true_or, and_self, if_true] at hy hy'
+    · simp only [c, arith, true_or, and_self, ite_true] at hy hy'
       injection hy with hy; injection hy' with hy'; subst hy hy'; exact h
-    · simp only [c, and_false, if_false] at hy hy'
+    · simp only [c, and_false, ite_false] at hy hy'
       exact n.mono p d x x' y y' h hy hy'
 
 theorem exactSingle_admits (n : Rounding) : Admits (exactSingle n) :=
@@ -156,7 +156,7 @@ theorem nearestIn_finite (f : Format) (hp : 1 ≤ f.prec) (ht : f.tinyExp + 2 �
     have pos := zpow_pos (by norm_num : (0 : ℝ) < 2) f.emax
     rw [zpow_add₀ (by norm_num), zpow_one]
     nlinarith [abs_nonneg x]
-  simp only [nearestIn, lt, if_true]
+  simp only [nearestIn, lt, ite_true]
 
 /-- The format a TF32 input conversion rounds to: 11 significant bits, when
 the surrounding format is fp32 or narrower. -/
@@ -199,7 +199,7 @@ def nearest : Rounding where
     exact roundQ_coarse (format_prec_pos p d) le le_rfl x
   exactOn p d x hx := by
     obtain ⟨fix, lt⟩ := hx
-    simp only [kindFormat, nearestIn, fix, lt, if_true]
+    simp only [kindFormat, nearestIn, fix, lt, ite_true]
   near k p d x y h := by
     obtain ⟨e, -⟩ := nearestIn_fin h
     subst e

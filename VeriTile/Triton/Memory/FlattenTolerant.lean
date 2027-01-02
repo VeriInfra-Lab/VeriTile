@@ -352,11 +352,11 @@ theorem FlatAlloc.stepForRangeAuxR_flatten_deadPtrTail (A : FlatAlloc)
       rw [stepForRangeAuxR] at hrun
       dsimp only at hrun
       by_cases hz : cur < stop ∧ step = 0
-      · rw [if_pos hz] at hrun
+      · rw [ite_eq_left hz] at hrun
         cases hrun
-      · rw [if_neg hz] at hrun
+      · rw [ite_eq_right hz] at hrun
         by_cases hlt : cur < stop
-        · rw [if_pos hlt] at hrun
+        · rw [ite_eq_left hlt] at hrun
           obtain ⟨hsafeCore, ⟨s'w, hs'w, hPnext⟩, htailSafe⟩ :=
             hstep cur s hlt hP
           cases hbody : stepStmtsR R (core ++ tail)
@@ -393,10 +393,10 @@ theorem FlatAlloc.stepForRangeAuxR_flatten_deadPtrTail (A : FlatAlloc)
                     step core tail htail hokCore P hstep (cur + step) s1
                     hPn1 hu1 s_fin hrun
                 refine ⟨t, ?_, hobs, hdef⟩
-                rw [stepForRangeAuxR, if_neg hz, if_pos hlt, hset, hbridge]
+                rw [stepForRangeAuxR, ite_eq_right hz, ite_eq_left hlt, hset, hbridge]
                 exact ht
               · -- final iteration: strict core, tolerant tail; loop ends
-                rw [stepForRangeAuxR, if_neg (fun h => hfin h.1), if_neg hfin] at hrun
+                rw [stepForRangeAuxR, ite_eq_right (fun h => hfin h.1), ite_eq_right hfin] at hrun
                 have hs1fin : s1 = s_fin := Option.some.inj hrun
                 rw [stepStmtsR_append R core tail] at hbody
                 cases hcore : stepStmtsR R core
@@ -429,15 +429,15 @@ theorem FlatAlloc.stepForRangeAuxR_flatten_deadPtrTail (A : FlatAlloc)
                       rw [A.flattenStmts_ptrDecTail tail htail]
                       exact hu'run
                     refine ⟨u', ?_, hs1fin ▸ hobs', hs1fin ▸ hdef'⟩
-                    rw [stepForRangeAuxR, if_neg hz, if_pos hlt, hset,
+                    rw [stepForRangeAuxR, ite_eq_right hz, ite_eq_left hlt, hset,
                       hflatBody]
                     show stepForRangeAuxR R idx (cur + step) stop step
                         (A.flattenStmts (core ++ tail)) u' = some u'
-                    rw [stepForRangeAuxR, if_neg (fun h => hfin h.1), if_neg hfin]
-        · rw [if_neg hlt, Option.some.injEq] at hrun
+                    rw [stepForRangeAuxR, ite_eq_right (fun h => hfin h.1), ite_eq_right hfin]
+        · rw [ite_eq_right hlt, Option.some.injEq] at hrun
           subst hrun
           exact ⟨A.flattenState s,
-            by rw [stepForRangeAuxR, if_neg hz, if_neg hlt],
+            by rw [stepForRangeAuxR, ite_eq_right hz, ite_eq_right hlt],
             BlockState.ObsAgree.refl _, A.regsDefEq_flattenState s⟩
   termination_by cur _ _ _ _ _ => stop - cur
   decreasing_by omega
@@ -533,7 +533,7 @@ theorem FlatAlloc.stepStmtR_forRangeDyn_flatten_deadPtrTail (A : FlatAlloc)
                     Option.map_id, id_eq],
                 hs]
               show (if R.LoopEnds _ _ _ then _ else none) = some t
-              rw [if_pos hl]
+              rw [ite_eq_left hl]
               exact ht
 
 /-- **Top-level dead-write-tolerant flat bridge** for kernels of the shape

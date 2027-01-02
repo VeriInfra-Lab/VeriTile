@@ -211,7 +211,7 @@ theorem shift_outside (v : Int) (t : IntType) (hv : t.lo ≤ v ∧ v ≤ t.hi) (
     {sh : TileShape} (i : TileIndex sh) (x count : Int) (h : count < 0 ∨ t.width ≤ count)
     (s : BlockState) :
     ({ s with poison := fun _ _ _ _ => v } : BlockState).shiftLane t left i x count = v := by
-  have : t.shift left x count = none := if_neg (by omega)
+  have : t.shift left x count = none := ite_eq_right (by omega)
   simp [BlockState.shiftLane, this, IntType.choose_of_mem t hv]
 
 /-! ## `tl.floor` -/

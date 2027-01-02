@@ -9,8 +9,8 @@ namespace VeriTile.Triton
 theorem IntegerExpr.tdiv_formula (x y : Int) :
     (if x < 0 then -((-x) / y) else x / y) = x.tdiv y := by
   by_cases hx : x < 0
-  · rw [if_pos hx, ← Int.tdiv_eq_ediv_of_nonneg (by omega), Int.neg_tdiv, Int.neg_neg]
-  · rw [if_neg hx, Int.tdiv_eq_ediv_of_nonneg (by omega)]
+  · rw [ite_eq_left hx, ← Int.tdiv_eq_ediv_of_nonneg (by omega), Int.neg_tdiv, Int.neg_neg]
+  · rw [ite_eq_right hx, Int.tdiv_eq_ediv_of_nonneg (by omega)]
 
 theorem eval_truncDiv_of_eq {a b out : TileShape} (bc : Broadcast a b out)
     (lhs : Op .int a) (rhs : Op .int b) (s : BlockState)

@@ -317,7 +317,7 @@ theorem back_sigmoid (x : ℝ) : back.unary (some .fp32) .sigmoid (.fin x) =
     linarith
   simp [back, FP.ScalarReduction.algebra, algebraOf, sigmoidOf, expOf, expSingle, format, Rounding.apply,
     exact, Ext.mul, Ext.neg, Ext.add, Ext.div]
-  rw [if_neg pos]
+  rw [ite_eq_right pos]
 
 end
 end VeriTile.Bench.RoundedExt.Exact

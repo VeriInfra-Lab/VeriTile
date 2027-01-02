@@ -579,7 +579,7 @@ theorem welfordLoop_traceSafe (xReg : RegionName)
         (onlineWelfordLoopBody xReg rowStride) t
   | 0, k, t, hf, hpid => by
       rw [Stmt.forLoopTraceSafe]
-      rw [if_neg (by omega)]
+      rw [ite_eq_right (by omega)]
       trivial
   | fuel + 1, k, t, hf, hpid => by
       rw [Stmt.forLoopTraceSafe]

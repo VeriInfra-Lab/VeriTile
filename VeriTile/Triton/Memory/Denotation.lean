@@ -96,7 +96,7 @@ theorem listExtent_of_mem {regs : List (RegionName × Nat)}
         simp [listExtent]
       · have hrtl : r ∈ tl.map Prod.fst := List.mem_map.mpr ⟨(r, e), hmem', rfl⟩
         have hne : r ≠ r0 := fun h => h0 (h ▸ hrtl)
-        simp only [listExtent, if_neg hne]
+        simp only [listExtent, ite_eq_right hne]
         exact ih hnd hmem'
 
 /-- Extent closure: regions outside the table have extent `0`. -/
@@ -109,7 +109,7 @@ theorem listExtent_eq_zero {regs : List (RegionName × Nat)}
       obtain ⟨r0, e0⟩ := p
       rw [List.map_cons, List.mem_cons, not_or] at hr
       obtain ⟨h1, h2⟩ := hr
-      simp only [listExtent, if_neg h1]
+      simp only [listExtent, ite_eq_right h1]
       exact ih h2
 
 /-- Extent closure for the canonical allocation (the `hcov` side condition of
@@ -140,15 +140,15 @@ private theorem listBase_disjoint (regs : List (RegionName × Nat))
         · exact absurd rfl hne
         · left
           have hne' : r' ≠ r := fun h => hne h.symm
-          simp only [listBase, listExtent, if_true, if_neg hne']
+          simp only [listBase, listExtent, ite_true, ite_eq_right hne']
           omega
       · have hner0 : r ≠ r0 := fun h => h0 (h ▸ hr)
         rcases hr' with rfl | hr'
         · right
-          simp only [listBase, listExtent, if_true, if_neg hner0]
+          simp only [listBase, listExtent, ite_true, ite_eq_right hner0]
           omega
         · have hner0' : r' ≠ r0 := fun h => h0 (h ▸ hr')
-          simp only [listBase, listExtent, if_neg hner0, if_neg hner0']
+          simp only [listBase, listExtent, ite_eq_right hner0, ite_eq_right hner0']
           rcases ih hnd r hr r' hr' hne with h | h
           · left; omega
           · right; omega
@@ -246,10 +246,10 @@ theorem memOf_read {slots : List DenoteSlot} {sl : DenoteSlot}
       rw [List.map_cons, List.nodup_cons] at hnd
       obtain ⟨h0, hnd⟩ := hnd
       rcases List.mem_cons.mp hmem with rfl | hmem'
-      · simp only [memOf, Nat.add_sub_cancel_left, if_pos hk, if_true]
+      · simp only [memOf, Nat.add_sub_cancel_left, ite_eq_left hk, ite_true]
       · have hne : sl.region ≠ hd.region := fun h =>
           h0 (h ▸ List.mem_map.mpr ⟨sl, hmem', rfl⟩)
-        simp only [memOf, if_neg hne]
+        simp only [memOf, ite_eq_right hne]
         exact ih hmem' hnd
 
 /-- `InputLoadedAt`-style loaded lemma, raw form: in the canonical state,

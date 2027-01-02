@@ -158,7 +158,7 @@ theorem mPartial_succ_of_lt {M S_k D : Nat} (Bk : Nat)
         ((Finset.univ : Finset (Fin Bk)).sup fun jLocal =>
           maskedScore Bk k qStart Q K scale i jLocal)
     else mPartial Bk qStart Q numKVBlocks K scale k i) = _
-  rw [dif_pos (Nat.succ_le_iff.mpr hk)]
+  rw [dite_eq_left (Nat.succ_le_iff.mpr hk)]
 
 theorem lPartial_succ_of_lt {M S_k D : Nat} (Bk : Nat)
     (qStart : Nat)
@@ -182,7 +182,7 @@ theorem lPartial_succ_of_lt {M S_k D : Nat} (Bk : Nat)
               (Ext.realSub
                 (maskedScore Bk k qStart Q K scale i jLocal) mNew)).unbotD 0))
     else lPartial Bk qStart Q numKVBlocks K scale k i) = _
-  rw [dif_pos (Nat.succ_le_iff.mpr hk)]
+  rw [dite_eq_left (Nat.succ_le_iff.mpr hk)]
 
 theorem oPartial_succ_of_lt {M S_k D : Nat} (Bk : Nat)
     (qStart : Nat)
@@ -224,7 +224,7 @@ theorem oPartial_succ_of_lt {M S_k D : Nat} (Bk : Nat)
                   0
             | none => 0))
     else oPartial Bk qStart Q numKVBlocks K V scale k idx) = _
-  rw [dif_pos (Nat.succ_le_iff.mpr hk)]
+  rw [dite_eq_left (Nat.succ_le_iff.mpr hk)]
 
 /-- Boundary score mask `offs_n < S_k` lifted to the `[M, Bk]` score tile. -/
 theorem block_score_mask_tile_eq {M Bk S_k : Nat} (k : Nat) :
@@ -523,13 +523,13 @@ theorem lFreeBoundary_eq_flat {M S_k D : Nat} (Bk : Nat)
     by_cases hLt : p.1.val * Bk + p.2.val < S_k
     · rw [FA1MathBoundary.blockIndex?_of_lt S_k Bk p.1.val p.2 hLt]
       have hLt' : j'.val < S_k := hValEq ▸ hLt
-      rw [dif_pos hLt']
+      rw [dite_eq_left hLt']
       have hFinEq : (⟨p.1.val * Bk + p.2.val, hLt⟩ : Fin S_k) =
           ⟨j'.val, hLt'⟩ := Fin.ext hValEq
       rw [hFinEq]
     · rw [FA1MathBoundary.blockIndex?_of_not_lt S_k Bk p.1.val p.2 hLt]
       have hLt' : ¬ j'.val < S_k := hValEq ▸ hLt
-      rw [dif_neg hLt']
+      rw [dite_eq_right hLt']
 
 /-- Flat-index form of the final causal-boundary output accumulator. -/
 theorem oFreeBoundary_eq_flat {M S_k D : Nat} (Bk : Nat)
@@ -573,13 +573,13 @@ theorem oFreeBoundary_eq_flat {M S_k D : Nat} (Bk : Nat)
     by_cases hLt : p.1.val * Bk + p.2.val < S_k
     · rw [FA1MathBoundary.blockIndex?_of_lt S_k Bk p.1.val p.2 hLt]
       have hLt' : j'.val < S_k := hValEq ▸ hLt
-      rw [dif_pos hLt']
+      rw [dite_eq_left hLt']
       have hFinEq : (⟨p.1.val * Bk + p.2.val, hLt⟩ : Fin S_k) =
           ⟨j'.val, hLt'⟩ := Fin.ext hValEq
       rw [hFinEq]
     · rw [FA1MathBoundary.blockIndex?_of_not_lt S_k Bk p.1.val p.2 hLt]
       have hLt' : ¬ j'.val < S_k := hValEq ▸ hLt
-      rw [dif_neg hLt']
+      rw [dite_eq_right hLt']
 
 /-- Reindex the final causal-boundary normalizer from padded loop lanes to
 the logical KV domain. Out-of-range padded lanes contribute zero. -/
@@ -629,13 +629,13 @@ theorem lFreeBoundary_final_eq_finSk_sum {M S_k D : Nat} (Bk : Nat)
     · intro j _
       have hLt : (Fin.castLE hSkLe j).val < S_k := by
         rw [Fin.val_castLE]; exact j.isLt
-      rw [dif_pos hLt]
+      rw [dite_eq_left hLt]
       simp [Fin.val_castLE]
   · refine (Finset.sum_filter_of_ne ?_).symm
     intro j' _ hNe
     by_contra hLt
     apply hNe
-    rw [dif_neg hLt]
+    rw [dite_eq_right hLt]
 
 /-- Reindex the final causal-boundary output accumulator from padded loop
 lanes to the logical KV domain. -/
@@ -686,13 +686,13 @@ theorem oFreeBoundary_final_eq_finSk_sum {M S_k D : Nat} (Bk : Nat)
     · intro j _
       have hLt : (Fin.castLE hSkLe j).val < S_k := by
         rw [Fin.val_castLE]; exact j.isLt
-      rw [dif_pos hLt]
+      rw [dite_eq_left hLt]
       simp [Fin.val_castLE]
   · refine (Finset.sum_filter_of_ne ?_).symm
     intro j' _ hNe
     by_contra hLt
     apply hNe
-    rw [dif_neg hLt]
+    rw [dite_eq_right hLt]
 
 /-- Causal-boundary m-free ratio is exactly the local-block causal attention
 spec over the logical KV domain. -/
@@ -738,8 +738,8 @@ theorem maskedScore_negInfOrFin {M S_k D : Nat} (Bk k qStart : Nat)
   | none => exact Ext.negInfOrFin_negInf
   | some j =>
       by_cases h : j.val ≤ qStart + i.val
-      · simp only [if_pos h]; exact Ext.negInfOrFin_fin _
-      · simp only [if_neg h]; exact Ext.negInfOrFin_negInf
+      · simp only [ite_eq_left h]; exact Ext.negInfOrFin_fin _
+      · simp only [ite_eq_right h]; exact Ext.negInfOrFin_negInf
 
 /-- The running max is a real number or the `-∞` seed. -/
 theorem mPartial_negInfOrFin {M S_k D : Nat} (Bk qStart : Nat)
@@ -750,10 +750,10 @@ theorem mPartial_negInfOrFin {M S_k D : Nat} (Bk qStart : Nat)
   | zero => exact Ext.negInfOrFin_negInf
   | succ k ih =>
       by_cases hk : k + 1 ≤ numKVBlocks
-      · simp only [mPartial, dif_pos hk]
+      · simp only [mPartial, dite_eq_left hk]
         exact ih.max (Ext.sup_nan_or_negInfOrFin _ _
           (fun j => maskedScore_negInfOrFin Bk k qStart Q K scale i j))
-      · simp only [mPartial, dif_neg hk]
+      · simp only [mPartial, dite_eq_right hk]
         exact ih
 
 /-- With a key in range, the running max after the first block is above `-∞`:
@@ -766,7 +766,7 @@ theorem negInf_lt_mPartial_succ {M S_k D : Nat} {Bk : Nat}
     Ext.negInf < mPartial Bk qStart Q numKVBlocks K scale (k + 1) i := by
   induction k with
   | zero =>
-      simp only [mPartial, dif_pos hk]
+      simp only [mPartial, dite_eq_left hk]
       have hLt : 0 * Bk + (⟨0, hBk⟩ : Fin Bk).val < S_k := by simpa using hSk
       have hLe : 0 * Bk + (⟨0, hBk⟩ : Fin Bk).val ≤ qStart + i.val := by simp
       have hSup := Finset.le_sup
@@ -776,7 +776,7 @@ theorem negInf_lt_mPartial_succ {M S_k D : Nat} {Bk : Nat}
       rw [maskedScore_of_lt_of_le Bk 0 qStart Q K scale i _ hLt hLe] at hSup
       exact lt_of_lt_of_le (Ext.negInf_lt_fin _) (le_max_of_le_right hSup)
   | succ k' ih =>
-      simp only [mPartial, dif_pos hk]
+      simp only [mPartial, dite_eq_left hk]
       exact lt_of_lt_of_le (ih (by omega)) (le_max_left _ _)
 
 theorem mPartial_succ_exists_coe {M S_k D : Nat} {Bk : Nat}

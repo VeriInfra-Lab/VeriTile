@@ -33,7 +33,7 @@ theorem firstValue_eq_some {α : Type*} {f : Nat → Option α}
     · cases h
   · rintro ⟨n, h⟩
     have ex : ∃ n, (f n).isSome := ⟨n, by simp [h]⟩
-    rw [dif_pos ex]
+    rw [dite_eq_left ex]
     obtain ⟨w, hw⟩ := Option.isSome_iff_exists.mp (Nat.find_spec ex)
     have h1 := up _ n _ hw
     have h2 := up _ (Nat.find ex) _ h
@@ -50,10 +50,10 @@ theorem firstValue_rel {α β : Type*} {f : Nat → Option α} {g : Nat → Opti
   unfold firstValue
   by_cases ex : ∃ n, (f n).isSome
   · have ex' : ∃ n, (g n).isSome := ex.imp fun n => (hiff n).mp
-    rw [dif_pos ex, dif_pos ex', Nat.find_congr' (hp := ex) (hq := ex') (fun {n} => hiff n)]
+    rw [dite_eq_left ex, dite_eq_left ex', Nat.find_congr' (hp := ex) (hq := ex') (fun {n} => hiff n)]
     exact h _
   · have ex' : ¬ ∃ n, (g n).isSome := fun ⟨n, hn⟩ => ex ⟨n, (hiff n).mpr hn⟩
-    rw [dif_neg ex, dif_neg ex']
+    rw [dite_eq_right ex, dite_eq_right ex']
     exact h0
 
 theorem firstValue_map {α β : Type*} (f : Nat → Option α) (g : α → β) :

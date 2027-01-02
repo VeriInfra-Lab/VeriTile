@@ -43,7 +43,7 @@ theorem foldl_atomicAddAt_pid {α : Type}
   | cons hd tl ih =>
       rw [List.foldl_cons]
       by_cases hactive : active hd = true
-      · simp only [hactive, if_true]
+      · simp only [hactive, ite_true]
         rw [ih]
         simp
       · have hfalse : active hd = false := by
@@ -77,7 +77,7 @@ theorem foldl_atomicAddAt_regs {α : Type}
   | cons hd tl ih =>
       rw [List.foldl_cons]
       by_cases hactive : active hd = true
-      · simp only [hactive, if_true]
+      · simp only [hactive, ite_true]
         rw [ih]
         simp
       · have hfalse : active hd = false := by

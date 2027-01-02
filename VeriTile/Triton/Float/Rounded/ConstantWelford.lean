@@ -125,8 +125,8 @@ theorem loop_complete (stride idx remaining : Nat) (s : State Ext) (h : OneReady
     have eq : idx+rem.succ=idx+1+rem := by omega
     have lt' : idx < idx+1+rem := by omega
     refine ⟨t,?_,?_,eq.symm ▸ ht,mt.trans mu⟩
-    · rw [loop];simp only [lt,lt',if_true,ru,bind,Option.bind_some,eq];exact rt
-    · rw [Safety.loopSafe_unfold];simp only [lt,lt',if_true,ru,eq]
+    · rw [loop];simp only [lt,lt',ite_true,ru,bind,Option.bind_some,eq];exact rt
+    · rw [Safety.loopSafe_unfold];simp only [lt,lt',ite_true,ru,eq]
       exact ⟨step_safe stride idx s h bounds (by omega),st⟩
 
 #axiomsClean initial_run

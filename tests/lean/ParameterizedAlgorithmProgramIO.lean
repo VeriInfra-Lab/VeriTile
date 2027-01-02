@@ -63,7 +63,7 @@ def frames (s : BlockState) (bump : Nat)
     swap_runs _ bump bound,by
       intro r off outside
       change s.mem r off=(if r="x" ∧ off=idx.toPids 0 then _ else s.mem r off)
-      rw [if_neg outside]⟩
+      rw [ite_eq_right outside]⟩
 
 theorem frames_disjoint (s : BlockState) (bump : Nat)
     (bound : s.regs .nat [] "bump"=some (Tile.scalar bump)) :

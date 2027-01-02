@@ -78,7 +78,7 @@ theorem runtime_grid_formula (out : Region .int) (s : BlockState) (gx gy : Nat)
       have h := ho (0 : Fin 1) (0 : Fin 1) trivial
       simp only [io] at h
       simp only [BlockState.writeMemTyped]
-      rw [if_neg (by intro he; rcases h with hr | ha; exact hr he.1; exact ha he.2)]
+      rw [ite_eq_right (by intro he; rcases h with hr | ha; exact hr he.1; exact ha he.2)]
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

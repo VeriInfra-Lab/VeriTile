@@ -442,10 +442,10 @@ theorem mScoreBlockPartial_negInfOrFin {M Bk numKVBlocks : Nat}
   | zero => exact Ext.negInfOrFin_negInf
   | succ k ih =>
       by_cases h : k + 1 ≤ numKVBlocks
-      · simp only [mScoreBlockPartial, dif_pos h]
+      · simp only [mScoreBlockPartial, dite_eq_left h]
         exact ih.max (Ext.sup_nan_or_negInfOrFin _ _
           (fun j => scoreLane_negInfOrFin visible score i _))
-      · simp only [mScoreBlockPartial, dif_neg h]
+      · simp only [mScoreBlockPartial, dite_eq_right h]
         exact ih
 
 noncomputable def alphaScoreBlockPartial {M Bk numKVBlocks : Nat}
@@ -504,7 +504,7 @@ theorem mScoreBlockPartial_succ_of_lt {M Bk numKVBlocks : Nat}
           scoreLane visible score i
             (scoreBlockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) jLocal)) := by
   conv_lhs => rw [mScoreBlockPartial]
-  rw [dif_pos (Nat.succ_le_iff.mpr hk)]
+  rw [dite_eq_left (Nat.succ_le_iff.mpr hk)]
 
 theorem mScoreBlockPartial_succ {M Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
@@ -516,7 +516,7 @@ theorem mScoreBlockPartial_succ {M Bk numKVBlocks : Nat}
           scoreLane visible score i
             (scoreBlockIndex Bk numKVBlocks k hk jLocal)) := by
   conv_lhs => rw [mScoreBlockPartial]
-  rw [dif_pos hk]
+  rw [dite_eq_left hk]
 
 /-- Every query row sees at least one key of the first key block.
 
@@ -573,7 +573,7 @@ theorem lScoreBlockPartial_succ_of_lt {M Bk numKVBlocks : Nat}
               (scoreBlockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) jLocal))
             (mScoreBlockPartial visible score (k + 1) i))).unbotD 0) := by
   conv_lhs => rw [lScoreBlockPartial]
-  rw [dif_pos (Nat.succ_le_iff.mpr hk)]
+  rw [dite_eq_left (Nat.succ_le_iff.mpr hk)]
 
 theorem lScoreBlockPartial_succ {M Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
@@ -589,7 +589,7 @@ theorem lScoreBlockPartial_succ {M Bk numKVBlocks : Nat}
               (scoreBlockIndex Bk numKVBlocks k hk jLocal))
             (mScoreBlockPartial visible score (k + 1) i))).unbotD 0) := by
   conv_lhs => rw [lScoreBlockPartial]
-  rw [dif_pos hk]
+  rw [dite_eq_left hk]
 
 theorem oScoreBlockPartial_succ_of_lt {M D Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
@@ -607,7 +607,7 @@ theorem oScoreBlockPartial_succ_of_lt {M D Bk numKVBlocks : Nat}
             (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0 *
           V (j, idx.2.1, PUnit.unit)) := by
   conv_lhs => rw [oScoreBlockPartial]
-  rw [dif_pos (Nat.succ_le_iff.mpr hk)]
+  rw [dite_eq_left (Nat.succ_le_iff.mpr hk)]
 
 theorem oScoreBlockPartial_succ {M D Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
@@ -625,7 +625,7 @@ theorem oScoreBlockPartial_succ {M D Bk numKVBlocks : Nat}
             (mScoreBlockPartial visible score (k + 1) idx.1))).unbotD 0 *
           V (j, idx.2.1, PUnit.unit)) := by
   conv_lhs => rw [oScoreBlockPartial]
-  rw [dif_pos hk]
+  rw [dite_eq_left hk]
 
 theorem lScoreBlockFree_eq_zero_of_mScoreBlockPartial_eq_bot {M Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)
@@ -1585,7 +1585,7 @@ theorem softcapAlibiScoreBlockTile_eq {M D Bk numKVBlocks : Nat}
   simp only [softcapScoreTile, Tile.bop, Tile.scalar, Tile.uop,
     Broadcast.leftIndex, Broadcast.rightIndex, Ext.realMul_coe_coe,
     Ext.realDiv_coe_coe _ _ hc, Ext.realTanh_coe, scoreBlockLane, scoreLane,
-    allVisible, softcapScore, if_true]
+    allVisible, softcapScore, ite_true]
 
 theorem alibiSlidingSoftcapScoreBlockTile_eq {M D Bk numKVBlocks : Nat}
     (qStart window : Nat) (slope softcap : ℝ)

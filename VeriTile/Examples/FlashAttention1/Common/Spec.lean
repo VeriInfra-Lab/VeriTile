@@ -260,13 +260,13 @@ theorem sum_padHeadD_eq {D Bd : Nat} (hDLe : D ≤ Bd) (f : Fin D → ℝ) :
     · intro d _
       have hLt : (Fin.castLE hDLe d).val < D := by
         rw [Fin.val_castLE]; exact d.isLt
-      rw [dif_pos hLt]
+      rw [dite_eq_left hLt]
       congr 1
   · refine (Finset.sum_filter_of_ne ?_).symm
     intro d _ hNe
     by_contra hLt
     apply hNe
-    rw [dif_neg hLt]
+    rw [dite_eq_right hLt]
 
 /-- Reinterpret the `(b, h)` plane of a 4D `[B, H, S, D]` tensor as a
 flat `[Bk * numKVBlocks, D]` view, given `Bk * numKVBlocks = S`. The K

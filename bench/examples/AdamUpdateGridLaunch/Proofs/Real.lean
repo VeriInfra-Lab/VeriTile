@@ -56,7 +56,7 @@ theorem update_fn_kernel_exp_avg_correct
           p_ptr _ _ _ _ _ _ _ hRegions]
     by_cases hi : s.pids 0 * BLOCK_SIZE + i.val < n_elements
     · obtain ⟨hm, hg⟩ := hin hi
-      simp only [hi, if_true, TiledOptimizer.lionMomentum,
+      simp only [hi, ite_true, TiledOptimizer.lionMomentum,
         linearOffset, BlockState.pid_eq, hm, hg]
       simp [Ext.realSub, Ext.realMul, Ext.realAdd]
       ring
@@ -98,7 +98,7 @@ theorem update_fn_kernel_p_correct
     · -- The realized masked `p` store equals the Lion parameter-update oracle.
       obtain ⟨hp', hm, hg⟩ := hin hi
       unfold TiledOptimizer.lionParam TiledOptimizer.lionUpdateDir
-      simp only [linearOffset, hi, if_true, BlockState.pid_eq, hp', hm, hg]
+      simp only [linearOffset, hi, ite_true, BlockState.pid_eq, hp', hm, hg]
       have heq : (m - g) * beta1 + g = beta1 * m + (1 - beta1) * g := by ring
       simp only [show (1.0 : ℝ) = 1 by norm_num, show (0.0 : ℝ) = 0 by norm_num,
         Ext.some_eq_coe, ← Ext.coe_mul, ← Ext.coe_add,
@@ -287,7 +287,7 @@ theorem update_fn_kernel_grid_merged_correct
     (hLaunch.frames owner).final (fun h => hRegions h.symm)
     (hLaunch.frames owner).h_exec lane (E k) (G k)
   rw [hoff] at hPcorr hEcorr
-  simp only [hread, if_pos hk] at hPcorr hEcorr
+  simp only [hread, ite_eq_left hk] at hPcorr hEcorr
   replace hPcorr := hPcorr (fun hk' => ⟨hP k hk', hE k hk', hG k hk'⟩)
   replace hEcorr := hEcorr (fun hk' => ⟨hE k hk', hG k hk'⟩)
   constructor
@@ -476,17 +476,17 @@ theorem update_fn_kernel_launchCorrect
   · intro k addr hwrite
     dsimp only at hwrite
     by_cases hk : k < n_elements
-    · rw [if_pos hk, Option.some.injEq] at hwrite
+    · rw [ite_eq_left hk, Option.some.injEq] at hwrite
       subst hwrite
       exact (hcorrect k hk).1
-    · rw [if_neg hk] at hwrite; exact absurd hwrite (by simp)
+    · rw [ite_eq_right hk] at hwrite; exact absurd hwrite (by simp)
   · intro k addr hwrite
     dsimp only at hwrite
     by_cases hk : k < n_elements
-    · rw [if_pos hk, Option.some.injEq] at hwrite
+    · rw [ite_eq_left hk, Option.some.injEq] at hwrite
       subst hwrite
       exact (hcorrect k hk).2
-    · rw [if_neg hk] at hwrite; exact absurd hwrite (by simp)
+    · rw [ite_eq_right hk] at hwrite; exact absurd hwrite (by simp)
 
 open scoped VeriTile.Triton.MaskedKernelIO₃ₓ₂
 
@@ -601,13 +601,13 @@ theorem update_fn_kernel_region_run
     have h := update_fn_kernel_p_correct (hBlock := hBlock) (hBlock' := hBlock') ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩
       lr wd beta1 beta2 n B s₀ s1 hne hs1 j (xs j) (zs j) (ys j)
     rw [show linearOffset s₀ B j = s₀.pid * B + j.val from rfl] at h
-    rw [h (fun hj' => ⟨hx j hj', hz j hj', hy j hj'⟩), if_pos hj]
+    rw [h (fun hj' => ⟨hx j hj', hz j hj', hy j hj'⟩), ite_eq_left hj]
   · -- exp_avg window: the in-place momentum update realizes `lionMomentum`.
     intro j hj
     have h := update_fn_kernel_exp_avg_correct (hBlock := hBlock) (hBlock' := hBlock') ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩
       lr wd beta1 beta2 n B s₀ s1 (fun hc => hne hc.symm) hs1 j (zs j) (ys j)
     rw [show linearOffset s₀ B j = s₀.pid * B + j.val from rfl] at h
-    rw [h (fun hj' => ⟨hz j hj', hy j hj'⟩), if_pos hj]
+    rw [h (fun hj' => ⟨hz j hj', hy j hj'⟩), ite_eq_left hj]
   · -- frame off the two active output windows.
     intro r o h1 h2
     exact adamWritesFP_frame_cell (hBlock := hBlock) (hBlock' := hBlock') ⟨"p"⟩ ⟨"grad"⟩ ⟨"exp_avg"⟩

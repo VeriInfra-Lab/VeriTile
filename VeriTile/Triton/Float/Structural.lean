@@ -381,7 +381,7 @@ def write {α : Type} (s : State α) (r : RegionName) (o : Nat) (v : Cell α) : 
     (v : Cell α) (h : r' ≠ r ∨ o' ≠ o) :
     (s.write r o v).mem r' o' = s.mem r' o' := by
   simp only [write]
-  rw [if_neg (by tauto)]
+  rw [ite_eq_right (by tauto)]
 
 
 /-- Storing a tile changes memory only; later stores still read the same
@@ -1498,11 +1498,11 @@ theorem whileAux_succ {α : Type} [Inhabited α] (M : Algebra α) (cond : Op .bo
       refine Option.bind_eq_some_iff.mpr ⟨c, hc, ?_⟩
       split at h
       · rename_i hb
-        rw [if_pos hb]
+        rw [ite_eq_left hb]
         obtain ⟨u, hu, h⟩ := Option.bind_eq_some_iff.mp h
         exact Option.bind_eq_some_iff.mpr ⟨u, hu, whileAux_succ M cond body n u t h⟩
       · rename_i hb
-        rw [if_neg hb]
+        rw [ite_eq_right hb]
         exact h
 
 /-- A `while` loop ends in `t` exactly when it does so within some number of

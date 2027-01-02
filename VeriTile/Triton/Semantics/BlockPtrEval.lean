@@ -147,10 +147,10 @@ theorem load_blockPtr_none_real {shape : TileShape}
             ((ptrs.data i).address (TileShape.indexToList shape i)).toNat)⟩ := by
   have hv : ptrs.blockLanesValid [] (fun _ => true) = true :=
     (Tile.blockLanesValid_iff _ _ _).2 fun i _ _ => hvalid i
-  simp only [evalOp, hp, Option.bind_eq_bind, Option.bind_some, Option.pure_def, hv, if_true]
+  simp only [evalOp, hp, Option.bind_eq_bind, Option.bind_some, Option.pure_def, hv, ite_true]
   refine congrArg some ?_
   ext i
-  simp only [BlockPtr.inBounds_nil_checkedAxes, if_true, BlockState.readMemValue_real]
+  simp only [BlockPtr.inBounds_nil_checkedAxes, ite_true, BlockState.readMemValue_real]
 
 /-- A no-boundary-check block-ptr load with a lane before the tensor has no
 value. -/

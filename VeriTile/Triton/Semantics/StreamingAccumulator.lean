@@ -285,7 +285,7 @@ theorem mPartial_negInf_or_fin {M D : Nat} {Bk : Nat}
   | zero => exact Or.inl rfl
   | succ k ih =>
       by_cases hk : k + 1 ≤ numKVBlocks
-      · simp only [mPartial, dif_pos hk]
+      · simp only [mPartial, dite_eq_left hk]
         by_cases hBk : (Finset.univ : Finset (Fin Bk)).Nonempty
         · rw [← Finset.sup'_eq_sup hBk, Ext.sup'_coe]
           rcases ih with h | ⟨r, h⟩
@@ -294,7 +294,7 @@ theorem mPartial_negInf_or_fin {M D : Nat} {Bk : Nat}
         · rw [Finset.not_nonempty_iff_eq_empty.mp hBk, Finset.sup_empty, Ext.bot_eq,
             Ext.max_nan_right]
           exact ih
-      · simp only [mPartial, dif_neg hk]
+      · simp only [mPartial, dite_eq_right hk]
         exact ih
 
 /-- A running max that is not the `-∞` seed is a real number. -/

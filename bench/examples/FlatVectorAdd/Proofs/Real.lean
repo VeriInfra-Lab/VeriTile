@@ -70,12 +70,12 @@ private theorem foldl_store_preserve_cell {α : Type} {region : RegionName}
   | cons hd tl ih =>
       rw [List.foldl_cons]
       by_cases hP : P hd
-      · rw [if_pos hP,
+      · rw [ite_eq_left hP,
           ih _ (fun k hk => hnot k (List.mem_cons_of_mem hd hk)),
           BlockState.writeMem_mem]
-        exact if_neg (fun hc =>
+        exact ite_eq_right (fun hc =>
           hnot hd List.mem_cons_self hP ⟨hc.1.symm, hc.2.symm⟩)
-      · rw [if_neg hP]
+      · rw [ite_eq_right hP]
         exact ih _ (fun k hk => hnot k (List.mem_cons_of_mem hd hk))
 
 set_option maxHeartbeats 1600000 in

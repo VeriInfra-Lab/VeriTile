@@ -126,7 +126,7 @@ def swapFrames (s : BlockState) : Kernel.GridFrames swapSource.kernel.toAlgKerne
     swap_runs _,by
       intro r o outside
       change s.mem r o=(if r="x" ∧ o=idx.toPids 0 then _ else s.mem r o)
-      rw [if_neg outside]⟩
+      rw [ite_eq_right outside]⟩
 
 theorem swap_disjoint (s : BlockState) : Kernel.GridWritesDisjoint (swapFrames s) := by
   intro a b distinct addr ha hb

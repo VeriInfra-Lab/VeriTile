@@ -85,7 +85,7 @@ theorem direct_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1
     exact Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty
   · intro r o hmiss
     rw [BlockState.writeMem_mem]
-    apply if_neg
+    apply ite_eq_right
     rintro ⟨rfl, rfl⟩
     rcases hmiss with h | h
     · exact h rfl
@@ -179,7 +179,7 @@ theorem candidate_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B �
       exact congrArg Ext.fin (hs _)
   · intro r o hmiss
     rw [BlockState.writeMem_mem]
-    apply if_neg
+    apply ite_eq_right
     rintro ⟨rfl, rfl⟩
     rcases hmiss with h | h
     · exact h rfl

@@ -105,7 +105,7 @@ theorem nearestIn_small (f : Format) (x : ℝ) (hlo : 1 / 2 ≤ |x|) (hx : |x| �
       calc (4 : ℝ) = (2 : ℝ) ^ (2 : ℤ) := by norm_num
         _ < _ := zpow_lt_zpow_right₀ (by norm_num) (by omega)
     linarith
-  simp only [nearestIn, q, lt, if_true]
+  simp only [nearestIn, q, lt, ite_true]
 
 
 /-- Zero is kept by every format. -/
@@ -122,7 +122,7 @@ theorem nearestIn_rep (f : Format) (hp : 1 ≤ f.prec) (z k : ℤ) (hz : |z| ≤
     (inside : |(z : ℝ) * (2 : ℝ) ^ k| < (2 : ℝ) ^ (f.emax + 1)) :
     nearestIn f ((z : ℝ) * (2 : ℝ) ^ k) = .fin ((z : ℝ) * (2 : ℝ) ^ k) := by
   have q := roundQ_of_int_mul (p := f.prec) hp f.jmin z k hz hk
-  simp only [nearestIn, q, inside, if_true]
+  simp only [nearestIn, q, inside, ite_true]
 
 theorem log_half {x : ℝ} (h1 : 1 / 2 ≤ x) (h2 : x < 1) : Int.log 2 |x| = -1 := by
   have pos : 0 < x := by linarith
@@ -164,7 +164,7 @@ theorem nearestIn_mid (f : Format) (x : ℝ) (lo : (2 : ℝ) ^ (-100 : ℤ) ≤ 
       zpow_lt_zpow_right₀ (by norm_num) (by omega)
     have two : (2 : ℝ) * (2 : ℝ) ^ (100 : ℤ) = (2 : ℝ) ^ (101 : ℤ) := by norm_num
     linarith
-  simp only [nearestIn, q, lt, if_true]
+  simp only [nearestIn, q, lt, ite_true]
 
 /-- A finite value within given bounds. -/
 def In (lo hi : ℝ) (v : Ext) : Prop := ∃ y, v = .fin y ∧ lo ≤ y ∧ y ≤ hi

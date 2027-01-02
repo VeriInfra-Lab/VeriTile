@@ -107,12 +107,12 @@ private theorem recurrence_value : recurrence M xs 4 = (.fin 2,.fin (e1*(e1+1)+1
     change (back.negInf,back.literal (some .fp32) .real 0)=_
     rw [Single.back_literal]; rfl
   have h1 : recurrence M xs 1 = (.fin 0,.fin 1) := by
-    rw [recurrence,dif_pos (by decide),h0]; simpa [xs] using step0
+    rw [recurrence,dite_eq_left (by decide),h0]; simpa [xs] using step0
   have h2 : recurrence M xs 2 = (.fin 1,.fin (e1+1)) := by
-    rw [recurrence,dif_pos (by decide),h1]; simpa [xs] using step1
+    rw [recurrence,dite_eq_left (by decide),h1]; simpa [xs] using step1
   have h3 : recurrence M xs 3 = (.fin 2,.fin (e1*(e1+1)+1)) := by
-    rw [recurrence,dif_pos (by decide),h2]; simpa [xs] using step2
-  rw [recurrence,dif_pos (by decide),h3];simpa [xs] using step3
+    rw [recurrence,dite_eq_left (by decide),h2]; simpa [xs] using step2
+  rw [recurrence,dite_eq_left (by decide),h3];simpa [xs] using step3
 
 private theorem batch_max : maximum M xs = .fin 2 := by
   change pickFold Ext.maxNum .negInf ((List.finRange 4).map xs)=_
