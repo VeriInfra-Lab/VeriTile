@@ -771,10 +771,9 @@ theorem block_scores_tile_eq {M D Bk N : Nat}
   have hIdx : (StreamingAccumulator.blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j).val
             = n * Bk + j.val := by simp [StreamingAccumulator.blockIndex]
   by_cases h_mask : n * Bk + j.val ≤ qb * M + i.val
-  · rw [decide_eq_true h_mask]
-    simp only [if_true]
+  · erw [ite_eq_left (decide_eq_true h_mask)]
     rw [maskedScore_of_le (qb * M) Q K scale i _ (by rw [hIdx]; exact h_mask)]
-  · rw [decide_eq_false h_mask]
+  · erw [ite_eq_right (mt of_decide_eq_true h_mask)]
     show Ext.negInf = maskedScore (qb * M) Q K scale i
         (StreamingAccumulator.blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j)
     rw [maskedScore_of_not_le (qb * M) Q K scale i _ (by rw [hIdx]; exact h_mask)]
@@ -798,7 +797,7 @@ theorem block_mBlock_tile_eq {M D Bk N : Nat} (hBk : 0 < Bk)
   simp [Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
     TileShape.insertAxisIndex, hBk]
   funext idx
-  rw [Finset.sup'_eq_sup]
+  exact Finset.sup'_eq_sup _ _
 
 /-- Combining the running max `m_i` with the per-block max `m_block`
 yields the next-iteration `mPartial`. This is `mPartial_succ_of_lt` at

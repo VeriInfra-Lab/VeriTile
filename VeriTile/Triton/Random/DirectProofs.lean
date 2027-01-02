@@ -23,7 +23,7 @@ theorem philox_succ (n : Nat) (counter : Counter) (key : Key) :
 @[simp] theorem zero_rounds {s : Shapes} (v : Words s) (key : Key) :
     run (.done : Plan s 0 s) v key = v := rfl
 
-def sameShapes (shape : TileShape) : Shapes := ⟨shape, shape, shape, shape⟩
+@[implicit_reducible] def sameShapes (shape : TileShape) : Shapes := ⟨shape, shape, shape, shape⟩
 
 def selfBroadcast : (shape : TileShape) → Broadcast shape shape shape
   | [] => .nil
@@ -98,7 +98,7 @@ theorem samePlan_pointwise {shape : TileShape} (n : Nat)
 /-- The actual uniform source has a scalar high counter and three tiles.
 Its first round broadcasts the high counter; subsequent rounds keep the tile
 shape. The zero-round source profile still has a scalar second result. -/
-def uniformInputShapes (shape : TileShape) : Shapes := ⟨shape, [], shape, shape⟩
+@[implicit_reducible] def uniformInputShapes (shape : TileShape) : Shapes := ⟨shape, [], shape, shape⟩
 
 def uniformInput {shape : TileShape} (c0 c2 c3 : TileIndex shape → Word) (c1 : Word) :
     Words (uniformInputShapes shape) :=

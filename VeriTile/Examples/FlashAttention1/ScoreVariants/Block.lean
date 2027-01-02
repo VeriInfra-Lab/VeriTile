@@ -1107,7 +1107,7 @@ theorem score_block_mBlock_reduceMax_eq {M Bk numKVBlocks : Nat}
   simp [Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
     TileShape.insertAxisIndex, hBk, scoreBlockLane]
   funext idx
-  rw [Finset.sup'_eq_sup]
+  exact Finset.sup'_eq_sup _ _
 
 theorem score_block_mBlock_sup'_tile_eq {M Bk numKVBlocks : Nat}
     (hU : (Finset.univ : Finset (Fin Bk)).Nonempty)
@@ -1375,6 +1375,7 @@ theorem slidingVisibleBlock_tile_eq {M Bk numKVBlocks : Nat}
     Broadcast.rightIndex, ComparableDType.lt]
   unfold visibleBlock slidingVisible scoreBlockIndex
   simp [StreamingAccumulator.blockIndex]
+  rfl
 
 theorem alibiScoreBlock_tile_eq {M D Bk numKVBlocks : Nat}
     (qStart : Nat) (slope : ℝ)

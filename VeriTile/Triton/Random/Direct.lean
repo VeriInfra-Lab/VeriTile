@@ -22,7 +22,7 @@ structure Shapes where
   c3 : TileShape
   deriving Repr, DecidableEq
 
-def Shapes.at (s : Shapes) : Field → TileShape
+@[implicit_reducible] def Shapes.at (s : Shapes) : Field → TileShape
   | .c0 => s.c0
   | .c1 => s.c1
   | .c2 => s.c2

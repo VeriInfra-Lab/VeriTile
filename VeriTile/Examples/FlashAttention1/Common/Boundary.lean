@@ -421,9 +421,9 @@ theorem block_scores_tile_eq {M S_k D Bk : Nat}
   cases u
   simp only [Tile.select_data, Tile.ofReal_data]
   by_cases h : k * Bk + j.val < S_k
-  · rw [decide_eq_true h]
+  · erw [ite_eq_left (decide_eq_true h)]
     simp [h, maskedScore_of_lt, blockIndex?_of_lt]
-  · rw [decide_eq_false h]
+  · erw [ite_eq_right (mt of_decide_eq_true h)]
     simp [h, maskedScore_of_not_lt]
 
 /-- Row-max of the boundary-masked scores tile. -/
@@ -440,7 +440,7 @@ theorem block_mBlock_tile_eq {M S_k D Bk : Nat} (hBk : 0 < Bk)
   simp [Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
     TileShape.insertAxisIndex, hBk]
   funext idx
-  rw [Finset.sup'_eq_sup]
+  exact Finset.sup'_eq_sup _ _
 
 /-- Boundary loop-local `l_new` expression realizes the masked streaming
 `lPartial` recurrence. -/

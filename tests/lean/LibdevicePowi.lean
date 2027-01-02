@@ -122,6 +122,7 @@ example : (run (model.withDefaultPrecision .fp32) source32.surfaceBody initial).
   simp [source32, ComputeKernel.surfaceBody, run, step, evalExpr, evalComputeOp,
     evalOp_unfold, model, initial, Algebra.withDefaultPrecision, resolvePrecision,
     State.setReg, bop, ofFloat, toFloat]
+  rfl
 
 end Backend
 

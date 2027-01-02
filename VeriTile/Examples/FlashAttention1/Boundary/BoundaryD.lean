@@ -622,7 +622,7 @@ theorem fa1_step_strided_boundaryD
     erw [h_offsN_s3, h_offsD_s3]
     simpa [Option.bind, offsN, Tile.bop, Tile.cop, Tile.expandDim,
       TileShape.dropInsertedIndex, NumericDType.add, NumericDType.mul,
-      ComparableDType.lt] using congrArg some h_kvSeqMask_raw
+      ComparableDType.lt] using! congrArg some h_kvSeqMask_raw
   have h_kvDMask_eval :
       evalOp
         (Op.lt ComparableDType.int Broadcast.scalarR
@@ -634,7 +634,7 @@ theorem fa1_step_strided_boundaryD
     erw [h_offsN_s4, h_offsD_s4]
     simpa [evalOp, Option.bind, offsN, Tile.bop, Tile.cop, Tile.expandDim,
       TileShape.dropInsertedIndex, NumericDType.add, NumericDType.mul,
-      ComparableDType.lt] using congrArg some h_kvDMask_raw
+      ComparableDType.lt] using! congrArg some h_kvDMask_raw
   have h_kvMask_eval :
       evalOp
         (Op.boolAnd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
@@ -844,7 +844,7 @@ theorem fa1_step_strided_boundaryD
           (fun j => scores.data (idx.1, j, PUnit.unit))
           = Finset.univ.sup
               (fun j => FA1MathBoundary.maskedScore Bk k Qp Kp scale idx.1 j)
-      rw [Finset.sup'_eq_sup]
+      erw [Finset.sup'_eq_sup]
       apply Finset.sup_congr rfl
       intro j _
       exact h_score_per_j idx.1 j
@@ -864,7 +864,7 @@ theorem fa1_step_strided_boundaryD
             (fun j => scores.data (idx.1, j, PUnit.unit))
             = Finset.univ.sup
                 (fun j => FA1MathBoundary.maskedScore Bk k Qp Kp scale idx.1 j)
-        rw [Finset.sup'_eq_sup]
+        erw [Finset.sup'_eq_sup]
         apply Finset.sup_congr rfl
         intro j _
         exact h_score_per_j idx.1 j
@@ -911,7 +911,7 @@ theorem fa1_step_strided_boundaryD
             (fun j => scores.data (idx.1, j, PUnit.unit))
             = Finset.univ.sup
                 (fun j => FA1MathBoundary.maskedScore Bk k Qp Kp scale idx.1 j)
-        rw [Finset.sup'_eq_sup]
+        erw [Finset.sup'_eq_sup]
         apply Finset.sup_congr rfl
         intro j _
         exact h_score_per_j idx.1 j
@@ -1600,7 +1600,7 @@ theorem fa1_step_strided_causal_boundaryD
     erw [h_offsN_s3, h_offsD_s3]
     simpa [Option.bind, offsN, Tile.bop, Tile.cop, Tile.expandDim,
       TileShape.dropInsertedIndex, NumericDType.add, NumericDType.mul,
-      ComparableDType.lt] using congrArg some h_kvSeqMask_raw
+      ComparableDType.lt] using! congrArg some h_kvSeqMask_raw
   have h_kvDMask_eval :
       evalOp
         (Op.lt ComparableDType.int Broadcast.scalarR
@@ -1612,7 +1612,7 @@ theorem fa1_step_strided_causal_boundaryD
     erw [h_offsN_s4, h_offsD_s4]
     simpa [evalOp, Option.bind, offsN, Tile.bop, Tile.cop, Tile.expandDim,
       TileShape.dropInsertedIndex, NumericDType.add, NumericDType.mul,
-      ComparableDType.lt] using congrArg some h_kvDMask_raw
+      ComparableDType.lt] using! congrArg some h_kvDMask_raw
   have h_kvMask_eval :
       evalOp
         (Op.boolAnd (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
@@ -1961,7 +1961,7 @@ theorem fa1_step_strided_causal_boundaryD
           (fun j => scores.data (idx.1, j, PUnit.unit))
           = Finset.univ.sup
               (fun j => FA1MathCausalBoundary.maskedScore Bk k qStart Qp Kp scale idx.1 j)
-      rw [Finset.sup'_eq_sup]
+      erw [Finset.sup'_eq_sup]
       apply Finset.sup_congr rfl
       intro j _
       exact h_score_per_j idx.1 j
@@ -1981,7 +1981,7 @@ theorem fa1_step_strided_causal_boundaryD
             (fun j => scores.data (idx.1, j, PUnit.unit))
             = Finset.univ.sup
                 (fun j => FA1MathCausalBoundary.maskedScore Bk k qStart Qp Kp scale idx.1 j)
-        rw [Finset.sup'_eq_sup]
+        erw [Finset.sup'_eq_sup]
         apply Finset.sup_congr rfl
         intro j _
         exact h_score_per_j idx.1 j
@@ -2029,7 +2029,7 @@ theorem fa1_step_strided_causal_boundaryD
             (fun j => scores.data (idx.1, j, PUnit.unit))
             = Finset.univ.sup
                 (fun j => FA1MathCausalBoundary.maskedScore Bk k qStart Qp Kp scale idx.1 j)
-        rw [Finset.sup'_eq_sup]
+        erw [Finset.sup'_eq_sup]
         apply Finset.sup_congr rfl
         intro j _
         exact h_score_per_j idx.1 j

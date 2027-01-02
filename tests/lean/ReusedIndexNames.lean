@@ -25,8 +25,8 @@ def simplest (L : RegionName) : ComputeKernel := triton (L : *i64) {
 
 example (s : BlockState) :
     ∃ t, exec (simplest "L").toAlgKernel s = some t ∧ t.readMemValue .int "L" 1 = 7 ∧ t.readMemValue .int "L" 5 = 1 ∧ t.mem "L" 0 = s.mem "L" 0 := by
-  simp [simplest, exec, stepStmts, stepStmt, evalOp, NumericDType.add, NumericDType.sub, MemCell.of,
-    BlockState.readMemValue, BlockState.readMemTyped, BlockState.writeMemTyped, MemCell.readAs]
+  simp [simplest, exec, stepStmts, stepStmt, evalOp, NumericDType.add, NumericDType.sub,
+    BlockState.readMemValue, BlockState.readMemTyped, BlockState.writeMemTyped]
 
 /-- Without an iteration of the inner loop, `h` is the index of the outer one. -/
 def maybeEmpty (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
@@ -38,13 +38,13 @@ def maybeEmpty (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
 
 example (s : BlockState) :
     ∃ t, exec (maybeEmpty "L" 0).toAlgKernel s = some t ∧ t.readMemValue .int "L" 0 = 7 ∧ t.readMemValue .int "L" 1 = 7 := by
-  simp [maybeEmpty, exec, stepStmts, stepStmt, evalOp, NumericDType.add, NumericDType.sub, MemCell.of,
-    BlockState.readMemValue, BlockState.readMemTyped, BlockState.writeMemTyped, MemCell.readAs]
+  simp [maybeEmpty, exec, stepStmts, stepStmt, evalOp, NumericDType.add, NumericDType.sub,
+    BlockState.readMemValue, BlockState.readMemTyped, BlockState.writeMemTyped]
 
 example (s : BlockState) :
     ∃ t, exec (maybeEmpty "L" 2).toAlgKernel s = some t ∧ t.readMemValue .int "L" 1 = 7 ∧ t.mem "L" 0 = s.mem "L" 0 := by
-  simp [maybeEmpty, exec, stepStmts, stepStmt, evalOp, NumericDType.add, NumericDType.sub, MemCell.of,
-    BlockState.readMemValue, BlockState.readMemTyped, BlockState.writeMemTyped, MemCell.readAs]
+  simp [maybeEmpty, exec, stepStmts, stepStmt, evalOp, NumericDType.add, NumericDType.sub,
+    BlockState.readMemValue, BlockState.readMemTyped, BlockState.writeMemTyped]
 
 /-- The inner loop has the number of the outer one as its end. -/
 def ownEnd (L : RegionName) : ComputeKernel := triton (L : *i64) {
@@ -56,8 +56,8 @@ def ownEnd (L : RegionName) : ComputeKernel := triton (L : *i64) {
 
 example (s : BlockState) :
     ∃ t, exec (ownEnd "L").toAlgKernel s = some t ∧ t.readMemValue .int "L" 0 = 7 ∧ t.mem "L" 1 = s.mem "L" 1 := by
-  simp [ownEnd, exec, stepStmts, stepStmt, evalOp, NumericDType.add, NumericDType.sub, MemCell.of,
-    BlockState.readMemValue, BlockState.readMemTyped, BlockState.writeMemTyped, MemCell.readAs]
+  simp [ownEnd, exec, stepStmts, stepStmt, evalOp, NumericDType.add, NumericDType.sub,
+    BlockState.readMemValue, BlockState.readMemTyped, BlockState.writeMemTyped]
 
 /-- A loop that goes down, and numbers below zero. -/
 def down (L : RegionName) : ComputeKernel := triton (L : *i64) {
@@ -69,8 +69,8 @@ def down (L : RegionName) : ComputeKernel := triton (L : *i64) {
 
 example (s : BlockState) :
     ∃ t, exec (down "L").toAlgKernel s = some t ∧ t.readMemValue .int "L" 2 = -1 ∧ t.mem "L" 3 = s.mem "L" 3 := by
-  simp [down, exec, stepStmts, stepStmt, evalOp, NumericDType.add, NumericDType.sub, MemCell.of,
-    BlockState.readMemValue, BlockState.readMemTyped, BlockState.writeMemTyped, MemCell.readAs]
+  simp [down, exec, stepStmts, stepStmt, evalOp, NumericDType.add, NumericDType.sub,
+    BlockState.readMemValue, BlockState.readMemTyped, BlockState.writeMemTyped]
 
 /-- The name is a tensor after the assignment, and a number again after the next loop. -/
 def twoKinds (L : RegionName) (a : Int) (n : Nat) : ComputeKernel := triton (L : *i64, A : i32 := a) {
@@ -85,13 +85,13 @@ def twoKinds (L : RegionName) (a : Int) (n : Nat) : ComputeKernel := triton (L :
 
 example (s : BlockState) :
     ∃ t, exec (twoKinds "L" 5 0).toAlgKernel s = some t ∧ t.readMemValue .int "L" 0 = 5 ∧ t.readMemValue .int "L" 1 = 5 := by
-  simp [twoKinds, exec, stepStmts, stepStmt, evalOp, NumericDType.add, NumericDType.sub, MemCell.of,
-    BlockState.readMemValue, BlockState.readMemTyped, BlockState.writeMemTyped, MemCell.readAs]
+  simp [twoKinds, exec, stepStmts, stepStmt, evalOp, NumericDType.add, NumericDType.sub,
+    BlockState.readMemValue, BlockState.readMemTyped, BlockState.writeMemTyped]
 
 example (s : BlockState) :
     ∃ t, exec (twoKinds "L" 5 2).toAlgKernel s = some t ∧ t.readMemValue .int "L" 0 = 5 ∧ t.readMemValue .int "L" 1 = 1 := by
-  simp [twoKinds, exec, stepStmts, stepStmt, evalOp, NumericDType.add, NumericDType.sub, MemCell.of,
-    BlockState.readMemValue, BlockState.readMemTyped, BlockState.writeMemTyped, MemCell.readAs]
+  simp [twoKinds, exec, stepStmts, stepStmt, evalOp, NumericDType.add, NumericDType.sub,
+    BlockState.readMemValue, BlockState.readMemTyped, BlockState.writeMemTyped]
 
 /-! ## Kernels that Triton accepts -/
 

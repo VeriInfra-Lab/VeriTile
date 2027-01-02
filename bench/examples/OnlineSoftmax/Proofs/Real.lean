@@ -593,7 +593,9 @@ private theorem batchSoftmax_correct
         TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
   rw [BlockState.scatter_readback_nd _ _ _ h_inj (i, PUnit.unit)]
   unfold InputLoadedAt at _h_x
-  simp [_h_x]
+  simp only [_h_x]
+  erw [Ext.sup'_coe]
+  simp
   rw [Ext.realDiv_fin_pos]
   swap
   · exact Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty

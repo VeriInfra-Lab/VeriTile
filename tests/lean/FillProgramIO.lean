@@ -40,7 +40,7 @@ theorem algorithm_reads_fill (s : BlockState) (v : ℝ) :
     ∃ t,exec copy.toAlgKernel ((fill v).apply s)=some t ∧ t.readMem "o" 0=v := by
   simp [copy,ComputeKernel.toAlgKernel,ComputeKernel.toAlgorithm?,ComputeStmt.listToAlgorithm?,
     ComputeStmt.toAlgorithm?,ComputeExpr.toAlgorithm?,exec,stepStmts,stepStmt,evalOp,
-    bind,Except.bind,Option.bind,fill,AlgorithmFill.apply,AlgorithmFill.Contains,BlockState.readMem,BlockState.writeMem,BlockState.writeCell,MemCell.readAs,MemCell.real,MemCell.of]
+    bind,Except.bind,Option.bind,fill,AlgorithmFill.apply,AlgorithmFill.Contains,BlockState.readMem,BlockState.writeMem,BlockState.writeCell,MemCell.real]
 
 namespace Native
 open FP.Structural

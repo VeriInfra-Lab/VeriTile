@@ -127,9 +127,9 @@ theorem direct_read_eq_logical (read : Nat → Word) (t : Tensor)
   simp only [logicalValue, notNeg, Bool.false_eq_true, ↓reduceIte,
     laws.contiguous hc i hi]
   apply congrArg read
-  simp only [DataView.address, DataView.base, dataView,
-    if_neg (by omega : t.metadata.numel ≠ 0), Storage.address]
-  omega
+  unfold DataView.address DataView.base
+  rw [ite_eq_right (show (dataView t laws hc).elements ≠ 0 from Nat.ne_of_gt (Nat.zero_lt_of_lt hi))]
+  simp [dataView, Storage.address, Nat.mul_add, Nat.add_assoc]
 
 theorem actual_pointer (t : Tensor) (laws : TensorLaws t)
     (hc : t.metadata.isContiguous = Bool.true) (hne : 0 < t.metadata.numel) :

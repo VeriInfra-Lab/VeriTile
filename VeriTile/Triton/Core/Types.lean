@@ -405,7 +405,7 @@ inductive FloatDType where
 namespace FloatDType
 
 /-- The concrete AST dtype represented by a floating dtype tag. -/
-def toTileDType : FloatDType → TileDType
+@[implicit_reducible] def toTileDType : FloatDType → TileDType
   | .real => .real
   | .fp32 => .fp32
   | .fp16 => .fp16

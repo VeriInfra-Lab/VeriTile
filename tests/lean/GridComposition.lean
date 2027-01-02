@@ -39,7 +39,7 @@ private def grid1Index {n : Nat} (i : Fin n) : GridIndex (Grid1 n) :=
 private theorem grid1Index_zero {n : Nat} (i : Fin n) :
     (grid1Index i ⟨0, by simp [Grid.rank]⟩).val = i.val := by
   change (Fin.cast (by simp [Grid.dim]) i).val = i.val
-  simp
+  rfl
 
 private theorem grid1_ext {n : Nat} {idx₁ idx₂ : GridIndex (Grid1 n)}
     (h0 : (idx₁ ⟨0, by simp [Grid.rank]⟩).val =

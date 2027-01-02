@@ -210,17 +210,10 @@ theorem fa1_step
       apply congrArg (fun t =>
         (s5.setReg "scores" .real [M, Bk] scores).setReg "m_block" .real [M] t)
       ext idx
-      change ((((Finset.univ : Finset (Fin Bk)).sup'
-          (by exact ⟨⟨0, hBk⟩, Finset.mem_univ _⟩)
-          (fun j => StreamingAccumulator.scaledScore Q K scale idx.1
-            (StreamingAccumulator.blockIndex Bk numKVBlocks k
-              (Nat.succ_le_iff.mpr hk) j))) : ℝ) : Ext) =
-        (Finset.univ : Finset (Fin Bk)).sup (fun j =>
-          ((StreamingAccumulator.scaledScore Q K scale idx.1
-            (StreamingAccumulator.blockIndex Bk numKVBlocks k
-              (Nat.succ_le_iff.mpr hk) j) : ℝ) : Ext))
-      rw [← Ext.sup'_coe]
-      rw [Finset.sup'_eq_sup]
+      exact Finset.sup'_eq_sup (s := (Finset.univ : Finset (Fin Bk)))
+        ⟨⟨0, hBk⟩, Finset.mem_univ _⟩ (fun j =>
+          Ext.fin (StreamingAccumulator.scaledScore Q K scale idx.1
+            (StreamingAccumulator.blockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) j)))
     have hmNewDataStep : ∀ i : Fin M,
         max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i) (mBlock.data (i, PUnit.unit)) =
           StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i := by
@@ -378,8 +371,8 @@ theorem fa1_step
           ((StreamingAccumulator.scaledScore Q K scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks k
               (Nat.succ_le_iff.mpr hk) j) : ℝ) : Ext))
-      rw [← Ext.sup'_coe]
-      rw [Finset.sup'_eq_sup]
+      erw [← Ext.sup'_coe]
+      erw [Finset.sup'_eq_sup]
       apply Finset.sup_congr rfl
       intro j _
       simp [StreamingAccumulator.scaledScore, mul_comm]
@@ -1019,17 +1012,10 @@ theorem fa1_step_strided
       apply congrArg (fun t =>
         (s5.setReg "scores" .real [M, Bk] scores).setReg "m_block" .real [M] t)
       ext idx
-      change ((((Finset.univ : Finset (Fin Bk)).sup'
-          (by exact ⟨⟨0, hBk⟩, Finset.mem_univ _⟩)
-          (fun j => StreamingAccumulator.scaledScore Q K scale idx.1
-            (StreamingAccumulator.blockIndex Bk numKVBlocks k
-              (Nat.succ_le_iff.mpr hk) j))) : ℝ) : Ext) =
-        (Finset.univ : Finset (Fin Bk)).sup (fun j =>
-          ((StreamingAccumulator.scaledScore Q K scale idx.1
-            (StreamingAccumulator.blockIndex Bk numKVBlocks k
-              (Nat.succ_le_iff.mpr hk) j) : ℝ) : Ext))
-      rw [← Ext.sup'_coe]
-      rw [Finset.sup'_eq_sup]
+      exact Finset.sup'_eq_sup (s := (Finset.univ : Finset (Fin Bk)))
+        ⟨⟨0, hBk⟩, Finset.mem_univ _⟩ (fun j =>
+          Ext.fin (StreamingAccumulator.scaledScore Q K scale idx.1
+            (StreamingAccumulator.blockIndex Bk numKVBlocks k (Nat.succ_le_iff.mpr hk) j)))
     have hmNewDataStep : ∀ i : Fin M,
         max (StreamingAccumulator.mPartial Bk Q numKVBlocks K scale k i) (mBlock.data (i, PUnit.unit)) =
           StreamingAccumulator.mPartial Bk Q numKVBlocks K scale (k + 1) i := by
@@ -1187,8 +1173,8 @@ theorem fa1_step_strided
           ((StreamingAccumulator.scaledScore Q K scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks k
               (Nat.succ_le_iff.mpr hk) j) : ℝ) : Ext))
-      rw [← Ext.sup'_coe]
-      rw [Finset.sup'_eq_sup]
+      erw [← Ext.sup'_coe]
+      erw [Finset.sup'_eq_sup]
       apply Finset.sup_congr rfl
       intro j _
       simp [StreamingAccumulator.scaledScore, mul_comm]

@@ -110,6 +110,7 @@ theorem wrong_dtype_rejected (M : Algebra Symbol) :
   have wrong := output (0 : Fin 1) PUnit.unit trivial
   simp [ProgramIO.ObservedOutputBinding,ProgramIO.mapOutputs,io,constant,result,expected,
     mapCell,mapValue,State.write] at wrong
+  cases wrong.1
 
 theorem raw_frame_not_hidden (M : Algebra Symbol) :
     ¬ (io M .exterior).ObservesCells (constant M .exterior) (result M .exterior) := by
@@ -150,6 +151,7 @@ theorem good_implementation (M : Algebra Symbol) :
   · intro o j _
     fin_cases o
     simp [final,State.write,ProgramIO.OutputBinding,io,expected,mapCell,mapValue]
+    exact ⟨rfl, HEq.rfl⟩
   · intro r a outside
     have h := outside.1 (0 : Fin 1) PUnit.unit trivial
     change r≠"out" ∨ a≠0 at h

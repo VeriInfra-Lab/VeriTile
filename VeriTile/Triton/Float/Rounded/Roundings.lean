@@ -233,10 +233,11 @@ def nearest : Rounding where
       rcases k with _ | f <;> [exact hx; (cases f <;> exact hx)]
     exact nearestIn_finite _ hp ht x hx'
   odd p d x := by
-    simp only [kindFormat, nearestIn, roundQ_neg, abs_neg]
-    split_ifs with c h1 h2 h2 <;> simp [Ext.neg]
-    all_goals
-      exfalso
+    simp only [kindFormat, nearestIn]
+    by_cases c : |roundQ (format p d).prec (format p d).jmin x| < (2 : ℝ) ^ ((format p d).emax + 1)
+    · erw [ite_eq_left c, ite_eq_left (by rwa [roundQ_neg, abs_neg]), roundQ_neg]
+      rfl
+    · erw [ite_eq_right c, ite_eq_right (by rwa [roundQ_neg, abs_neg])]
       have z : x ≠ 0 := by
         rintro rfl
         have : roundQ (format p d).prec (format p d).jmin 0 = 0 := by
@@ -245,7 +246,7 @@ def nearest : Rounding where
         rw [this] at c
         simp at c
         exact absurd (zpow_pos (by norm_num : (0 : ℝ) < 2) _) (not_lt.mpr c)
-      rcases lt_or_gt_of_ne z with h | h <;> simp_all <;> linarith
+      rcases lt_or_gt_of_ne z with h | h <;> simp [h, h.not_gt, Ext.neg]
   mono p d x x' y y' h hy hy' := by
     obtain ⟨e, -⟩ := nearestIn_fin hy
     obtain ⟨e', -⟩ := nearestIn_fin hy'

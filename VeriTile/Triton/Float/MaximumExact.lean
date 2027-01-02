@@ -102,7 +102,7 @@ theorem finite_not_nan (x : Word f) (h : finite x) : nan x = false := by
 private theorem zero_cases (x : Word f) (h : zero x = true) :
     x = 0 ∨ x = BitVec.ofNat f.width (2^(f.fractionBits + 8)) := by
   have bound := x.isLt
-  have hmod : x.toNat % 2^(f.fractionBits + 8) = 0 := by simpa [zero, magnitude] using h
+  have hmod : x.toNat % 2^(f.fractionBits + 8) = 0 := of_decide_eq_true h
   have parts : x.toNat = 0 ∨ x.toNat = 2^(f.fractionBits + 8) := by
     cases f <;> simp only [Format.width, Format.fractionBits] at * <;> omega
   rcases parts with h | h
@@ -120,11 +120,13 @@ private theorem greater_rank (x y : Word f) (hx : nan x = false) (hy : nan y = f
   · dsimp only [Word, Format.width, Format.fractionBits] at *
     by_cases sx : 32768 ≤ x.toNat <;> by_cases sy : 32768 ≤ y.toNat <;>
       simp [sign, rank, magnitude, Format.width, Format.fractionBits] at * <;>
-        split_ifs <;> simp_all <;> (try simp only [← decide_not, decide_eq_decide]) <;> omega
+        split_ifs <;> simp_all <;> (try simp only [← decide_not, decide_eq_decide]) <;>
+        (try apply decide_eq_decide.mpr) <;> omega
   · dsimp only [Word, Format.width, Format.fractionBits] at *
     by_cases sx : 2147483648 ≤ x.toNat <;> by_cases sy : 2147483648 ≤ y.toNat <;>
       simp [sign, rank, magnitude, Format.width, Format.fractionBits] at * <;>
-        split_ifs <;> simp_all <;> (try simp only [← decide_not, decide_eq_decide]) <;> omega
+        split_ifs <;> simp_all <;> (try simp only [← decide_not, decide_eq_decide]) <;>
+        (try apply decide_eq_decide.mpr) <;> omega
 
 theorem maximum_eq_rank (target : Target f) (x y : Word f)
     (hx : nan x = false) (hy : nan y = false) :

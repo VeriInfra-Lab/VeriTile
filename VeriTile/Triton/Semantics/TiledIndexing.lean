@@ -82,26 +82,12 @@ theorem partialLSE_full_zero_self_eq_stableLSE {n : Nat}
   have h_valid : validLanes n (n+1) 0 = Finset.univ := by
     ext i
     simp [validLanes, Nat.lt_succ_iff.mp i.isLt]
-  have h_scaled :
-      (fun x : Fin (n+1) =>
-        if HAS_SCALE = true then
-          if (x : Nat) ≤ n then xs x * scale else 0
-        else
-          if (x : Nat) ≤ n then xs x else 0)
-      =
-      (fun x : Fin (n+1) =>
-        if HAS_SCALE = true then xs x * scale else xs x) := by
-    funext x
-    have hx : (x : Nat) ≤ n := Nat.lt_succ_iff.mp x.isLt
-    by_cases h : HAS_SCALE = true <;> simp [h, hx]
+  have h_scaled : scaledLane_full (n := n) xs 0 HAS_SCALE scale =
+      fun i => if HAS_SCALE then xs i * scale else xs i := by
+    funext i
+    simp only [scaledLane_full, Nat.zero_mul, Nat.zero_add, dif_pos i.isLt, Fin.eta]
   unfold partialLSE_full stableLSE stableLSEWithShift blockMax
-  simp [h_valid, scaledLane_full, h_scaled]
-  congr 1
-  apply Finset.sum_congr rfl
-  intro x _hx
-  congr 1
-  have hx : (x : Nat) ≤ n := Nat.lt_succ_iff.mp x.isLt
-  by_cases h : HAS_SCALE = true <;> simp [h, hx]
+  simp only [h_valid, h_scaled]
 
 /-! ## Tiled aggregation math -/
 

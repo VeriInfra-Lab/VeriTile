@@ -877,15 +877,7 @@ theorem block_mBlock_data_eq {M D Bk N : Nat} (hBk : 0 < Bk)
   simp [Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
     TileShape.insertAxisIndex, hBk, Tile.ofReal]
   funext idx
-  change (((Finset.univ : Finset (Fin Bk)).sup'
-      (by exact ⟨⟨0, hBk⟩, Finset.mem_univ _⟩)
-      (fun j => scaledScore Q K scale idx.1
-        (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j)) : ℝ) : Ext) =
-    (Finset.univ : Finset (Fin Bk)).sup
-      (fun j => ((scaledScore Q K scale idx.1
-        (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j) : ℝ) : Ext))
-  rw [← Ext.sup'_coe]
-  rw [Finset.sup'_eq_sup]
+  exact Finset.sup'_eq_sup _ _
 
 /-- Data form of the loop-local unnormalized probabilities
 `p = exp(scores - m_new[:, None])`. -/

@@ -2,10 +2,8 @@
 name = "veritile"
 version = "0.1.0"
 defaultTargets = ["VeriTile"]
-# Existing source files use Lean’s traditional import mode.
+# VeriTile uses ordinary imports from Mathlib. Suppress Lake’s per-import module warnings.
 allowNonModules = true
-# Keep the transparency behavior used by the existing tactic proofs.
-leanOptions = { backward.isDefEq.respectTransparency = false }
 srcDir = ".."
 buildDir = "../.lake/build"
 manifestFile = "../lake-manifest.json"

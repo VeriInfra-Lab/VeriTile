@@ -1711,7 +1711,7 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                     A.blockLanesValid_trTile ps _ _ hv, if_true, Option.bind_some, Option.bind_eq_bind]
                   refine congrArg some (Tile.ext fun i => ?_)
                   simp only [reduceIte, FlatAlloc.trTile, Region.cast_cast, Region.cast_self]
-                  rw [A.trCarrier_blockPtr_region, A.trCarrier_blockPtr_inBounds]
+                  simp only [A.trCarrier_blockPtr_region, A.trCarrier_blockPtr_inBounds]
                   by_cases hib : (ps.data i).inBounds
                       (TileShape.indexToList _ i) bc = true
                   · have hbound := haddr ps hps i trivial hib
@@ -1759,7 +1759,7 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                         A.blockLanesValid_trTile ps _ _ hv, if_true, Option.bind_some, Option.bind_eq_bind]
                       refine congrArg some (Tile.ext fun i => ?_)
                       simp only [reduceIte, FlatAlloc.trTile, Region.cast_cast, Region.cast_self]
-                      rw [A.trCarrier_blockPtr_region, A.trCarrier_blockPtr_inBounds]
+                      simp only [A.trCarrier_blockPtr_region, A.trCarrier_blockPtr_inBounds]
                       by_cases hact : ms.data i = true
                       · simp only [hact, if_true]
                         by_cases hib : (ps.data i).inBounds
@@ -1780,10 +1780,12 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                             (A.trCarrier_blockPtr_address _ _)
                       · simp only [Bool.not_eq_true] at hact
                         simp only [hact, Bool.false_eq_true, if_false]
-                        split_ifs
-                        · exact A.flattenState_unspecifiedValue hu hdt _
+                        split_ifs with hb
+                        · erw [ite_eq_left hb]
+                          exact A.flattenState_unspecifiedValue hu hdt _
                             (A.trCarrier_blockPtr_address _ _)
-                        · exact A.flattenState_paddingValue hu hdt padding _
+                        · erw [ite_eq_right hb]
+                          exact A.flattenState_paddingValue hu hdt padding _
                             (A.trCarrier_blockPtr_address _ _)
           | maskOther m other =>
               simp only [Op.SafeAtR] at hms
@@ -1826,7 +1828,7 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                             A.blockLanesValid_trTile ps _ _ hv, if_true, Option.bind_some, Option.bind_eq_bind]
                           refine congrArg some (Tile.ext fun i => ?_)
                           simp only [reduceIte, FlatAlloc.trTile, Region.cast_cast, Region.cast_self]
-                          rw [A.trCarrier_blockPtr_region, A.trCarrier_blockPtr_inBounds]
+                          simp only [A.trCarrier_blockPtr_region, A.trCarrier_blockPtr_inBounds]
                           by_cases hact : ms.data i = true
                           · simp only [hact, if_true]
                             by_cases hib : (ps.data i).inBounds

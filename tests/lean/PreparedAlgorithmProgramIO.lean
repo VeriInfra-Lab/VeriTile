@@ -50,7 +50,7 @@ example : (runPreparedAlgorithmSchedule [job write true true,job read true true]
   simp [runPreparedAlgorithmSchedule,PreparedAlgorithmInvocation.run,PreparedAlgorithmInvocation.initial,
     AlgorithmLaunch.initial,job,source,write,read,seed,ComputeKernel.toAlgKernel_fromKernelBody,
     exec,stepStmts,stepStmt,evalOp,BlockState.setReg,TileShape.allIndices,BlockState.writeMemTyped,
-    BlockState.readMemTyped,BlockState.readMem,BlockState.writeMem,MemCell.readAs,MemCell.real,MemCell.of]
+    BlockState.readMemTyped,BlockState.readMem,BlockState.writeMem,MemCell.real]
 
 def emptyIO (j : PreparedAlgorithmInvocation) : PreparedAlgorithmProgramIO where
   nIn:=0

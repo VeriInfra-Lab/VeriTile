@@ -113,7 +113,7 @@ theorem implements_of_run_safe (candidate : Variant io)
     exact coverage key active event listed missing current t ((run vals event _).trans ran)
   · intro key active
     exact trace_of_run_safe candidate run safe vals base initial key (trace key active)
-  · simpa only [OutputBinding,Variant.toPerAddressIO,observation] using values
+  · simpa only [OutputBinding,Variant.toPerAddressIO,observation] using! values
 
 end Variant
 

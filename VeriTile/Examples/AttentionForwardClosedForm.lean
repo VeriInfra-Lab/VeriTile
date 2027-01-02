@@ -386,7 +386,7 @@ to `mP`'s block-max (`Finset.sup` of coerced per-key scores). -/
 theorem sup_coe_eq {N : Nat} (hN : 0 < N) (g : Fin N → ℝ) :
     Finset.univ.sup (fun i : Fin N => ((g i : ℝ) : Ext))
       = Ext.fin (Finset.univ.sup' ⟨⟨0, hN⟩, Finset.mem_univ _⟩ g) := by
-  rw [← Finset.sup'_eq_sup ⟨⟨0, hN⟩, Finset.mem_univ _⟩, Ext.sup'_coe]
+  erw [← Finset.sup'_eq_sup ⟨⟨0, hN⟩, Finset.mem_univ _⟩, Ext.sup'_coe]
 
 /-- The value of an fp16 cell; a cell of another type reads as zero. -/
 def halfCell (s : BlockState) (region : RegionName) (offset : Nat) : Ext :=
@@ -1392,6 +1392,7 @@ theorem reduceMaxDrop_data_row (BM BN : Nat) (hBN : 0 < BN) (qk : Tile .real [BM
   rw [dif_pos (show 0 < TileShape.axisDim [BM,BN] (⟨1, by simp⟩ : Fin [BM,BN].length) from hBN)] at hrm
   rw [← Option.some.inj hrm]
   simp only [Finset.sup'_eq_sup]
+  erw [Finset.sup'_eq_sup]
   exact Finset.sup_congr rfl (fun jL _ => hqk jL)
 
 /-- **`m_ij = mP(c+1)`**: the `tl.maximum(m_i, tl.max(qk,1))` register, given
@@ -1755,6 +1756,7 @@ theorem preLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
     ext idx
     simp only [Int.toNat_natCast]
     simp [hrm, hrh, baseOffset, hqvk_def, mIndex, hgm_def, Bool.and_eq_true, decide_eq_true_eq, mul_one]
+    rfl
   · -- q_scale
     simp only [BlockState.setReg_same, BlockState.setReg_ne_name, ne_eq, String.reduceEq,
       not_false_eq_true, reduceCtorEq, IsEmpty.forall_iff]
@@ -2269,6 +2271,8 @@ theorem attn_postLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
       Ext.realDiv, Option.map₂, Option.bind, Option.map, FloatDType.storeValue,
       FloatDType.real_toExt, Ext.unbotD_coe,
       if_neg (lP_final_ne_zero qT kT kS hBN hnB idx.1)]
+    erw [dite_eq_left hActive.2]
+    simp only [ite_eq_right (lP_final_ne_zero qT kT kS hBN hnB idx.1)]
     rw [closed_form_eq qT kT vT kS hBN hnB idx.1 ⟨idx.2.1.val, hActive.2⟩]
     have hQrow : ∀ e : Fin HEAD_ACTIVE,
         qTileMasked s Q H stride_qz stride_qh HEAD_DIM BLOCK_M HEAD_ACTIVE (BLOCK_N * numKVBlocks) (idx.1, e, PUnit.unit)

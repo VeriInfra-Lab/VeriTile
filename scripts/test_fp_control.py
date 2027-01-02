@@ -23,7 +23,7 @@ class FPControlTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'FPControlCheck.lean'
             path.write_text(source)
-            result = subprocess.run(['lake', '--log-level=error', 'lean', str(path)], cwd=ROOT,
+            result = subprocess.run(['lake', 'env', 'lean', str(path)], cwd=ROOT,
                                     text=True, capture_output=True, timeout=180)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotIn('warning:', result.stdout)

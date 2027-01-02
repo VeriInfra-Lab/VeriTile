@@ -49,6 +49,7 @@ theorem exact_tag_required :
   intro inputs
   have wrong := inputs (0 : Fin 2) PUnit.unit trivial
   simp [metadataIO,values,mismatched] at wrong
+  cases wrong.1
 
 /-- Integer and natural metadata are not transformed by the floating encoder. -/
 theorem exact_discrete_payloads_preserved :

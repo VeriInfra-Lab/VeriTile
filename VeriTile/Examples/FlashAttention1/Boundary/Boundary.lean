@@ -302,7 +302,7 @@ theorem fa1_step_strided_causal_boundary
     erw [h_offsN_s3, h_offsD_s3]
     simpa [Option.bind, offsN, Tile.bop, Tile.cop, Tile.expandDim,
       TileShape.dropInsertedIndex, NumericDType.add, NumericDType.mul,
-      ComparableDType.lt] using congrArg some h_kvMask_raw
+      ComparableDType.lt] using! congrArg some h_kvMask_raw
   have h_kvMask_eval_exp :
       evalOp
         (Op.lt ComparableDType.int Broadcast.scalarR
@@ -705,7 +705,7 @@ theorem fa1_step_strided_causal_boundary
           (fun j => scores.data (idx.1, j, PUnit.unit))
           = Finset.univ.sup
               (fun j => FA1MathCausalBoundary.maskedScore Bk k (qb * M) Q K scale idx.1 j)
-      rw [Finset.sup'_eq_sup]
+      erw [Finset.sup'_eq_sup]
       apply Finset.sup_congr rfl
       intro j _
       exact h_score_per_j idx.1 j
@@ -725,7 +725,7 @@ theorem fa1_step_strided_causal_boundary
             (fun j => scores.data (idx.1, j, PUnit.unit))
             = Finset.univ.sup
                 (fun j => FA1MathCausalBoundary.maskedScore Bk k (qb * M) Q K scale idx.1 j)
-        rw [Finset.sup'_eq_sup]
+        erw [Finset.sup'_eq_sup]
         apply Finset.sup_congr rfl
         intro j _
         exact h_score_per_j idx.1 j
@@ -773,7 +773,7 @@ theorem fa1_step_strided_causal_boundary
             (fun j => scores.data (idx.1, j, PUnit.unit))
             = Finset.univ.sup
                 (fun j => FA1MathCausalBoundary.maskedScore Bk k (qb * M) Q K scale idx.1 j)
-        rw [Finset.sup'_eq_sup]
+        erw [Finset.sup'_eq_sup]
         apply Finset.sup_congr rfl
         intro j _
         exact h_score_per_j idx.1 j
@@ -1150,7 +1150,7 @@ theorem fa1_step_strided_boundary
     erw [h_offsN_s3, h_offsD_s3]
     simpa [Option.bind, offsN, Tile.bop, Tile.cop, Tile.expandDim,
       TileShape.dropInsertedIndex, NumericDType.add, NumericDType.mul,
-      ComparableDType.lt] using congrArg some h_kvMask_raw
+      ComparableDType.lt] using! congrArg some h_kvMask_raw
   have h_kvMask_eval_exp :
       evalOp
         (Op.lt ComparableDType.int Broadcast.scalarR
@@ -1510,7 +1510,7 @@ theorem fa1_step_strided_boundary
           (fun j => scores.data (idx.1, j, PUnit.unit))
           = Finset.univ.sup
               (fun j => FA1MathBoundary.maskedScore Bk k Q K scale idx.1 j)
-      rw [Finset.sup'_eq_sup]
+      erw [Finset.sup'_eq_sup]
       apply Finset.sup_congr rfl
       intro j _
       exact h_score_per_j j
@@ -1568,7 +1568,7 @@ theorem fa1_step_strided_boundary
             (fun j => scores.data (idx.1, j, PUnit.unit))
             = Finset.univ.sup
                 (fun j => FA1MathBoundary.maskedScore Bk k Q K scale idx.1 j)
-        rw [Finset.sup'_eq_sup]
+        erw [Finset.sup'_eq_sup]
         apply Finset.sup_congr rfl
         intro j _
         exact h_score_per_j j
@@ -1654,7 +1654,7 @@ theorem fa1_step_strided_boundary
             (fun j => scores.data (idx.1, j, PUnit.unit))
             = Finset.univ.sup
                 (fun j => FA1MathBoundary.maskedScore Bk k Q K scale idx.1 j)
-        rw [Finset.sup'_eq_sup]
+        erw [Finset.sup'_eq_sup]
         apply Finset.sup_congr rfl
         intro j _
         exact h_score_per_j j

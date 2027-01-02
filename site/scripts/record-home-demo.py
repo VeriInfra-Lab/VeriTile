@@ -88,10 +88,7 @@ def main():
     def run(directory, filename, content, expected_code):
         path = directory / filename
         path.write_text(content)
-        # Use the package's Lean options for these generated files as well.
-        command = ([lake, '--log-level=error', 'lean'] if lean == 'lean' else
-                   [lake, 'env', lean])
-        result = subprocess.run([*command, str(path)], cwd=ROOT,
+        result = subprocess.run([lake, 'env', lean, str(path)], cwd=ROOT,
                                 text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=180)
         output = result.stdout.replace(str(directory) + '/', '')
         if result.returncode != expected_code:

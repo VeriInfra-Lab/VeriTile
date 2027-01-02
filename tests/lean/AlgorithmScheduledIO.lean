@@ -36,7 +36,7 @@ theorem second_launch_reads_first_write :
   simp [runAlgorithmSchedule, AlgorithmLaunch.run, exec, stepStmts, stepStmt,
     evalOp, increment, Tile.bop, Tile.scalar, TileShape.allIndices,
     BlockState.readMemValue, BlockState.readMemTyped, BlockState.writeMemTyped,
-    MemCell.of, MemCell.readAs, initial, AlgorithmLaunch.initial, Region.cast,
+    initial, AlgorithmLaunch.initial, Region.cast,
     NumericDType.add, -Tile.scalar_eta]
 
 def outsideRead : Kernel :=

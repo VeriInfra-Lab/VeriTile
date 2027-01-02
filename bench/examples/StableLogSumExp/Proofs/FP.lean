@@ -242,7 +242,8 @@ theorem candidate_equivalent (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B �
     candidate_runs (hBlock := hBlock) (hBlock' := hBlock') R M D hM s plans lt le hlt hle "x" "y" B hB hd
   refine ⟨a, b, ha, hb, ?_, hfa, hfb⟩
   intro i
-  simpa only [optimized, original, optimizedIO, directIO, Fin.val_eq_zero, Nat.add_zero] using hout
+  have hi : i.val = 0 := Fin.val_eq_zero (i : Fin 1)
+  simpa only [optimized, original, optimizedIO, directIO, hi, Nat.add_zero] using hout
 
 end Candidate
 end VeriTile.Bench.Examples.StableLogSumExpFPContract

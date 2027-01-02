@@ -290,15 +290,14 @@ theorem block_scores_tile_eq {M S_k D Bk : Nat}
   cases u
   simp only [Tile.select_data, Tile.ofReal_data]
   by_cases hLt : k * Bk + j.val < S_k
-  · rw [decide_eq_true hLt]
-    simp only [if_true]
+  · erw [ite_eq_left (decide_eq_true hLt)]
     by_cases hLe : k * Bk + j.val ≤ qStart + i.val
-    · rw [decide_eq_true hLe]
+    · erw [ite_eq_left (decide_eq_true hLe)]
       simp [FA1MathBoundary.blockIndex?_of_lt, maskedScore_of_lt_of_le,
         hLt, hLe]
-    · rw [decide_eq_false hLe]
+    · erw [ite_eq_right (mt of_decide_eq_true hLe)]
       simp [maskedScore_of_lt_of_not_le, hLt, hLe]
-  · rw [decide_eq_false hLt]
+  · erw [ite_eq_right (mt of_decide_eq_true hLt)]
     simp [maskedScore_of_not_lt, hLt]
 
 /-- Row-max of the causal-boundary masked scores tile. -/
@@ -316,7 +315,7 @@ theorem block_mBlock_tile_eq {M S_k D Bk : Nat} (hBk : 0 < Bk)
   simp [Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
     TileShape.insertAxisIndex, hBk]
   funext idx
-  rw [Finset.sup'_eq_sup]
+  exact Finset.sup'_eq_sup _ _
 
 /-- Boundary-causal loop-local `m_new = max(m_i, m_block)` realizes the
 streaming `mPartial` recurrence. -/
