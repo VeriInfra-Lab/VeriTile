@@ -4,7 +4,7 @@ VeriTile.Triton.Semantics.TileOps
 Tile-level semantic operators used by expression evaluation.
 -/
 
-import Mathlib.Data.Real.Sqrt
+import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Analysis.SpecialFunctions.Exp
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import Mathlib.Analysis.SpecialFunctions.Sigmoid

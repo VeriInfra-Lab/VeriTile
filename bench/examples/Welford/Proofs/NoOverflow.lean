@@ -24,7 +24,7 @@ theorem twopass_standard {N stride pid : Nat} (h : (twopassIO N stride).Standard
 theorem twopass_runsSafely (N stride : Nat) : (twopassIO N stride).RunsSafely := by
   refine .intro _ (twopass_flattenOk "x" "mean" "var" N stride)
     (fun b s _ h1 h2 h3 _ => twopass_traceSafe "x" "mean" "var" N stride s b h1
-      (by simpa using h2) (by simpa using h3)) fun _ s hP _ => ?_
+      (by simpa using! h2) (by simpa using! h3)) fun _ s hP _ => ?_
   obtain ⟨hB, hw⟩ := twopass_standard hP
   change (twopassMathKernel "x" "mean" "var" N stride).toAlgKernel.NoOverflow s
   rw [twopass_algorithm]
@@ -89,7 +89,7 @@ theorem welfordLoop_strict (stride N : Nat) (s : BlockState)
 theorem online_runsSafely (N stride : Nat) : (onlineIO N stride).RunsSafely := by
   refine .intro _ (online_flattenOk "x" "mean" "var" N stride)
     (fun b s _ h1 h2 h3 _ => online_traceSafe "x" "mean" "var" N stride s b h1
-      (by simpa using h2) (by simpa using h3)) fun _ s hP _ => ?_
+      (by simpa using! h2) (by simpa using! h3)) fun _ s hP _ => ?_
   obtain ⟨t, m, v, he, hM, hS, -⟩ := welfordLoop_strict stride N s (online_standard hP)
   change (onlineMathKernel "x" "mean" "var" N stride).toAlgKernel.NoOverflow s
   rw [online_algorithm]

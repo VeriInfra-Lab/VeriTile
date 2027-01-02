@@ -1108,9 +1108,6 @@ theorem score_block_mBlock_reduceMax_eq {M Bk numKVBlocks : Nat}
     TileShape.insertAxisIndex, hBk, scoreBlockLane]
   funext idx
   rw [Finset.sup'_eq_sup]
-  apply Finset.sup_congr rfl
-  intro j _
-  simp [scoreBlockIndex]
 
 theorem score_block_mBlock_sup'_tile_eq {M Bk numKVBlocks : Nat}
     (hU : (Finset.univ : Finset (Fin Bk)).Nonempty)
@@ -1165,7 +1162,6 @@ theorem score_block_p_rowSum_eq {M Bk numKVBlocks : Nat}
   ext idx
   simp [Tile.reduceSum, Tile.reduceSumDrop, TileShape.axisDim,
     TileShape.eraseAxis, TileShape.insertAxisIndex, Tile.ofReal]
-  rfl
 
 theorem score_block_pv_dot_eq {M D Bk numKVBlocks : Nat}
     (visible : Fin M → Fin (Bk * numKVBlocks) → Bool)

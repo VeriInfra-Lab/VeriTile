@@ -117,8 +117,8 @@ scope and memory contract still need review.
 
 For the same comparator gate used by CI, install the tools on Linux following
 the [comparator setup guide](https://github.com/VeriInfra-Lab/VeriTile/blob/main/scripts/README.md#setup).
-With `comparator`, `lean4export`, and `landrun` on `PATH` and the systemd user
-service available, run:
+With the `comparator` launcher and `bwrap` on `PATH` and the systemd user
+service available, run the following command.
 
 ```bash
 python3 scripts/check_comparator.py --file bench/examples/VectorAdd/TritonCorrect.lean --trust

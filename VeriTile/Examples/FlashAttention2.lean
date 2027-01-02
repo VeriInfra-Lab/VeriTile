@@ -863,13 +863,13 @@ theorem fa2BackwardAtomicDQTwoBlockPartitionKernel_statefulTrace_blockContributi
     exact FA1Backward.fa1BackwardAtomicDQPreAtomic_dQPart
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       Q K V dO LSE scale block s hPid hQ hK hV hdO hLSE
-  simpa [fa2BackwardAtomicDQTwoBlockPartitionKernel, sPre] using
+  simpa [fa2BackwardAtomicDQTwoBlockPartitionKernel, sPre] using!
     FA1Backward.fa1BackwardAtomicDQKernel_statefulTrace_blockContribution
       (hShapes := hShapes)
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       scale tid s sPre final Q K V dO LSE block
       hPre hPtrs hVal (by
-        simpa [fa2BackwardAtomicDQTwoBlockPartitionKernel, sPre] using hTailStep)
+        simpa [fa2BackwardAtomicDQTwoBlockPartitionKernel, sPre] using! hTailStep)
 
 /-- Atomic `dQ` contribution extraction for one program of the FA-2-specific
 two-block backward partition kernel from a full `exec` fact. -/
@@ -916,7 +916,7 @@ specification fa2BackwardAtomicDQTwoBlockPartitionKernel_statefulTrace_blockCont
           qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
           M D Bk scale).toAlgKernel.body.take 29) s =
         some sPre := by
-    simpa [fa2BackwardAtomicDQTwoBlockPartitionKernel, sPre] using
+    simpa [fa2BackwardAtomicDQTwoBlockPartitionKernel, sPre] using!
       FA1Backward.fa1BackwardAtomicDQPreAtomic_step
         qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
         Q K V dO LSE scale block s hPid hQ hK hV hdO hLSE
@@ -1162,13 +1162,13 @@ specification fa2BackwardAtomicDQCausalTwoBlockPartitionKernel_statefulTrace_blo
     exact FA1Backward.fa1BackwardAtomicDQCausalPreAtomic_dQPart
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       Q K V dO LSE scale block s hPid hQ hK hV hdO hLSE
-  simpa [fa2BackwardAtomicDQCausalTwoBlockPartitionKernel, sPre] using
+  simpa [fa2BackwardAtomicDQCausalTwoBlockPartitionKernel, sPre] using!
     FA1Backward.fa1BackwardAtomicDQCausalKernel_statefulTrace_blockContribution
       (hShapes := hShapes)
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       scale tid s sPre final Q K V dO LSE block
       hPre hPtrs hVal (by
-        simpa [fa2BackwardAtomicDQCausalTwoBlockPartitionKernel, sPre] using hTailStep)
+        simpa [fa2BackwardAtomicDQCausalTwoBlockPartitionKernel, sPre] using! hTailStep)
 
 /-- Full launcher-facing correctness for the FA-2-specific causal two-block
 backward work-partition kernel. -/
@@ -1333,7 +1333,7 @@ specification fa2BackwardAtomicDQTwoBlockPartitionKernel_gridLaunched_backward_c
             (by have := block.isLt; omega) idx.1,
           idx.2.1, PUnit.unit))) := by
   simpa [fa2BackwardReal4D, FA1Backward.attentionBackwardReal4D, sliceBH,
-    FA1Backward.sliceBHLSE] using
+    FA1Backward.sliceBHLSE] using!
     fa2BackwardAtomicDQTwoBlockPartitionKernel_gridLaunched_backward_correct
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       scale s sFinal
@@ -1424,7 +1424,7 @@ specification fa2BackwardAtomicDQCausalTwoBlockPartitionKernel_gridLaunched_back
             (by have := block.isLt; omega) idx.1,
           idx.2.1, PUnit.unit))) := by
   simpa [fa2BackwardCausalReal4D, FA1Backward.attentionBackwardReal4DCausal,
-    FA1Backward.attentionBackwardReal4DMasked, sliceBH, FA1Backward.sliceBHLSE] using
+    FA1Backward.attentionBackwardReal4DMasked, sliceBH, FA1Backward.sliceBHLSE] using!
     fa2BackwardAtomicDQCausalTwoBlockPartitionKernel_gridLaunched_backward_correct
       qReg kReg vReg dOReg lseReg dQReg dKReg dVReg
       scale s sFinal
@@ -1644,78 +1644,14 @@ specification fa2ScalarScoreMaxKernel_correct_view
         Tile.reduceMax, Tile.reduceMaxDrop, TileShape.axisDim,
         TileShape.eraseAxis, TileShape.insertAxisIndex, tileMax,
         BlockState.writeMemTyped_real, hBk] at hExec ⊢
-  set stScores : BlockState :=
-    (((s.setReg "pid" TileDType.nat [] (Tile.scalar (s.pids 0))).setReg
-        "offs" TileDType.int [n + 1]
-        (Tile.bop NumericDType.int.add Broadcast.scalarL
-          (Tile.bop NumericDType.int.mul Broadcast.nil
-            (Tile.scalar ((s.pids 0 : Nat) : Int)) (Tile.scalar (((n : Nat) : Int) + 1)))
-          { data := fun i => ((i.1.val : Nat) : Int) })).setReg
-      "scores" TileDType.real [n + 1]
-      { data := fun i =>
-          (s.readMem scoreReg
-            (Int.toNat (NumericDType.int.add
-              (NumericDType.int.mul ((s.pids 0 : Nat) : Int) (((n : Nat) : Int) + 1))
-              ((i.1.val : Nat) : Int)))) }) with hStScores
-  have hreads : ∀ j : Fin (n + 1),
-      s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) = Ext.fin (scores j) := by
-    intro j
-    simpa [InputLoadedAt, BlockState.pid] using hScores j
-  have hMaxEval :
-      evalOp (Op.reduceMax 0 Bool.false (Op.ref TileDType.real [n + 1] "scores")) stScores =
-        some (Tile.scalar
-          ((Finset.univ : Finset (Fin (n + 1))).sup
-            (fun j : Fin (n + 1) =>
-              Ext.fin (scores j)))) := by
-    subst stScores
-    rw [VeriTile.Triton.evalOp_reduceMax]
-    unfold Tile.reduceMax
-    simp [Tile.reduceMaxDrop, NumericDType.add, NumericDType.mul]
-    split
-    · congr 2
-      funext idx
-      change (Finset.univ : Finset (Fin (n + 1))).sup'
-          (by exact ⟨⟨0, hBk⟩, Finset.mem_univ _⟩)
-          (fun j : Fin (n + 1) =>
-            s.readMem scoreReg (s.pids 0 * (n + 1) + j.val)) =
-        (Finset.univ : Finset (Fin (n + 1))).sup
-          (fun j : Fin (n + 1) =>
-            Ext.fin (scores j))
-      simp only [hreads]
-      rw [Finset.sup'_eq_sup]
-    · have : 0 < TileShape.axisDim [n + 1] (0 : Fin [n + 1].length) := by
-        change 0 < n + 1
-        exact hBk
-      contradiction
-  intro _
-  simp [ComputeCorrect.WriteMap.scalar]
-  unfold InputLoadedAt at hScores
-  have hExecReduced :
-      (match
-          (some (Tile.scalar
-            ((Finset.univ : Finset (Fin (n + 1))).sup
-              (fun j : Fin (n + 1) =>
-                Ext.fin (scores j))))).bind
-            fun v => some (stScores.setReg "m" TileDType.real [] v) with
-        | some s' =>
-          match
-            (s'.regs TileDType.real [] "m").bind fun values =>
-              (s'.regs TileDType.nat [] "pid").bind fun a =>
-                some (s'.writeMem mReg (a.data PUnit.unit)
-                  (values.data PUnit.unit)) with
-          | some s' => some s'
-          | none => none
-        | none => none) = some s' := by
-    rw [← hMaxEval]
-    exact hExec
-  simp [hStScores, BlockState.writeMem_readMem, Finset.sup'_eq_sup] at hExecReduced
   subst s'
-  simp [BlockState.writeMem_readMem]
-  rw [← Finset.sup'_eq_sup
-    (H := (⟨⟨0, hBk⟩, Finset.mem_univ _⟩ :
-      (Finset.univ : Finset (Fin (n + 1))).Nonempty))]
-  rw [Ext.sup'_coe]
-  rfl
+  intro _
+  simp [ComputeCorrect.WriteMap.scalar, BlockState.writeMem_readMem]
+  have hread : ∀ j : Fin (n + 1),
+      s.readMem scoreReg (s.pids 0 * (n + 1) + j.val) = Ext.fin (scores j) :=
+    fun j => by simpa [InputLoadedAt, BlockState.pid] using hScores j
+  simp only [hread]
+  exact Ext.sup'_coe _ _ scores
 
 /-- State-parametric handoff for a score-row max producer.  If a later consumer
 state has the same scalar pid and agrees with the max producer final state on
@@ -1735,7 +1671,7 @@ specification fa2ScalarScoreMaxKernel_loaded_of_agrees
     ComputeKernel.AlgorithmCorrect_without_Rounding Kernel.Correct_without_Rounding at hview
   rcases hview with ⟨_, hview⟩
   simp at hview
-  have hOut := hview s sMax hExec rfl PUnit.unit
+  have hOut := hview sMax hExec PUnit.unit
   calc
     consumer.readMem mReg consumer.pid = sMax.readMem mReg consumer.pid := hMem _
     _ = sMax.readMem mReg s.pid := by rw [hPid]
@@ -1776,8 +1712,6 @@ specification fa2ScalarMergedMaxKernel_correct_view
   subst s0
   simp [exec, fa2ScalarMergedMaxKernel, stepStmts, stepStmt, evalOp,
         hmLeft, hmRight, BlockState.writeMemTyped_real] at hExec ⊢
-  erw [evalOp_maximumFloat_real] at hExec
-  simp [evalOp, BlockState.writeMemTyped_real] at hExec
   subst s'
   intro _
   simp [ComputeCorrect.WriteMap.scalar, BlockState.writeMem_readMem]
@@ -1802,7 +1736,7 @@ specification fa2ScalarMergedMaxKernel_loaded_of_agrees
     ComputeKernel.AlgorithmCorrect_without_Rounding Kernel.Correct_without_Rounding at hview
   rcases hview with ⟨_, hview⟩
   simp at hview
-  have hOut := hview s sMerged hExec rfl PUnit.unit
+  have hOut := hview sMerged hExec PUnit.unit
   calc
     consumer.readMem mMergedReg consumer.pid =
         sMerged.readMem mMergedReg consumer.pid := hMem _
@@ -1897,7 +1831,7 @@ specification fa2ScalarValueFragmentKernel_loaded_of_agrees
   rcases hview with ⟨_, hview⟩
   simp at hview
   intro j
-  have hOut := hview s sValue hExec rfl j
+  have hOut := hview sValue hExec j
   calc
     consumer.readMem valueReg (consumer.pid * Bk + j.val) =
         sValue.readMem valueReg (consumer.pid * Bk + j.val) := hMem _
@@ -2016,10 +1950,6 @@ specification fa2ScalarFragmentSummaryKernel_correct_view
       TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
       NumericDType.sub, Ext.realExp, fa2ScalarFragmentDenom,
       BlockState.writeMemTyped_real] at hExec ⊢
-    repeat unfold evalOp at hExec
-    simp [Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
-      TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
-      NumericDType.sub, Ext.realExp] at hExec
     subst s'
     simp [hOutNe, TileShape.insertAxisIndex]
     have hS : ∀ x : Fin Bk, s.readMem scoreReg (s.pids 0 * Bk + ↑x) = Ext.fin (scores x) :=
@@ -2027,16 +1957,11 @@ specification fa2ScalarFragmentSummaryKernel_correct_view
     have hV : ∀ x : Fin Bk, s.readMem valueReg (s.pids 0 * Bk + ↑x) = Ext.fin (values x) :=
       fun x => by simpa [InputLoadedAt, BlockState.pid] using hValues x
     simp only [hS, hV, Ext.realSub_coe_coe, Ext.realMul_coe_coe, ← Ext.coe_sum]
-    rfl
   · simp [exec, fa2ScalarFragmentSummaryKernel, stepStmts, stepStmt, evalOp,
       hm, Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
       TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
       NumericDType.sub, Ext.realExp, fa2ScalarFragmentNumer,
       BlockState.writeMemTyped_real] at hExec ⊢
-    repeat unfold evalOp at hExec
-    simp [Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
-      TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
-      NumericDType.sub, Ext.realExp] at hExec
     subst s'
     simp [TileShape.insertAxisIndex]
     have hS : ∀ x : Fin Bk, s.readMem scoreReg (s.pids 0 * Bk + ↑x) = Ext.fin (scores x) :=
@@ -2044,7 +1969,6 @@ specification fa2ScalarFragmentSummaryKernel_correct_view
     have hV : ∀ x : Fin Bk, s.readMem valueReg (s.pids 0 * Bk + ↑x) = Ext.fin (values x) :=
       fun x => by simpa [InputLoadedAt, BlockState.pid] using hValues x
     simp only [hS, hV, Ext.realSub_coe_coe, Ext.realMul_coe_coe, ← Ext.coe_sum]
-    rfl
 
 /-! ## FA-2 QK score-fragment tile bridge
 
@@ -2146,9 +2070,6 @@ specification fa2ScoreFragmentKernel_correct_view
   simp [exec, fa2ScoreFragmentKernel, stepStmts, stepStmt, evalOp, Option.bind,
     Tile.bop, Tile.dot, Tile.transpose, NumericDType.add, NumericDType.mul,
     BlockState.writeMemTyped_real, fa2ScoreFragmentSpec] at hExec ⊢
-  repeat unfold evalOp at hExec
-  simp [Option.bind, Tile.bop, Tile.dot, Tile.transpose, NumericDType.add,
-    NumericDType.mul, BlockState.writeMemTyped_real, fa2ScoreFragmentSpec] at hExec
   subst s'
   intro i j
   simp [TileShape.dropInsertedIndex] at *
@@ -2212,7 +2133,7 @@ specification fa2ScoreFragmentKernel_scaledScore_correct_view
   rcases hview with ⟨_, hview⟩
   simp at hview
   intro idx
-  have hOut := hview s s' hExec rfl idx.1 idx.2.1 idx.2.2
+  have hOut := hview s' hExec idx.1 idx.2.1 idx.2.2
   have hSpec := fa2ScoreFragmentSpec_eq_scaledScore
     Q K scale keyBlock hKeyBlock idx
   simpa [hSpec] using hOut
@@ -2256,12 +2177,12 @@ specification fa2ScoreFragmentKernel_scaledScore_row_loaded
   rcases hview with ⟨_, hview⟩
   simp at hview
   intro j
-  have hOut := hview s sScore hExec rfl row j
+  have hOut := hview sScore hExec row j
   have hAddr :
       (s.pid * M + row.val) * Bk + j.val =
         s.pid * (M * Bk) + row.val * Bk + j.val := by
     ring
-  simpa [InputLoadedAt, BlockState.withPids, hAddr] using hOut
+  simpa [InputLoadedAt, BlockState.withPids, hAddr] using! hOut
 
 /-- State-parametric row handoff from the score-fragment producer to a later
 consumer state.  If `consumer` has the scalar fused-forward program id
@@ -2300,7 +2221,7 @@ specification fa2ScoreFragmentKernel_scaledScore_row_loaded_of_agrees
   refine InputLoadedAt.transfer ?_ ?_ hLoaded
   · simp [hPid]
   · intro offset
-    simpa [BlockState.withPids] using hScoreMem offset
+    simpa [BlockState.withPids] using! hScoreMem offset
 
 /-- Two-block score-producer handoff for the scalar fused-forward consumer.
 This packages the left/right score-row transfer obligations into exactly the
@@ -2454,12 +2375,6 @@ specification fa2ScalarTwoBlockForwardKernel_correct_view
     Ext.realExp, Ext.realDiv, fa2ScalarFragmentDenom,
     fa2ScalarFragmentNumer, fa2ScalarTwoBlockForwardTileSpec,
     BlockState.writeMemTyped_real] at hRead ⊢
-  repeat unfold evalOp at hRead
-  simp [Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
-    TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
-    NumericDType.sub, NumericDType.div, Ext.realExp, Ext.realDiv, hne,
-    fa2ScalarFragmentDenom, fa2ScalarFragmentNumer,
-    fa2ScalarTwoBlockForwardTileSpec, BlockState.writeMemTyped_real] at hRead
   subst s'
   intro _
   simp [ComputeCorrect.WriteMap.scalar, TileShape.insertAxisIndex]
@@ -2473,11 +2388,10 @@ specification fa2ScalarTwoBlockForwardKernel_correct_view
     fun x => by simpa [InputLoadedAt, BlockState.pid] using hValuesRight x
   simp only [hSL, hVL, hSR, hVR, Ext.realSub_coe_coe, Ext.realMul_coe_coe, Ext.realAdd_coe_coe,
     ← Ext.coe_sum]
-  rw [if_neg]; swap
-  · exact (add_pos
+  rw [ite_eq_right]
+  exact (add_pos
       (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))
       (mul_pos (Real.exp_pos _) (Finset.sum_pos (fun _ _ => Real.exp_pos _) ⟨⟨0, hBk⟩, Finset.mem_univ _⟩))).ne'
-  rfl
 
 /-- End-to-end scalar theorem for the fused two-block FA-2 forward slice: if
 the score/value buffers contain the two Q/K/V fragments for one output
@@ -2540,7 +2454,7 @@ specification fa2ScalarTwoBlockForwardKernel_attentionReal_view
     ComputeKernel.AlgorithmCorrect_without_Rounding Kernel.Correct_without_Rounding at hcorrect
   rcases hcorrect with ⟨_, hcorrect⟩
   simp at hcorrect
-  have hOut := hcorrect s s' hExec rfl PUnit.unit
+  have hOut := hcorrect s' hExec PUnit.unit
   intro _
   have hSpec :
       fa2ScalarTwoBlockForwardTileSpec
@@ -2976,7 +2890,7 @@ specification fa2ScalarTwoBlockForwardKernel_attentionReal4D_view
     scale (i, d, PUnit.unit) mLeft mRight mMerged
     hScoresLeft hValuesLeft hScoresRight hValuesRight
     hmLeft hmRight hmMerged hlFree
-  simpa [attentionReal4D_slice] using hview
+  simpa [attentionReal4D_slice] using! hview
 
 /-- Grid-facing wrapper for the fused scalar two-block FA-2 forward slice.
 Every program instance may correspond to a different 4D output coordinate; the
@@ -3065,18 +2979,13 @@ specification fa2ScalarTwoBlockForwardKernel_forAll_attentionReal4D_view
       TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
       NumericDType.sub, NumericDType.div, Ext.realExp, Ext.realDiv,
       BlockState.writeMemTyped_real, hBlock, hBlock']
-    repeat unfold evalOp
-    simp [Tile.bop, Tile.uop, Tile.reduceSum, Tile.reduceSumDrop,
-      TileShape.axisDim, TileShape.eraseAxis, NumericDType.add, NumericDType.mul,
-      NumericDType.sub, NumericDType.div, Ext.realExp, Ext.realDiv,
-      BlockState.writeMemTyped_real]
   refine ⟨s', hExec, ?_⟩
   unfold ComputeCorrect.Realizes_without_Rounding ComputeKernel.ExecCorrect
     ComputeKernel.ComputeCorrect ComputeKernel.ProjectedCorrect
     ComputeKernel.AlgorithmCorrect_without_Rounding Kernel.Correct_without_Rounding at hview
   rcases hview with ⟨_, hview⟩
   simp at hview
-  have hOut := hview sIdx s' hExec rfl PUnit.unit
+  have hOut := hview s' hExec PUnit.unit
   simpa [sIdx, ComputeCorrect.WriteMap.scalar] using hOut
 
 /-! ## FA-2 merge-stage kernel surface
@@ -3277,7 +3186,7 @@ specification fa2_forward_correct_4D_views
            ⟨s.pids 0 * M + idx.1.val, by have := idx.1.isLt; omega⟩,
            idx.2.1, PUnit.unit)) := by
   simpa [fa2ForwardKernelStrided, FA1Views4D.kernel]
-    using fa1_forward_correct_4D_views hBk hNumKVBlocks hSk
+    using! fa1_forward_correct_4D_views hBk hNumKVBlocks hSk
       views Q4D K4D V4D scale s hPidB hPidH hQBnd hQ4D hK4D hV4D
 
 end VeriTile.Examples

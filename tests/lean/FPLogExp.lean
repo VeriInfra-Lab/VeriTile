@@ -80,7 +80,7 @@ theorem piecewise_execution (a : ℚ) :
     FP.LogExp.useIdentity, FP.LogExp.absolute,
     FP.LogExp.input, numeric, numericLt, numericLe,
     State.setReg, bop, ofFloat, toFloat, model]
-  split <;> simp_all [bop] <;> ring
+  split <;> simp_all <;> ring
 
 -- Both signs at 0.5 use fallback, both signs at 80 return a, and the
 -- near-zero and extreme negative inputs still execute the original calls.

@@ -127,7 +127,6 @@ theorem software_decode_formula (x : Float32Bits) :
   unfold FP.Value.exponent FP.Value.fraction FP.Value.sign FP.Value.raw FP.Format.fractionBits
   dsimp only
   simp only [show 23+8=31 from rfl, bne_iff_ne, ite_not]
-  rfl
 
 /-- Universal agreement for every payload, including signed zeros, subnormals,
 normals, infinities and every NaN payload. -/

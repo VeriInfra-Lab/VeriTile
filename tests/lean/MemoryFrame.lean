@@ -129,8 +129,9 @@ theorem maskedFalseStore_writesWithin_activeTileImage
       convert Stmt.storeAddressesWithin_region_mask outReg (Op.constNat 0)
         (Op.constBool false) s (Tile.scalar 0) (by simp [evalOp])
         (Tile.scalar false) (by simp [evalOp]) using 1
-      funext i
-      simp)
+      · funext i
+        simp
+      · rfl)
 
 specification blockPtrOOBStore_writesWithin_checkedFootprint
     (outReg : RegionName) (s : BlockState) :

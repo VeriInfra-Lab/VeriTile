@@ -83,7 +83,7 @@ theorem lanes_structural {α : Type} [Inhabited α] (M : FP.Structural.Algebra �
 
 theorem eval_withPrecision {sh : TileShape} (q) (a : Op .real sh) (s : BlockState) :
     evalOp (dtype := .real) (.withPrecision FloatDType.real q a) s = evalOp a s := by
-  rw [evalOp.eq_def]; rfl
+  rw [evalOp.eq_def]
 
 theorem eval_abs {sh : TileShape} (a : Op .real sh) (s : BlockState) :
     evalOp (dtype := .real) (.absFloat FloatDType.real a) s =
@@ -128,7 +128,7 @@ def used (X Y : RegionName) : ComputeKernel := triton (X : *fp32, Y : *fp32) {
 theorem evalOpR_withPrecision {sh : TileShape} (M : MachineModel) (q) (a : Op .real sh)
     (s : BlockState) :
     evalOpR M (dtype := .real) (.withPrecision FloatDType.real q a) s = evalOpR M a s := by
-  rw [evalOpR.eq_def]; rfl
+  rw [evalOpR.eq_def]
 
 /-- When the undefined value is NaN, the output is any integer of the type, so the
 kernel satisfies no `f`. -/
@@ -226,8 +226,6 @@ theorem floor_infinity (s : BlockState) (h : s.readMem "X" 0 = .posInf) :
     ∃ t, exec (floors "X" "Y").toAlgKernel s = some t ∧ t.readMem "Y" 0 = .posInf := by
   kernel_simp [floors, h, eval_abs, eval_constant, Ext.abs, Tile.cop, Tile.select, Tile.uop,
     ComparableDType.lt, Ext.lt]
-  erw [eval_constant]
-  simp
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

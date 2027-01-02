@@ -150,8 +150,8 @@ theorem forRangeAux_inv
           stepForRangeAux idx cur stop step body s = some s_final ∧
           stop ≤ final ∧ P final s_final := by
     intro k
-    induction k using Nat.strong_induction_on with
-    | h k ih =>
+    induction k using Nat.strongRecOn with
+    | ind k ih =>
       intro cur s hk hP
       by_cases hdone : stop ≤ cur
       · refine ⟨cur, s, ?_, hdone, hP⟩

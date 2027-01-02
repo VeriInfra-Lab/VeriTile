@@ -2010,6 +2010,7 @@ theorem stepWhileAux_agreeOn (bounds : RegionBounds) (c : Op .bool []) (body : L
   | 0 => rw [stepWhileAux, stepWhileAux]; exact .none
   | n + 1 =>
       rw [stepWhileAux, stepWhileAux]
+      dsimp only
       rw [Stmt.whileTraceSafe] at hms
       obtain ⟨hmsc, hms⟩ := hms
       have IHc := evalOp_agreeOn bounds c s₁ s₂ hag hmsc

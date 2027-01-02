@@ -116,7 +116,7 @@ theorem online_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     (exec_of_shapesValid _ (normalizer_valid xReg yReg N) origin).trans
       (congrArg (fun code => run (sourceEngine M) code origin) (kernel_body xReg yReg N))
   rw [he, run_append]
-  simpa [initialCode, onlineSoftmaxKernel, ComputeKernel.surfaceBody, run, step, evalExpr, evalComputeOp, evalOp_unfold, s] using ht
+  simpa [initialCode, onlineSoftmaxKernel, ComputeKernel.surfaceBody, run, step, evalExpr, evalComputeOp, evalOp_unfold, s] using! ht
 
 /-- The read-only observation prefix also performs the full source's second
 input read, retaining its actual FP32-loaded row in register x. -/

@@ -120,6 +120,7 @@ theorem while_congr_on_reachable {α : Type} [Inhabited α] (M : Algebra α)
     | succ n ih =>
       intro s hr
       rw [whileAux, whileAux]
+      dsimp only
       cases hc : evalOp M none cond s with
       | none => rfl
       | some c =>

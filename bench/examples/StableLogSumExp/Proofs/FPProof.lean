@@ -176,7 +176,7 @@ private theorem actual_right : ∃ t, exec back right start = some t ∧
   · simpa [right,guarded_log_sum_expKernel,FP.Structural.exec,run,step,evalExpr,evalComputeOp,evalOp_unfold,
       ComputeDType.eraseDType,numeric,numericLt,numericLe,bop,store,toFloat,ofFloat,TileShape.axisDim,TileShape.eraseAxis,
       FP.Scheduled.Profile.algebra,FP.Scheduled.fp32,FP.ScalarReduction.algebra,Algebra.withDefaultPrecision,
-      resolvePrecision,Option.getD,compare_lt,compare_le,abs_op,lit_half,lit_two,lit_eighty,cast_eq,reduce_eq] using ran
+      resolvePrecision,Option.getD,compare_lt,compare_le,abs_op,lit_half,lit_two,lit_eighty,cast_eq,reduce_eq] using! ran
   · change t.mem "y" 0=Cell.mk .bf16 (candidateValue back plans.sums Ext.lt Ext.le xs) at h
     rwa [guarded_value] at h
 

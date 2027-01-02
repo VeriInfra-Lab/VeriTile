@@ -22,7 +22,7 @@ theorem gauss_le_half (c : ℝ) (hc : 0 ≤ c) :
   rw [intervalIntegral.integral_of_le hc, ← mass]
   refine setIntegral_mono_set integrable.integrableOn ?_ ?_
   · exact Filter.Eventually.of_forall fun t => (Real.exp_pos _).le
-  · exact (Ioc_subset_Ioi_self).eventuallyLE
+  · exact (Ioc_subset_Ioi_self).eventuallySubset
 
 theorem erf_le (b : ℝ) (hb : 0 ≤ b) :
     erfReal b ≤ 1 - 2 / Real.sqrt Real.pi * Real.exp (-((b + 1) ^ 2)) := by

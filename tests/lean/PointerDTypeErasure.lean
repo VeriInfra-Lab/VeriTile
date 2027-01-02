@@ -7,7 +7,6 @@ open VeriTile.Triton
 theorem fp16_base_becomes_real (r : Region .fp16) :
     (Op.ptrBase r).eraseDType = Op.ptrBase (r.cast : Region .real) := by
   rw [Op.eraseDType.eq_def]
-  rfl
 
 theorem integer_base_stays_integer (r : Region .int) :
     (Op.ptrBase r).eraseDType = Op.ptrBase r := by
@@ -39,7 +38,6 @@ theorem fp16_block_becomes_real (r : Region .fp16) (offset : Nat)
     (Op.makeBlockPtr r offset parent shape strides offsets).eraseDType =
       Op.makeBlockPtr (r.cast : Region .real) offset parent shape strides offsets := by
   rw [Op.eraseDType.eq_def]
-  rfl
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

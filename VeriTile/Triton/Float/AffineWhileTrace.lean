@@ -55,8 +55,8 @@ theorem range_to_trace (M : Algebra α) (counter bound : RegName) (stride stop :
       range M counter current stop stride body s=some final →
       Trace M (guard counter bound) body s final := by
     intro distance
-    induction distance using Nat.strong_induction_on with
-    | h distance ih =>
+    induction distance using Nat.strongRecOn with
+    | ind distance ih =>
       intro current state final measure normalized boundValue ran
       have counterValue := normalized_read state counter current normalized
       by_cases active : current<stop

@@ -139,6 +139,7 @@ theorem empty_reshape_succeeds :
     (FP.Structural.evalOp model none
       (.reshape [0] (.full [0,3] (.constFloat .fp16 0))) initial).isSome = Bool.true := rfl
 
+set_option maxRecDepth 4096 in
 /-- The frontend's complete program executes with typed reduction support;
 the widened sum sees four extra casts after the initial typed-zero casts. -/
 theorem source_executes : ∃ t,

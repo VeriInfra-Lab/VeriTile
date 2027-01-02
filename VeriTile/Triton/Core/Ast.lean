@@ -1086,8 +1086,6 @@ theorem minusOneBitcast_toAlgorithm :
     Int32Bits.toInt_negOne
   simp [constOpToAlgorithm?, minusOneBitcast, minusOneBits, constPayload?, bitcastPayload,
     constToAlgorithm?]
-  change Except.ok (Op.constInt (Int32Bits.toInt ({ bits := 0xffffffff#32 } : Int32Bits))) =
-    Except.ok (Op.constInt (-1))
   rw [hsigned]
 
 end ComputeOp

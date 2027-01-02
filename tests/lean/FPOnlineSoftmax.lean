@@ -76,7 +76,7 @@ theorem comparison_domain_is_satisfiable :
   · exact (OnlineSoftmaxFPComparison.requirements_holds _ _ _ _ _).mp original_domain_is_satisfiable
   · change FP.SoftmaxShift.ShiftDomain model domain (fun _ : Fin 2 => 0) 0
       (.add (.add .zero (.input 0)) (.input 1))
-    constructor <;> try norm_num [domain, FP.SoftmaxShift.exp, model]
+    constructor <;> norm_num [domain, FP.SoftmaxShift.exp, model]
     constructor <;>
       norm_num [domain, FP.SoftmaxShift.exponentials, FP.SoftmaxShift.exp,
         FP.SoftmaxShift.scale, FP.ScalarArithmetic.zero, FP.ScalarArithmetic.one,
@@ -86,7 +86,7 @@ theorem comparison_domain_is_satisfiable :
       FP.SoftmaxShift.exp, FP.ScalarArithmetic.zero, FP.ScalarArithmetic.add, FP.ScalarArithmetic.mul, model]
   · change FP.SoftmaxShift.ShiftDomain model domain (fun _ : Fin 2 => 0) 0
       (.add (.input 0) (.add (.input 1) .zero))
-    constructor <;> try norm_num [domain, FP.SoftmaxShift.exp, model]
+    constructor <;> norm_num [domain, FP.SoftmaxShift.exp, model]
     constructor <;>
       norm_num [domain, FP.SoftmaxShift.exponentials, FP.SoftmaxShift.exp,
         FP.SoftmaxShift.scale, FP.ScalarArithmetic.zero, FP.ScalarArithmetic.one,

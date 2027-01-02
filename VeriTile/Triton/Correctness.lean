@@ -582,12 +582,12 @@ def RealizesFrame_without_Rounding {ι : Type} {α : Type} [OutputReadable α]
   | ok ak =>
       simp
       constructor
-      · intro h s0 s' hExec hs0 i hi
-        have hout := h s0 s' hExec hs0 i
+      · intro h s' hExec i hi
+        have hout := h s' hExec i
         simpa [hi] using hout
-      · intro h s0 s' hExec hs0 i
+      · intro h s' hExec i
         by_cases hi : mask i
-        · simpa [hi] using h s0 s' hExec hs0 i hi
+        · simpa [hi] using h s' hExec i hi
         · simp [hi]
 
 /-- A scalar Real output equals `expected` after executing `kernel` from `initialState`. -/

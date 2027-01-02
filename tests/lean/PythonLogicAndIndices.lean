@@ -149,10 +149,10 @@ example (X : RegionName) (n : Nat) :
     } := rfl
 
 /-- No execution where the condition is false: the operand of the comparison has no value then. -/
-def requires (condition : Op .bool []) : Stmt :=
+def requiresCond (condition : Op .bool []) : Stmt :=
   .ifThen (.lt .nat .nil (.natRequire condition (.constNat 1)) (.constNat 0)) []
 
-def noExecution : Stmt := requires (.constBool Bool.false)
+def noExecution : Stmt := requiresCond (.constBool Bool.false)
 
 /-- Triton rejects the Python float where `b` is false, and that path does not run. -/
 example (L : RegionName) (b : Bool) (n : Nat) :
@@ -160,7 +160,7 @@ example (L : RegionName) (b : Bool) (n : Nat) :
       if (n if b else 1.5):
           tl.store(L, 1)
     } : ComputeKernel).body =
-      [requires (.constBool (decide (b = Bool.true))), .ifThenElse (.constBool b)
+      [requiresCond (.constBool (decide (b = Bool.true))), .ifThenElse (.constBool b)
         [.ifThen (.ne .nat .nil (.constNat n) (.constNat 0))
           [.store .int [] (.region (Region.cast L) (.constNat 0)) (.castNatToInt (.constNat 1)) .none]]
         [noExecution]] := rfl
@@ -172,12 +172,12 @@ example (L : RegionName) (n : Nat) :
       for i in tl.static_range(n):
           if i or 1.5:
               tl.store(L, 1)
-    } : ComputeKernel).body = [requires (.constBool (decide (n = 0 ∧ ∀ k < n, ¬k = 0)))] := rfl
+    } : ComputeKernel).body = [requiresCond (.constBool (decide (n = 0 ∧ ∀ k < n, ¬k = 0)))] := rfl
 
 /-- The same for the condition of a choice. -/
 example (L : RegionName) (b : Bool) :
     (triton (L : *i64) { tl.store(L, 1 if b and 1.5 else 2) } : ComputeKernel).body =
-      [requires (.constBool (decide (b = Bool.false))), .ifThenElse (.constBool b) [noExecution]
+      [requiresCond (.constBool (decide (b = Bool.false))), .ifThenElse (.constBool b) [noExecution]
         [.store .int [] (.region (Region.cast L) (.constNat 0))
           (.castNatToInt (.ite (.constBool Bool.false) (.constNat 1) (.constNat 2))) .none]] := rfl
 

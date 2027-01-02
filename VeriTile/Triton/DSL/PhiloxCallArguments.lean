@@ -147,7 +147,7 @@ private def escapeTo (source : String) : String := Id.run do
         before:=before.push (← `(tritonStmt| tl.source_helper $helper:ident = tl.uint_to_uniform_float))
       for i in [:words.length] do
         let name : Ident := if words[i]!.1==`to then
-          ⟨Syntax.ident .none "«to»" `to []⟩ else mkIdent words[i]!.1
+          ⟨Syntax.ident .none "«to»".toRawSubstring `to []⟩ else mkIdent words[i]!.1
         let value:=bound[i]!
         before:=before.push (← `(tritonStmt| $name:ident = tl.bitcast($(($value:ident).bits.toNat), tl.float32)))
       for i in [:integers.length] do

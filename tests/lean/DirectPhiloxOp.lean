@@ -154,7 +154,7 @@ theorem missing_last_operand_is_evaluated_typed {α : Type} [Inhabited α]
     (h : s.regs .int [] "missing" = none) :
     FP.Structural.evalOp M p
       (emptyOutput (.constInt 0) (.constInt 0) (.ref .int [] "missing")) s = none := by
-  simp only [emptyOutput, emptyShapes, emptyOutputs, Shapes.at, FP.Structural.evalOp, h, bind, Option.bind]
+  simp only [emptyOutput, emptyShapes, emptyOutputs, Shapes.at, FP.Structural.evalOp, h, pure, bind, Option.bind]
 
 def halfWay : Op .real [] := .uniform32 (.constNat 0x01000001)
 

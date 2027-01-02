@@ -1,7 +1,7 @@
 # Automatic proof attempts
 
 `scripts/prove.sh` runs the `lean4` Claude Code plugin's `/lean4:autoprove`
-command, then uses [Lean's official comparator](https://github.com/leanprover/comparator)
+command, then uses Lean’s built-in `lake comparator`
 to decide whether the requested theorems were proved.
 
 ## Numerical experiments
@@ -17,12 +17,10 @@ and evidence identities.
 
 ## Setup
 
-Use Linux with Landlock ABI v4 or newer and a working systemd user service. Install
-Go 1.24+, the project's Lean toolchain, Python 3, and ripgrep (`rg`).
-The Claude Code `lean4` plugin is needed only for agent-driven proof attempts
-through `scripts/prove.sh`; the artifact and bench audits do not need it.
-Build the judge tools once, outside the project (to avoid copying them into each
-judging workspace):
+Install the project's Lean toolchain, Python 3, ripgrep (`rg`) and bubblewrap
+(`bwrap`) on Linux with a working systemd user service. The Claude Code `lean4`
+plugin is needed only for agent-driven proof attempts through `scripts/prove.sh`.
+Install the launcher outside the project to keep it out of judging workspaces.
 
 ```bash
 scripts/setup-comparator.sh /tmp/veritile-proof-tools
@@ -30,27 +28,15 @@ export PATH="/tmp/veritile-proof-tools/bin:$PATH"
 lake build VeriTile VeriTileFull
 ```
 
-The installer pins upstream comparator commit
-`2a00b30df5e9173e70c4e4ec669fdf03da3163b9`, which targets Lean 4.29.0,
-its lockfile's lean4export revision, and landrun commit
-`5283024a2f49b28046c3b4a06d7d775c058d4d80`. Revisit these pins when upgrading
-Lean. The landrun pin preserves the CLI argument handling expected by this
-comparator version. `COMPARATOR_BIN` may specify another compatible official comparator
-executable; `landrun` and `lean4export` must be on `PATH`.
+Lean 4.37.1 ships Lake's official comparator, exporter and kernel checker.
+The setup script creates a `comparator <config.json>` launcher for the version
+selected by `lean-toolchain`. Rerun setup after changing toolchains.
+`COMPARATOR_BIN` can point to a compatible launcher.
 
-The prerequisite check uses comparator's `--best-effort` filesystem settings
-and separately requires strict Landlock TCP mediation. This supports ABI v4
-while keeping filesystem and network isolation mandatory. Run the checks from
-the host shell when an enclosing workspace sandbox denies access to the
-systemd user bus.
-
-For the pinned Lean 4.29 checker, the installer backports the upstream
-[string-literal replay fix](https://github.com/leanprover/lean4/commit/94e0a0e4f6f4c3fa207aa7738fdd198067b4b3de).
-It checks the exact checker source before and after applying the patch. The
-fix replays `String.ofList` and `Char.ofNat` before declarations that reduce
-string literals; these implicit dependencies are absent from ordinary
-constant traversal. Both definitions are still checked by the kernel.
-Statement comparison, axiom checks, kernel replay and sandboxing remain enabled.
+The prerequisite check verifies that bubblewrap can start an isolated
+network namespace with a read-only filesystem and systemd can restrict Unix
+sockets. Use a host shell with access to the systemd user bus. A failed
+isolation check stops the run before the proof snapshot is copied.
 
 ## Usage
 
@@ -80,7 +66,7 @@ Comparator builds and compares `ComparatorChallenge` and `ComparatorSolution`,
 checks the selected statements and their referenced definitions, checks for
 unpermitted axioms, and replays the exported proof in Lean's kernel. The allowed
 axioms are exactly `propext`, `Quot.sound`, and `Classical.choice`. The runner uses
-upstream's systemd AF_UNIX restriction along with comparator's landrun sandbox.
+the systemd AF_UNIX restriction alongside Lake's bubblewrap sandbox.
 It never falls back to matching agent text or compiler output.
 
 - Exit 0: official comparator accepted all selected theorems.
@@ -90,7 +76,9 @@ It never falls back to matching agent text or compiler output.
 Each attempt writes `Logs/<basename>_<unique-id>/` with the original challenge,
 candidate source, comparator configuration and output, agent JSON stream,
 input-source hashes, and `result.json` containing the two exit codes and the
-comparator binary hash. The temporary copy of the build cache is removed.
+comparator launcher hash. The launcher includes the setup-time SHA-256 digests
+of Lake, the exporter, the checker and their shared Lean libraries. The temporary
+copy of the build cache is removed.
 
 The starting sources, dependencies, tools, and host must be trusted. This
 wrapper runs a local coding agent with filesystem access; it does not isolate

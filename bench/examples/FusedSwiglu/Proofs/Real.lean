@@ -180,7 +180,7 @@ theorem unfused_region_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B �
     (fun i => xs i * Real.sigmoid (xs i)) ys hs' hy'
   refine ⟨s2, ?_, ?_, ?_⟩
   · rw [unfused_exec_split, he1, Option.bind_some, he2]
-  · simpa only [hp1] using hv
+  · simpa only [hp1] using! hv
   · intro r o ho hs
     exact (hf2 r o (by simpa only [hp1] using ho)).trans (hf1 r o hs)
 

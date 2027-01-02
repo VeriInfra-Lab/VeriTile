@@ -67,7 +67,6 @@ private theorem run_successor_left {α : Type} [Inhabited α] (M : Algebra α) (
   cases h : s.regs .nat [] "i" <;>
     simp [lhsCode, fragment, bounded, index, run, step, evalExpr, evalComputeOp,
       evalOp_unfold, numeric, numericLt, natLt, bop, h]
-  all_goals rfl
 
 private theorem run_successor_right {α : Type} [Inhabited α] (M : Algebra α) (s : State α) :
     run M (rhsCode .successor) s =
@@ -78,7 +77,6 @@ private theorem run_successor_right {α : Type} [Inhabited α] (M : Algebra α) 
   cases h : s.regs .nat [] "i" <;>
     simp [rhsCode, fragment, bounded, index, plus, run, step, evalExpr, evalComputeOp,
       evalOp_unfold, numeric, numericLt, natLt, bop, h]
-  all_goals rfl
 
 /-- Count conversion has no rule that is free of evidence: the rounding axioms
 do not place the integers below `limit` on the grid. This handle carries the

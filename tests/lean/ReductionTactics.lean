@@ -30,7 +30,7 @@ set_option linter.unusedSectionVars false
 theorem syntax_fallback (R : Spec.Assumptions Nat) (h : Spec.Derivation R [1] [2]) :
     [0, 1, 9] ≡[R] [0, 2, 9] := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 def forward (input output : RegionName) (stride B : Nat) : ComputeKernel :=
     triton (input : *fp32, output : *fp32) {
@@ -109,14 +109,14 @@ theorem renamed_equiv (input output : RegionName) (stride B : Nat)
     (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (R : Rules) :
     io input output stride B Bool.false ≡[R] io input output stride B Bool.true := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 -- The input and output may be the same buffer.
 theorem inplace_alias (stride B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576)
     (R : Rules) :
     io "buffer" "buffer" stride B Bool.false ≡[R] io "buffer" "buffer" stride B Bool.true := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 -- Verify that structural decomposition exposes a numerical relation, and that
 -- the difference is not changed into equality of the two address vectors.

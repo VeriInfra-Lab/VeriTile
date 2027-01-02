@@ -473,7 +473,6 @@ example (N : Nat) :
         (Kernel.mk [] []
           [Stmt.assign .real [N] "z" (Op.full [N] (Op.const 0))]) := by
   simp [zerosFp32ComputeSmoke, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?]
-  rfl
 
 example (N : Nat) :
     fullFp32ComputeSmoke N =
@@ -489,7 +488,6 @@ example (N : Nat) :
         (Kernel.mk [] []
           [Stmt.assign .real [N] "z" (Op.full [N] (Op.const 1))]) := by
   simp [fullFp32ComputeSmoke, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?]
-  rfl
 
 example (N : Nat) :
     fp32AccumulatorArithSmoke N =
@@ -513,7 +511,6 @@ example (N : Nat) :
               (Op.add NumericDType.real Broadcast.scalarR
                 (Op.ref .real [N] "z") (Op.const 1))]) := by
   simp [fp32AccumulatorArithSmoke, ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?]
-  constructor <;> rfl
 
 example (N : Nat) :
     fp32CastComputeSmoke N =

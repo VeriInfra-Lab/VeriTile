@@ -25,7 +25,7 @@ theorem range_fold {α : Type} {β : Sort u} [Inhabited α] (M : Algebra α)
       (cur + stride) stop stride (update cur initial) next fold hfold hstep hdone hz hnext
     refine ⟨final, ?_, ?_⟩
     · rw [range]
-      simpa only [hz, hc, if_false, if_true, hrun, Option.bind_some] using hfinal
+      simpa only [hz, hc, and_false, ite_false, ite_true, hrun, bind, Option.bind_some] using hfinal
     · simpa only [hfold cur initial, hz, hc, if_false, if_true] using hresult
   · exact ⟨s, by simp [range, hz, hc],
       by simpa only [hfold cur initial, hz, hc, if_false] using hdone cur initial s h⟩
@@ -55,7 +55,7 @@ theorem rangeInt_fold {α : Type} {β : Sort u} [Inhabited α] (M : Algebra α)
       (cur + stride) stop stride (update cur initial) next fold hfold hstep hdone hz hnext
     refine ⟨final, ?_, ?_⟩
     · rw [rangeInt]
-      simpa only [hz, hi, if_false, if_true, hrun, Option.bind_some, Nat.cast_add] using hfinal
+      simpa only [hz, hi, and_false, ite_false, ite_true, hrun, bind, Option.bind_some, Nat.cast_add] using hfinal
     · simpa only [hfold cur initial, hz, hc, if_false, if_true] using hresult
   · have hi : ¬ (cur : Int) < stop := by omega
     exact ⟨s, by simp [rangeInt, hz, hi],

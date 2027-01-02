@@ -136,6 +136,7 @@ private def typedFused : Op .fp32 [16,16] :=
     (.full [16,16] (.constFloat .fp16 3))
     (.full [16,16] (.constFloat .fp32 7)) { inputPrecision := some "ieee" }
 
+set_option maxRecDepth 4096 in
 theorem typed_channels_and_options_reach_backend :
     FP.Structural.evalOp { model with cast := fun _ _ _ x => x + 1 }
       none typedFused initial = some (fun _ => 207) := rfl

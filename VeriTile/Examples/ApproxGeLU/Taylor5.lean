@@ -560,6 +560,7 @@ lemma geluError_hasDerivAt (x : ℝ) :
       ((2 / Real.sqrt Real.pi) * gaussianKernel z / Real.sqrt 2) x := by
     have h := (realErf_hasDerivAt z).comp x hz_deriv
     convert h using 1
+    · rfl
     rw [hz_def, div_eq_mul_inv, one_div]
   have h_gap : HasDerivAt
       (fun y : ℝ => Real.tanh (c * (y + k * (y * y * y))) - realErf (y / Real.sqrt 2))
@@ -576,7 +577,6 @@ lemma geluError_hasDerivAt (x : ℝ) :
     funext y
     rw [geluError, approxGeLUScalar_sub_exactGeLUScalar]
   rw [h_eq]
-  rw [geluErrorDeriv, hc_def, hk_def, ← hu_def, ← hz_def]
   exact h_prod
 
 /-- GeLU-specialized interval certificate. This packages the generic mean-value

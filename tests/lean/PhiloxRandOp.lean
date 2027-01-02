@@ -109,7 +109,7 @@ theorem dropout_mask_fp32
   apply congrArg some
   funext i
   simpa only [FP.Structural.bop, Broadcast.leftIndex, Broadcast.rightIndex,
-    FP.Value.ofBits] using hsame
+    FP.Value.ofBits] using! hsame
 
 theorem invalid_seed_rejected (s : BlockState) :
     evalOp (.rand zeroRoundProfile (.constInt (2^31)) (.constInt 0)) s = none := by

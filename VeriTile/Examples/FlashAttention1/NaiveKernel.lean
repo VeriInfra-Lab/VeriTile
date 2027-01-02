@@ -32,6 +32,7 @@ noncomputable def fa1NaiveDirectOut {M S D Bd : Nat}
   Tile.bop NumericDType.real.div (Broadcast.consSame (Broadcast.consR Broadcast.nil))
     o (Tile.expandDim ⟨1, by simp⟩ l)
 
+set_option maxHeartbeats 800000 in
 theorem fa1NaiveDirectOut_eq_oFreeBoundary {M S D Bd : Nat} (hS : 0 < S)
     (Q : TileIndex [M, D] → ℝ) (K V : TileIndex [S, D] → ℝ)
     (scale : ℝ) (idx : TileIndex [M, Bd]) :
@@ -281,9 +282,6 @@ theorem fa1_naive_compute_boundaryD_correct
   · simp [fa1NaiveComputeBoundaryD, stepStmts, stepStmt, evalOp,
       hQ, hK, hV, scores, p, l, o, out, s1, s2, s3, s4, s',
       Option.bind]
-    repeat unfold evalOp
-    simp [hQ, hK, hV, scores, p, l, o, out, s1, s2, s3, s4, s',
-      Option.bind]
   · simp [s', s4, out, fa1NaiveDirectOut, scores, p, l, o]
   · intro dtype shape name hScores hP hL hO hOut
     simp [s', s1, s2, s3, s4, BlockState.setReg, hScores, hP, hL, hO, hOut]
@@ -370,11 +368,6 @@ theorem fa1_naive_compute_causal_boundaryD_correct
       hOffsM, hOffsN, hQ, hK, hV, scoresRaw, causal, scores, p, l, o, out,
       s1, s2, s3, s4, s5, s6, s',
       Tile.bop, Tile.cop, Tile.expandDim, Tile.select,
-      NumericDType.add, NumericDType.mul, ComparableDType.ge,
-      TileShape.dropInsertedIndex, Option.bind]
-    repeat unfold evalOp
-    simp [hOffsM, hOffsN, hQ, hK, hV, scoresRaw, causal, scores, p, l, o, out,
-      s1, s2, s3, s4, s5, s6, s', Tile.bop, Tile.cop, Tile.expandDim, Tile.select,
       NumericDType.add, NumericDType.mul, ComparableDType.ge,
       TileShape.dropInsertedIndex, Option.bind]
   · simp [s', s6, out, fa1NaiveCausalDirectOut, scoresRaw, causal, scores, p, l, o]
@@ -604,13 +597,6 @@ theorem fa1_naive_pre_boundaryD_correct
       hPids0, hPids1, hPids2,
       qBase, kBase, vBase, oBase, qPtrs, qSeqMask, qDMask, qMask,
       qLoaded, kPtrs, vPtrs, kvDMask, kLoaded, vLoaded, s0]
-    unfold evalOp
-    simp [Tile.bop, Tile.cop, Tile.expandDim, NumericDType.add, NumericDType.mul,
-      ComparableDType.lt, Option.bind, TileShape.dropInsertedIndex,
-      BlockState.readMem, Tile.vec, Tile.ofReal,
-      hPids0, hPids1, hPids2,
-      qBase, kBase, vBase, oBase, qPtrs, qSeqMask, qDMask, qMask,
-      qLoaded, kPtrs, vPtrs, kvDMask, kLoaded, vLoaded, s0]
     rfl
   · simp [s0, s19, s18, s17, s16, s15, s14, s13, s12, s11, s10, s9, s8, s7, s6, s5, s4, s3, s2, s1]
   · simp [s0, s19, s18, s17, s16, s15, s14, s13, s12, s11, s10, s9, s8, s7, s6, s5, s4, s3, s2, s1]
@@ -716,11 +702,6 @@ theorem fa1_naive_store_boundaryD_correct
         NumericDType.add, NumericDType.mul,
         ComparableDType.lt, Bool.and_eq_true, Option.bind,
         TileShape.dropInsertedIndex]
-  unfold evalOp
-  simp [hOffsM, hOffsD, hOBase, hOut, Tile.bop, Tile.cop, Tile.expandDim,
-        Tile.vec, NumericDType.add, NumericDType.mul,
-        ComparableDType.lt, Bool.and_eq_true, Option.bind,
-        TileShape.dropInsertedIndex]
   rw [show batch * sOB + headIdx * sOH + qb * M * sOM
         + idx.1.val * sOM + idx.2.1.val * sOD =
       batch * sOB + headIdx * sOH
@@ -789,11 +770,6 @@ theorem fa1_naive_store_causal_boundaryD_correct
   simp [observeTileAt, fa1NaiveStoreBoundaryD, stepStmts, stepStmt, evalOp, hOffsM, hOffsD, hOBase, hOut,
         Tile.bop, Tile.cop, Tile.expandDim, Tile.vec,
         NumericDType.add, NumericDType.mul,
-        ComparableDType.lt, Bool.and_eq_true, Option.bind,
-        TileShape.dropInsertedIndex]
-  unfold evalOp
-  simp [hOffsM, hOffsD, hOBase, hOut, Tile.bop, Tile.cop, Tile.expandDim,
-        Tile.vec, NumericDType.add, NumericDType.mul,
         ComparableDType.lt, Bool.and_eq_true, Option.bind,
         TileShape.dropInsertedIndex]
   rw [show batch * sOB + headIdx * sOH + qb * M * sOM
@@ -1004,6 +980,7 @@ theorem fa1_naive_forward_correct_strided_causal_boundaryD
   exact fa1_naive_store_causal_boundaryD_correct outReg qb batch headIdx sOB sOH sOM sOD
     Q K V scale s1 hS hDLe hOffsM1 hOffsD1 hOBase1 hOut1 hInj idx hLt hDIdx
 
+set_option maxHeartbeats 1500000 in
 theorem fa1_naive_forward_correct_4D_boundaryD
     {B H S_q S_k D Bd M : Nat}
     (hSk : 0 < S_k) (hDLe : D ≤ Bd)
@@ -1135,6 +1112,7 @@ theorem fa1_naive_forward_correct_4D_boundaryD
   rw [slice4DQRowsBoundary_of_lt M Q4D _ _ _ i d' hLt]
   rfl
 
+set_option maxHeartbeats 2000000 in
 theorem fa1_naive_forward_correct_4D_causal_boundaryD
     {B H S_q S_k D Bd M : Nat}
     (hSk : 0 < S_k) (hDLe : D ≤ Bd)
@@ -1300,7 +1278,7 @@ theorem fa1_naive_forward_correct_4D_boundaryD_views
          FA1Views4D.outBlockOffsetD, TensorView.loaded, TensorView.offset,
          FA1Layout4D.qStrides, FA1Layout4D.kStrides,
          FA1Layout4D.vStrides, FA1Layout4D.oStrides]
-    using fa1_naive_forward_correct_4D_boundaryD (hShapes := hShapes) hSk hDLe
+    using! fa1_naive_forward_correct_4D_boundaryD (hShapes := hShapes) hSk hDLe
       views.qReg views.kReg views.vReg views.outReg
       views.layout.qB views.layout.qH views.layout.qS views.layout.qD
       views.layout.kB views.layout.kH views.layout.kS views.layout.kD
@@ -1343,7 +1321,7 @@ theorem fa1_naive_forward_correct_4D_causal_boundaryD_views
          FA1Views4D.outBlockOffsetD, TensorView.loaded, TensorView.offset,
          FA1Layout4D.qStrides, FA1Layout4D.kStrides,
          FA1Layout4D.vStrides, FA1Layout4D.oStrides]
-    using fa1_naive_forward_correct_4D_causal_boundaryD (hShapes := hShapes) hSk hDLe
+    using! fa1_naive_forward_correct_4D_causal_boundaryD (hShapes := hShapes) hSk hDLe
       views.qReg views.kReg views.vReg views.outReg
       views.layout.qB views.layout.qH views.layout.qS views.layout.qD
       views.layout.kB views.layout.kH views.layout.kS views.layout.kD

@@ -145,7 +145,6 @@ theorem dtype_erasure_retains_options :
       dot { outDType := some .fp16, allowTF32 := some Bool.false } := by
   conv_lhs => unfold dot Op.eraseDType
   simp [dot, input, Op.eraseDType]
-  rfl
 
 theorem flatten_retains_options (A : FlatAlloc) (options : DotOptions) :
     A.flattenOp (dot options) = dot options := by
@@ -184,7 +183,6 @@ theorem flatten_retains_typed_channels (A : FlatAlloc) :
     A.flattenOp typedDot = typedDot := by
   conv_lhs => unfold typedDot FlatAlloc.flattenOp
   simp [typedDot, FlatAlloc.flattenOp]
-  erw [FlatAlloc.flattenOp]
 
 set_option maxHeartbeats 1600000
 set_option linter.unusedSimpArgs false

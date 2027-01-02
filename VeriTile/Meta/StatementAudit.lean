@@ -61,10 +61,16 @@ def stmtConsts (name : Name) : CommandElabM (Array Name) := do
   let info ← liftCoreM <| getConstInfo name
   return info.type.getUsedConstants
 
+/-- Lean 4.37 excludes theorem proofs from `ConstantInfo.value?` by default.
+Follow proofs during the audit while keeping opaque declarations opaque. -/
+def auditBody? : ConstantInfo → Option Expr
+  | .thmInfo t => some t.value
+  | info => info.value?
+
 /-- Constants in the VALUE (body) of a declaration, or `#[]` if it has none. -/
 def valueConsts (env : Environment) (name : Name) : Array Name :=
   match env.find? name with
-  | some info => (info.value?.map (·.getUsedConstants)).getD #[]
+  | some info => ((auditBody? info).map (·.getUsedConstants)).getD #[]
   | none => #[]
 
 /-- Transitive closure of `valueConsts`, restricted to project (non-core)
@@ -105,12 +111,11 @@ elab "#stmtSurfaceSubset " id:ident " ⊆ " "[" allow:ident,* "]" : command => d
 
 /-- Shared axiom check for explicit names and environment-discovered headlines. -/
 def auditAxioms (name : Name) : CommandElabM Unit := do
-  let env ← getEnv
-  let (_, st) := ((CollectAxioms.collect name).run env).run {}
+  let st ← Lean.collectAxioms name
   let allowed : Array Name := #[`propext, `Classical.choice, `Quot.sound]
-  let bad := st.axioms.filter (fun a => ! allowed.contains a)
+  let bad := st.filter (fun a => ! allowed.contains a)
   if bad.isEmpty then
-    logInfo m!"{name}: axiom footprint ⊆ standard base ✓  ({st.axioms})"
+    logInfo m!"{name}: axiom footprint ⊆ standard base ✓  ({st})"
   else
     throwError m!"{name}: DISALLOWED axioms {bad} (sorryAx ⇒ fake proof)"
 
@@ -246,7 +251,7 @@ partial def specDependencies (env : Environment) (work : List Name)
       return ← specDependencies env rest seen { found with library := found.library.push n }
     let some info := env.find? n | return ← specDependencies env rest seen found
     let mut next ← specExprConsts env info.type
-    if let some value := info.value? then
+    if let some value := auditBody? info then
       next := next ++ (← specExprConsts env value)
     specDependencies env (next.toList ++ rest) seen { found with project := found.project.push n }
 
@@ -442,6 +447,7 @@ private structure FPAssumptionState where
   printedAdmissions : Array (Expr × Expr) := #[]
   unresolved : Bool := false
   fpConstants : Std.HashMap Name Bool := {}
+  fpExprs : Std.HashMap Expr Bool := {}
   remaining : Nat := 100000
 
 /-- Conservative reachability, including declaration types and projection
@@ -466,27 +472,39 @@ private partial def fpConstantReachable (root : Name) (work : List Name)
     if isCoreConst env name then return ← fpConstantReachable root rest seen
     let some info := env.find? name | return true
     let mut next ← specExprConsts env info.type
-    if let some value := info.value? then next := next ++ (← specExprConsts env value)
+    if let some value := auditBody? info then next := next ++ (← specExprConsts env value)
     fpConstantReachable root (next.toList ++ rest) seen
 
-private def fpExprReachable (proof : Expr) : StateRefT FPAssumptionState MetaM Bool := do
-  let env ← getEnv
-  let mut names ← specExprConsts env proof
-  -- Actual proof arguments can introduce FP dependencies into otherwise
-  -- generic helpers. Include free-variable types instead of inspecting only
-  -- the helper's declaration or the result type of this proof.
-  let visit : StateRefT (Bool × Array Expr) MetaM Unit := proof.forEach fun e => do
-    if e.isFVar then modify fun s => (s.1, s.2.push e)
-    if e.isMVar then modify fun s => (true, s.2)
-  let (_, localState) ← visit.run (false, #[])
-  if localState.1 then return true
-  for localProof in localState.2 do
-    let type ← Meta.inferType localProof
-    if type.getAppFn.isFVar || type.isMVar then return true
-    names := names ++ (← specExprConsts env type)
-  for name in names do
-    if ← fpConstantReachable name [name] then return true
-  return false
+/-- Memoize the existential search on subexpressions. In particular, the
+generated equations for recursive evaluators contain large shared subterms.
+Bound variables add no constants; a free variable's ID fixes its local type. -/
+private partial def fpExprReachable (e : Expr) : StateRefT FPAssumptionState MetaM Bool := do
+  if let some result := (← get).fpExprs[e]? then return result
+  let result ← match e with
+    | .const name _ => fpConstantReachable name [name]
+    | .mvar .. => pure true
+    | .fvar .. => do
+      -- Generic helpers can acquire FP dependencies via their arguments.
+      let type ← Meta.inferType e
+      if type.getAppFn.isFVar || type.isMVar then pure true
+      else
+        let names ← specExprConsts (← getEnv) type
+        names.anyM fun name => fpConstantReachable name [name]
+    | .proj structureName index base => do
+      if ← fpExprReachable base then pure true
+      else
+        match (getStructureInfo? (← getEnv) structureName).bind (·.getProjFn? index) with
+        | some name => fpConstantReachable name [name]
+        | none => pure false
+    | .app fn arg => fpExprReachable arg <||> fpExprReachable fn
+    | .lam _ type body _ | .forallE _ type body _ =>
+      fpExprReachable type <||> fpExprReachable body
+    | .letE _ type value body _ =>
+      fpExprReachable type <||> fpExprReachable value <||> fpExprReachable body
+    | .mdata _ body => fpExprReachable body
+    | .bvar .. | .sort .. | .lit .. => pure false
+  modify fun s => { s with fpExprs := s.fpExprs.insert e result }
+  return result
 
 /-- Expose a proof's callable head using only beta/zeta reduction. One
 `headBeta` pass can expose another applied lambda (notably the induction
@@ -597,14 +615,24 @@ private partial def visitFPAssumptions (proof : Expr) :
     if let .const name levels := proof.getAppFn then
       unless isCoreConst env name do
         let info ← getConstInfo name
-        if let some value := info.value? then
+        if let some value := auditBody? info then
           let body := value.instantiateLevelParams info.levelParams levels
           visitFPAssumptions (body.beta args)
           return
-    if let .proj .. := proof.getAppFn then
+    if let .proj structName index base := proof.getAppFn then
       if let some reduced ← Meta.withTransparency .all <| Meta.reduceProj? proof.getAppFn then
         visitFPAssumptions (mkAppN reduced args)
         return
+      -- Since Lean 4.37, even full transparency leaves theorem applications
+      -- opaque. Expose the producer of a proof record so we inspect exactly
+      -- the selected field. A genuinely opaque premise still falls through.
+      if let .const name levels := base.getAppFn then
+        unless isCoreConst env name do
+          if let .thmInfo info ← getConstInfo name then
+            let body := info.value.instantiateLevelParams info.levelParams levels
+            let record := exposeFPProofHead (body.beta base.getAppArgs)
+            visitFPAssumptions (mkAppN (.proj structName index record) args)
+            return
     -- Constructors, transports and library combinators retain their proof
     -- arguments. Skip data arguments, including unused rule-table entries.
     for arg in args do
@@ -727,8 +755,8 @@ private def printCompactSpec (name : Name) (info : ConstantInfo)
       unless rules.isEmpty do
         logInfo m!"Rules: {rules.map shortSpecName}"
   -- Compact output must never hide a nonstandard axiom or `sorryAx`.
-  let (_, ax) := ((CollectAxioms.collect name).run (← getEnv)).run {}
-  let bad := ax.axioms.filter fun a => ! #[`propext, `Classical.choice, `Quot.sound].contains a
+  let ax ← Lean.collectAxioms name
+  let bad := ax.filter fun a => ! #[`propext, `Classical.choice, `Quot.sound].contains a
   unless bad.isEmpty do logWarning m!"Nonstandard axioms: {bad}"
 
 /-- Shared report implementation, also exercised by the regression fixtures. -/
@@ -790,9 +818,9 @@ def printSpec (name : Name) (full : Bool := false) : CommandElabM Unit := do
     unless any do logInfo "  none"
   if deps.project.contains `VeriTile.Triton.RoundingModel then
     logInfo "Semantic boundary: ABSTRACT CAST/STORE ROUNDING; this is not a concrete FP execution certificate."
-  let (_, ax) := ((CollectAxioms.collect name).run env).run {}
-  logInfo m!"Transitive axioms: {order ax.axioms}"
-  let bad := ax.axioms.filter fun a => ! #[`propext, `Classical.choice, `Quot.sound].contains a
+  let ax ← Lean.collectAxioms name
+  logInfo m!"Transitive axioms: {order ax}"
+  let bad := ax.filter fun a => ! #[`propext, `Classical.choice, `Quot.sound].contains a
   unless bad.isEmpty do logWarning m!"Nonstandard axioms: {bad}"
   logInfo m!"Dependency boundary: {deps.project.size} project declarations; {deps.library.size} trusted library declarations."
   logInfo "Conservative type/proof dependency report; reachable definitions can include unexecuted branches."

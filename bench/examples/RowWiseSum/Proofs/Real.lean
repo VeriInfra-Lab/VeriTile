@@ -37,14 +37,7 @@ theorem rowWiseSum_correct
         Tile.bop, TileShape.eraseAxis, NumericDType.mul, NumericDType.add, hBlock, hBlock']
   unfold InputRowLoadedAt at h_x
   simp_rw [h_x]
-  apply Exists.intro
-  constructor
-  · unfold evalOp
-    simp [Tile.reduceSum, Tile.reduceSumDrop,
-      TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
-    rfl
-  · simp [BlockState.writeMem_readMem]
-    rfl
+  exact (Ext.coe_sum Finset.univ xs).symm
 
 /-- Frame half: the single-cell store at `y[pid]` leaves every other memory
 cell unchanged. -/

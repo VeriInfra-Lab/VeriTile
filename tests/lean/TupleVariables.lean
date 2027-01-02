@@ -140,7 +140,7 @@ abbrev components (values : List (String × Int)) : ComputeStmt :=
     .assign .int [] name (.alg (.constInt value)))
 
 /-- The first statement: a required condition. -/
-abbrev requires (c : Op .bool []) : ComputeStmt :=
+abbrev requiresCond (c : Op .bool []) : ComputeStmt :=
   .ifThen (.lt .nat .nil (.natRequire c (.constNat 1)) (.constNat 0)) []
 
 abbrev storeName (L : RegionName) (name : String) : ComputeStmt :=
@@ -212,7 +212,7 @@ def third (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
 }
 
 example (L : RegionName) (n : Nat) : (third L n).surfaceBody = [
-    requires (.constBool (decide (10 ≤ n))),
+    requiresCond (.constBool (decide (10 ≤ n))),
     components [("__tuple_x_0", 4), ("__tuple_x_1", 2)],
     components [("__tuple_x_0", 5), ("__tuple_x_1", 2), ("__tuple_x_2", 3)],
     storeName L "__tuple_x_2"] := rfl
@@ -231,7 +231,7 @@ abbrev storeThree (L : RegionName) : ComputeStmt :=
   .store .int [] (.region (Region.cast L) (.constNat 0)) (.alg (.castNatToInt (.constNat 3))) .none
 
 example (L : RegionName) (n : Nat) : (conflictInside L n).surfaceBody = [
-    requires (.constBool (decide (n < 4))),
+    requiresCond (.constBool (decide (n < 4))),
     .assign .nat [] "p" (.alg (.programId 0)),
     components [("__tuple_x_0", 4), ("__tuple_x_1", 2)],
     .ifThen (.gt .nat .nil (.ref .nat [] "p") (.constNat 0)) [],

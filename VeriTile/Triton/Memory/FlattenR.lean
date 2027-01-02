@@ -2879,6 +2879,7 @@ theorem stepForLoopAuxR_undef (R : MachineModel) : ∀ (idx : RegName) (start n 
     stepForLoopAuxR R idx start n body s = some s' → s'.undef = s.undef
   | idx, start, n, body, s, s', hok, h => by
       rw [stepForLoopAuxR] at h
+      dsimp only at h
       split at h
       · cases h1 : stepStmtsR R body (s.setReg idx .nat [] (Tile.scalar start)) with
         | none => rw [h1] at h; exact absurd h (by simp)
@@ -2900,6 +2901,7 @@ theorem stepForRangeAuxR_undef (R : MachineModel) : ∀ (idx : RegName) (cur sto
     stepForRangeAuxR R idx cur stop step body s = some s' → s'.undef = s.undef
   | idx, cur, stop, step, body, s, s', hok, h => by
       rw [stepForRangeAuxR] at h
+      dsimp only at h
       split at h
       · cases h
       · split at h
@@ -2924,6 +2926,7 @@ theorem stepForRangeIntAuxR_undef (R : MachineModel) : ∀ (idx : RegName) (cur 
     stepForRangeIntAuxR R idx cur stop step body s = some s' → s'.undef = s.undef
   | idx, cur, stop, step, body, s, s', hok, h => by
       rw [stepForRangeIntAuxR] at h
+      dsimp only at h
       split at h
       · cases h
       · split at h
@@ -2949,6 +2952,7 @@ theorem stepWhileAuxR_undef (R : MachineModel) (c : Op .bool []) (body : List St
   | 0 => simp [stepWhileAuxR] at h
   | n + 1 =>
       rw [stepWhileAuxR] at h
+      dsimp only at h
       split at h
       · cases h
       · split at h
@@ -3015,7 +3019,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
               (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (Region.cast r) (offs.data i))) (values.data i))
               (fun i _ _ => haddr offs hoffs i trivial)
               (fun acc i _ _ => by
-                simp only []
                 have hb2 := haddr offs hoffs i trivial
                 have hr2 : (Region.cast r : RegionName) ∈ A.regions := by
                   by_contra hnr
@@ -3048,7 +3051,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
               (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).1 (ps.data i).2.toNat)) (values.data i))
               (fun i _ _ => (haddr ps hps i trivial).2)
               (fun acc i _ _ => by
-                simp only []
                 have hb2 := (haddr ps hps i trivial).2
                 have hr2 : (ps.data i).1 ∈ A.regions := by
                   by_contra hnr
@@ -3093,7 +3095,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                 simp only [Bool.and_eq_true] at hact
                 exact (haddr ps hps i trivial hact.2).2)
               (fun acc i _ hact => by
-                simp only []
                 simp only [Bool.and_eq_true] at hact
                 have hb2 := (haddr ps hps i trivial hact.2).2
                 have hr2 : (ps.data i).region ∈ A.regions := by
@@ -3150,7 +3151,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                   (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (Region.cast r) (offs.data i))) (values.data i))
                   (fun i _ hact => haddr offs hoffs i ⟨ms, hm, hact⟩)
                   (fun acc i _ hact => by
-                    simp only []
                     have hb2 := haddr offs hoffs i ⟨ms, hm, hact⟩
                     have hr2 : (Region.cast r : RegionName) ∈ A.regions := by
                       by_contra hnr
@@ -3190,7 +3190,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                   (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).1 (ps.data i).2.toNat)) (values.data i))
                   (fun i _ hact => (haddr ps hps i ⟨ms, hm, hact⟩).2)
                   (fun acc i _ hact => by
-                    simp only []
                     have hb2 := (haddr ps hps i ⟨ms, hm, hact⟩).2
                     have hr2 : (ps.data i).1 ∈ A.regions := by
                       by_contra hnr
@@ -3242,7 +3241,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                     simp only [Bool.and_eq_true] at hact
                     exact (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2)
                   (fun acc i _ hact => by
-                    simp only []
                     simp only [Bool.and_eq_true] at hact
                     have hb2 := (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2
                     have hr2 : (ps.data i).region ∈ A.regions := by
@@ -3299,7 +3297,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                   (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (Region.cast r) (offs.data i))) (values.data i))
                   (fun i _ hact => haddr offs hoffs i ⟨ms, hm, hact⟩)
                   (fun acc i _ hact => by
-                    simp only []
                     have hb2 := haddr offs hoffs i ⟨ms, hm, hact⟩
                     have hr2 : (Region.cast r : RegionName) ∈ A.regions := by
                       by_contra hnr
@@ -3339,7 +3336,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                   (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).1 (ps.data i).2.toNat)) (values.data i))
                   (fun i _ hact => (haddr ps hps i ⟨ms, hm, hact⟩).2)
                   (fun acc i _ hact => by
-                    simp only []
                     have hb2 := (haddr ps hps i ⟨ms, hm, hact⟩).2
                     have hr2 : (ps.data i).1 ∈ A.regions := by
                       by_contra hnr
@@ -3391,7 +3387,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                     simp only [Bool.and_eq_true] at hact
                     exact (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2)
                   (fun acc i _ hact => by
-                    simp only []
                     simp only [Bool.and_eq_true] at hact
                     have hb2 := (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2
                     have hr2 : (ps.data i).region ∈ A.regions := by
@@ -3715,7 +3710,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                   (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (Region.cast r) (offs.data i))) (values.data i))
                   (fun i _ _ => haddr offs hoffs i trivial)
                   (fun acc i _ _ => by
-                    simp only []
                     have hb2 := haddr offs hoffs i trivial
                     have hr2 : (Region.cast r : RegionName) ∈ A.regions := by
                       by_contra hnr
@@ -3748,7 +3742,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                   (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).1 (ps.data i).2.toNat)) (values.data i))
                   (fun i _ _ => (haddr ps hps i trivial).2)
                   (fun acc i _ _ => by
-                    simp only []
                     have hb2 := (haddr ps hps i trivial).2
                     have hr2 : (ps.data i).1 ∈ A.regions := by
                       by_contra hnr
@@ -3793,7 +3786,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                     simp only [Bool.and_eq_true] at hact
                     exact (haddr ps hps i trivial hact.2).2)
                   (fun acc i _ hact => by
-                    simp only []
                     simp only [Bool.and_eq_true] at hact
                     have hb2 := (haddr ps hps i trivial hact.2).2
                     have hr2 : (ps.data i).region ∈ A.regions := by
@@ -3850,7 +3842,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                       (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (Region.cast r) (offs.data i))) (values.data i))
                       (fun i _ hact => haddr offs hoffs i ⟨ms, hm, hact⟩)
                       (fun acc i _ hact => by
-                        simp only []
                         have hb2 := haddr offs hoffs i ⟨ms, hm, hact⟩
                         have hr2 : (Region.cast r : RegionName) ∈ A.regions := by
                           by_contra hnr
@@ -3890,7 +3881,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                       (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).1 (ps.data i).2.toNat)) (values.data i))
                       (fun i _ hact => (haddr ps hps i ⟨ms, hm, hact⟩).2)
                       (fun acc i _ hact => by
-                        simp only []
                         have hb2 := (haddr ps hps i ⟨ms, hm, hact⟩).2
                         have hr2 : (ps.data i).1 ∈ A.regions := by
                           by_contra hnr
@@ -3942,7 +3932,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                         simp only [Bool.and_eq_true] at hact
                         exact (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2)
                       (fun acc i _ hact => by
-                        simp only []
                         simp only [Bool.and_eq_true] at hact
                         have hb2 := (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2
                         have hr2 : (ps.data i).region ∈ A.regions := by
@@ -3999,7 +3988,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                       (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (Region.cast r) (offs.data i))) (values.data i))
                       (fun i _ hact => haddr offs hoffs i ⟨ms, hm, hact⟩)
                       (fun acc i _ hact => by
-                        simp only []
                         have hb2 := haddr offs hoffs i ⟨ms, hm, hact⟩
                         have hr2 : (Region.cast r : RegionName) ∈ A.regions := by
                           by_contra hnr
@@ -4039,7 +4027,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                       (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).1 (ps.data i).2.toNat)) (values.data i))
                       (fun i _ hact => (haddr ps hps i ⟨ms, hm, hact⟩).2)
                       (fun acc i _ hact => by
-                        simp only []
                         have hb2 := (haddr ps hps i ⟨ms, hm, hact⟩).2
                         have hr2 : (ps.data i).1 ∈ A.regions := by
                           by_contra hnr
@@ -4091,7 +4078,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                         simp only [Bool.and_eq_true] at hact
                         exact (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2)
                       (fun acc i _ hact => by
-                        simp only []
                         simp only [Bool.and_eq_true] at hact
                         have hb2 := (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2
                         have hr2 : (ps.data i).region ∈ A.regions := by
@@ -4328,6 +4314,7 @@ theorem FlatAlloc.stepForLoopAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
         have hset : (A.flattenState s).setReg idx .nat [] (Tile.scalar start)
             = A.flattenState (s.setReg idx .nat [] (Tile.scalar start)) :=
           (A.flattenState_setReg s idx .nat [] (Tile.scalar start)).symm
+        dsimp only
         rw [hset, A.stepStmtsR_flatten hd hcov R body
           (s.setReg idx .nat [] (Tile.scalar start)) hbody hok hu]
         cases h1 : stepStmtsR R body (s.setReg idx .nat [] (Tile.scalar start)) with
@@ -4370,6 +4357,7 @@ theorem FlatAlloc.stepForRangeAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
           have hset : (A.flattenState s).setReg idx .nat [] (Tile.scalar cur)
               = A.flattenState (s.setReg idx .nat [] (Tile.scalar cur)) :=
             (A.flattenState_setReg s idx .nat [] (Tile.scalar cur)).symm
+          dsimp only
           rw [hset, A.stepStmtsR_flatten hd hcov R body
             (s.setReg idx .nat [] (Tile.scalar cur)) hbody hok hu]
           cases h1 : stepStmtsR R body (s.setReg idx .nat [] (Tile.scalar cur)) with
@@ -4411,6 +4399,7 @@ theorem FlatAlloc.stepForRangeIntAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
           have hset : (A.flattenState s).setReg idx .int [] (Tile.scalar cur)
               = A.flattenState (s.setReg idx .int [] (Tile.scalar cur)) :=
             (A.flattenState_setReg s idx .int [] (Tile.scalar cur)).symm
+          dsimp only
           rw [hset, A.stepStmtsR_flatten hd hcov R body
             (s.setReg idx .int [] (Tile.scalar cur)) hbody hok hu]
           cases h1 : stepStmtsR R body (s.setReg idx .int [] (Tile.scalar cur)) with
@@ -4439,6 +4428,7 @@ theorem FlatAlloc.stepWhileAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
   | 0 => rw [stepWhileAuxR, stepWhileAuxR]; rfl
   | n + 1 =>
       rw [stepWhileAuxR, stepWhileAuxR]
+      dsimp only
       rw [Stmt.whileTraceSafeR] at hms
       obtain ⟨hmsc, hms⟩ := hms
       rw [show evalOpR R (A.flattenOp c) (A.flattenState s) = evalOpR R c s from by

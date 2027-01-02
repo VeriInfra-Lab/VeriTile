@@ -428,7 +428,7 @@ private theorem online_softmax_step
     · simp [s'', s', BlockState.setReg, hpidReg]
     · simp [s'', s', BlockState.setReg, hpid]
     · intro j
-      simpa [s'', s', BlockState.setReg] using hX j
+      simpa [s'', s', BlockState.setReg] using! hX j
     · simpa [s'', s', BlockState.setReg] using hmem
 
 /-- **Math identity (paper centerpiece, h_lo-free version).** Online softmax's
@@ -470,7 +470,7 @@ theorem online_normalizer_run
     · simp [s0, BlockState.setReg]
     · intro j
       have := _h_x j
-      simpa [s0, BlockState.setReg] using this
+      simpa [s0, BlockState.setReg] using! this
     · rfl
   obtain ⟨sLoop, hLoop, hPloop⟩ :=
     forLoop_inv

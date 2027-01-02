@@ -126,8 +126,7 @@ private theorem shifted_vals : shifted M xs = fun i => .fin (if i.val=0 then e2 
   fin_cases i <;> simp only [xs,Fin.val_mk,id_eq,Fin.val_zero,Fin.val_one,Fin.reduceFinMk, Nat.cast_zero,Nat.cast_one,
     Single.back_sub]
   · simpa using exp_neg_two_nearest
-  · convert exp_neg_one_nearest using 3
-    norm_num
+  · convert exp_neg_one_nearest using 3 <;> norm_num
   · simpa using exp0_exact
   · simpa using exp0_exact
 
@@ -169,7 +168,7 @@ private theorem actual_right : ∃ t, exec back right start = some t ∧
   obtain ⟨t,ran,values,_⟩:=online_output_run back "x" "y" 4 ⟨2, rfl⟩ (by decide) xs start (fun i=>by simpa [start,initial,axis0] using loaded i)
   refine ⟨t,?_,?_⟩
   · simpa [right,onlineSoftmaxKernel,FP.Structural.exec,run,loop,step,evalExpr,evalComputeOp,evalOp_unfold,
-      ComputeDType.eraseDType,sourceEngine,Algebra.withDefaultPrecision,resolvePrecision,numeric,bop,store,Option.bind] using ran
+      ComputeDType.eraseDType,sourceEngine,Algebra.withDefaultPrecision,resolvePrecision,numeric,bop,store,floatMaximum,Option.bind] using ran
   · have h:=values (2:Fin 4)
     change t.mem "y" 2 = Cell.mk .real (normalizedValue M (xs 2) (recurrence M xs 4).1 (recurrence M xs 4).2) at h
     rwa [online_value] at h

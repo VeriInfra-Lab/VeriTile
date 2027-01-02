@@ -41,12 +41,11 @@ theorem rowWiseMax_correct
   simp_rw [h_x]
   apply Exists.intro
   constructor
-  · unfold evalOp
+  ·
     simp [Tile.reduceMax, Tile.reduceMaxDrop,
       TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
     rfl
-  · simp [BlockState.writeMem_readMem]
-    rfl
+  · erw [BlockState.writeMem_readMem, ite_eq_left ⟨rfl, rfl⟩]
 
 /-- Frame half: the single-cell store at `y[pid]` leaves every other memory
 cell unchanged. Non-emptiness is needed here because `Tile.reduceMax`
@@ -232,7 +231,6 @@ theorem inlined_region_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B
   refine ⟨?_, ?_⟩
   · simp only [BlockState.pid_eq] at hx
     simp [TiledReduction.tileMax, hx]
-    rfl
   · intro r o hmiss
     rw [BlockState.writeMem_mem]
     apply if_neg

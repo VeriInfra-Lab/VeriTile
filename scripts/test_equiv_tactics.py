@@ -31,7 +31,7 @@ class EquivalenceTacticTests(unittest.TestCase):
             path = Path(tmp) / "EquivTacticCheck.lean"
             path.write_text(source)
             return subprocess.run(
-                ["lake", "env", "lean", str(path)], cwd=ROOT,
+                ["lake", "--log-level=error", "lean", str(path)], cwd=ROOT,
                 capture_output=True, text=True, timeout=180,
             )
 

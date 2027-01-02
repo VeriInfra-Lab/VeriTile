@@ -53,6 +53,7 @@ theorem negative_address {α : Type} [Inhabited α] (M : Algebra α)
       evalOp_unfold,Option.bind,ComputeDType.eraseDType,bop,Region.cast,store]
     rfl
   · simp [State.write,numeric]
+    rfl
 
 def capture (X Y : RegionName) (off : Nat) : ComputeKernel :=
   with_triton_signature scalarSignature pointer_offsets [X := off] in triton {

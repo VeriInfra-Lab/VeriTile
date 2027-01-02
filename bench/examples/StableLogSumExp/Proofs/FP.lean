@@ -40,9 +40,7 @@ theorem direct_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
   simp [direct_log_sum_expKernel, FP.Structural.exec, run, step, evalExpr, evalComputeOp, evalOp_unfold,
     ComputeDType.eraseDType, numeric, FP.Structural.bop, store, State.write, TileShape.allIndices,
     TileShape.eraseAxis, Region.cast, ofFloat, toFloat, hx, directValue, exponentials, rowSum, hBlock, hBlock']
-  refine ⟨rfl, ?_⟩
-  intro r o hmiss hr ho
-  exact (hmiss.elim (fun h => h hr) (fun h => h ho)).elim
+  rfl
 
 def directIO (x y : RegionName) (B : Nat) : KernelIO₁ where
   kernel := direct_log_sum_expKernel x y B
@@ -90,14 +88,11 @@ theorem candidate_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     ComputeDType.eraseDType, numeric, numericLt, numericLe, FP.Structural.bop, store, State.write, TileShape.allIndices,
     TileShape.axisDim, TileShape.eraseAxis, hB, Region.cast, ofFloat, toFloat,
     hx, hlt, hle, hlt', hle', hBlock, hBlock']
-  refine ⟨?_, ?_⟩
-  · simp [candidateValue, FP.LogSumExpCandidate.finish, FP.LogExp.value, FP.LogExp.Backend.logOp,
+  simp [candidateValue, FP.LogSumExpCandidate.finish, FP.LogExp.value, FP.LogExp.Backend.logOp,
       E, FP.Scheduled.Profile.algebra, FP.Scheduled.fp32, FP.ScalarReduction.algebra,
       Algebra.withDefaultPrecision, resolvePrecision, shifted, maximum, rowSum,
       FP.Structural.bop, Function.comp_def,
       half_eq, two_eq, upper_eq, zero_eq, one_eq, hx, hlt, hle]
-  · intro r o hmiss hr ho
-    exact (hmiss.elim (fun h => h hr) (fun h => h ho)).elim
 
 def optimizedIO (x y : RegionName) (B : Nat) : KernelIO₁ :=
   { directIO x y B with kernel := guarded_log_sum_expKernel x y B, projection := by rfl }

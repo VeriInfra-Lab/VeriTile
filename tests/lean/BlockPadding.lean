@@ -76,7 +76,6 @@ theorem structural_compute_load_keeps_precision {α : Type} [Inhabited α]
       (fun v => v (1, PUnit.unit)) = some (M.fp32Load (s.undef .real "x" 11)) := by
   simp [FP.Structural.evalComputeOp, FP.Structural.evalOp,
     FP.Structural.evalOffsets, ptr, TileShape.indexToList]
-  rfl
 
 theorem precision_erasure_preserves_padding :
     (Op.load .bf16 (.blockPtr ptr [0]) .none .unspecified).eraseDType =

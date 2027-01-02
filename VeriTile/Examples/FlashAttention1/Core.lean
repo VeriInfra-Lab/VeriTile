@@ -559,7 +559,7 @@ theorem fa1_forward_correct_4D_layout
          TensorView.loaded, TensorView.offset,
          FA1Layout4D.qStrides, FA1Layout4D.kStrides,
          FA1Layout4D.vStrides, FA1Layout4D.oStrides]
-    using fa1_forward_correct_4D (hShapes := hShapes) hBk hNumKVBlocks hSk
+    using! fa1_forward_correct_4D (hShapes := hShapes) hBk hNumKVBlocks hSk
       qReg kReg vReg outReg
       layout.qB layout.qH layout.qS layout.qD
       layout.kB layout.kH layout.kS layout.kD
@@ -600,7 +600,7 @@ theorem fa1_forward_correct_4D_causal_layout
          TensorView.loaded, TensorView.offset,
          FA1Layout4D.qStrides, FA1Layout4D.kStrides,
          FA1Layout4D.vStrides, FA1Layout4D.oStrides]
-    using fa1_forward_correct_4D_causal (hShapes := hShapes) hBk hNumKVBlocks hSk
+    using! fa1_forward_correct_4D_causal (hShapes := hShapes) hBk hNumKVBlocks hSk
       qReg kReg vReg outReg
       layout.qB layout.qH layout.qS layout.qD
       layout.kB layout.kH layout.kS layout.kD

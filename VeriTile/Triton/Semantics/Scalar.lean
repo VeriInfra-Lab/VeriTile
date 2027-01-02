@@ -5,7 +5,7 @@ Scalar carrier operations and typed dtype witness semantics.
 -/
 
 import Mathlib.Data.Real.Basic
-import Mathlib.Data.Real.Archimedean
+import Mathlib.Algebra.Order.Archimedean.Real.Basic
 import Mathlib.Algebra.Order.Floor.Ring
 import VeriTile.Triton.Core
 

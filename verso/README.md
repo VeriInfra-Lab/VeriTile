@@ -8,7 +8,7 @@ fullscreen.
 
 This is an **isolated sub-project** that pins its own Lean toolchain
 (`v4.30.0-rc2`, matching Verso `main`) — independent of the parent
-VeriTile project's `v4.29.0`. It does **not** import any VeriTile Lean
+VeriTile project's `v4.37.1`. It does **not** import any VeriTile Lean
 code; the architecture content is plain Verso markdown with custom
 block components.
 

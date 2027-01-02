@@ -350,6 +350,7 @@ theorem FlatAlloc.stepForRangeAuxR_flatten_deadPtrTail (A : FlatAlloc)
         t.ObsAgree (A.flattenState s_fin) ∧ RegsDefEq t s_fin
   | cur, s, hP, hu, s_fin, hrun => by
       rw [stepForRangeAuxR] at hrun
+      dsimp only at hrun
       by_cases hz : cur < stop ∧ step = 0
       · rw [if_pos hz] at hrun
         cases hrun

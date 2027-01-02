@@ -42,13 +42,6 @@ private theorem fa1_boundary_eval_k_ptrs
   erw [hn, hd]
   simp [Option.bind, option_match_bind, Tile.bop, Tile.expandDim,
     NumericDType.add, NumericDType.mul, hk_base, hoffs_d, hn, hd]
-  funext idx
-  cases idx with
-  | mk i rest =>
-    cases rest with
-    | mk j rest2 =>
-      cases rest2
-      rfl
 
 private theorem fa1_boundary_eval_v_ptrs
     (s : BlockState) (Bk D k batch headIdx sVB sVH sVN sVD : Nat)
@@ -80,13 +73,6 @@ private theorem fa1_boundary_eval_v_ptrs
   erw [hn, hd]
   simp [Option.bind, option_match_bind, Tile.bop, Tile.expandDim,
     NumericDType.add, NumericDType.mul, hv_base, hoffs_d, hn, hd]
-  funext idx
-  cases idx with
-  | mk i rest =>
-    cases rest with
-    | mk j rest2 =>
-      cases rest2
-      rfl
 
 /-- Causal boundary strided loop step. One iteration preserves
 `P_fa1_strided_causal_boundary`: K/V loads use the logical boundary mask,
@@ -331,7 +317,7 @@ theorem fa1_step_strided_causal_boundary
               batch * sVB + headIdx * sVH + (k * Bk + idx.1.val) * sVN
                 + idx.2.1.val * sVD } : Tile .nat [Bk, D]))) =
         some kvMask := by
-    simpa [s3, s2, s1, s0, offsN, kPtrs, vPtrs, kBase, vBase] using h_kvMask_eval
+    simpa [s3, s2, s1, s0, offsN, kPtrs, vPtrs, kBase, vBase] using! h_kvMask_eval
   have h_kLoaded_eval :
       evalOp
         (Op.load .real (MemAccess.region kReg (Op.maskedAccessOffset (Op.ref .bool [Bk, D] "kv_mask") (Op.ref .int [Bk, D] "k_ptrs")))
@@ -455,7 +441,7 @@ theorem fa1_step_strided_causal_boundary
           (Op.expandDim ⟨1, by simp⟩ (Op.ref .int [M] "offs_m"))
           (Op.expandDim ⟨0, by simp⟩ (Op.ref .int [Bk] "offs_n"))) s7 =
         some causal := by
-    simp only [evalOp, Option.bind_eq_bind, Option.bind_some]
+    rw [evalOp]
     erw [h_offsM_s7, h_offsN_s7]
     simpa [Option.bind, offsN, causal, Tile.cop, Tile.expandDim,
       TileShape.dropInsertedIndex, ComparableDType.ge] using congrArg some h_causal_raw
@@ -478,7 +464,7 @@ theorem fa1_step_strided_causal_boundary
             "scores_raw" .real [M, Bk] scoresRaw) =
         some causal := by
     simpa [s7, s6, s5, s4, s3, s2, s1, s0, offsN, kPtrs, vPtrs,
-      kvMask, kLoaded, vLoaded, scoresRaw, kBase, vBase] using h_causal_eval
+      kvMask, kLoaded, vLoaded, scoresRaw, kBase, vBase] using! h_causal_eval
   have h_causalScores_eval_exp :
       evalOp
         (Op.where
@@ -526,7 +512,7 @@ theorem fa1_step_strided_causal_boundary
     erw [h_offsM_s9, h_offsN_s9]
     simpa [evalOp, Option.bind, Tile.bop, Tile.cop, Tile.expandDim,
       TileShape.dropInsertedIndex, NumericDType.add, NumericDType.mul,
-      ComparableDType.lt] using congrArg some h_scoreMask_raw
+      ComparableDType.lt] using! congrArg some h_scoreMask_raw
   have h_scoreMask_eval_exp :
       evalOp
         (Op.lt ComparableDType.int Broadcast.scalarR
@@ -549,7 +535,7 @@ theorem fa1_step_strided_causal_boundary
         some scoreMask := by
     simpa [s9, s8, s7, s6, s5, s4, s3, s2, s1, s0, offsN, kPtrs, vPtrs,
       kvMask, kLoaded, vLoaded, scoresRaw, causal, causalScores, kBase, vBase]
-      using h_scoreMask_eval
+      using! h_scoreMask_eval
   have h_scores_from_mask :
       ({ data := fun idx : TileIndex [M, Bk] =>
         if scoreMask.data idx = Bool.true then causalScores.data idx else Ext.negInf } :
@@ -590,8 +576,6 @@ theorem fa1_step_strided_causal_boundary
     simp [s11, s10]
     simp [Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
       TileShape.insertAxisIndex, TileShape.dropInsertedIndex, hBk, mBlock]
-    funext idx
-    rfl
   have h_offsN_eval :
       evalOp
         (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.mul .nat Broadcast.nil (Op.ref .nat [] "n") (Op.constNat Bk)))) (Op.castNatToInt (Op.arange Bk))))
@@ -627,7 +611,6 @@ theorem fa1_step_strided_causal_boundary
       s14, s13, s12, s11, s10, s9, s8, s7, s6, s5, s4, s3, s2, s1, s0,
       p, mNew, Tile.bop, Tile.uop, Tile.expandDim, NumericDType.sub,
       Ext.realSub]
-    rfl
   have h_lNew_eval :
       evalOp
         (Op.add .real (Broadcast.consSame Broadcast.nil)
@@ -641,12 +624,6 @@ theorem fa1_step_strided_causal_boundary
       lNew, alpha, p, Tile.bop, Tile.reduceSum, Tile.reduceSumDrop,
       TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex,
       hBk, NumericDType.add, NumericDType.mul, hl]
-    unfold evalOp
-    simp [s15, lNew, alpha, p, Tile.bop, Tile.reduceSum, Tile.reduceSumDrop,
-      TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex,
-      hBk, NumericDType.add, NumericDType.mul, Ext.realAdd, Ext.realMul]
-    funext idx
-    rfl
   have h_oNew_eval :
       evalOp
         (Op.add .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
@@ -660,10 +637,6 @@ theorem fa1_step_strided_causal_boundary
       s16, s15, s14, s13, s12, s11, s10, s9, s8, s7, s6, s5, s4, s3, s2, s1, s0,
       oNew, alpha, p, Tile.bop, Tile.dot, Tile.expandDim,
       TileShape.dropInsertedIndex, NumericDType.add, NumericDType.mul, ho]
-    unfold evalOp
-    simp [s16, oNew, alpha, p, Tile.bop, Tile.dot, Tile.expandDim,
-      TileShape.dropInsertedIndex, NumericDType.add, NumericDType.mul]
-    rfl
   refine ⟨s', ?_, ?_⟩
   · simp only [fa1LoopBodyStridedCausalBoundary, stepStmts, stepStmt]
     rw [h_offsN_eval]
@@ -1192,7 +1165,7 @@ theorem fa1_step_strided_boundary
               batch * sVB + headIdx * sVH + (k * Bk + idx.1.val) * sVN
                 + idx.2.1.val * sVD } : Tile .nat [Bk, D]))) =
         some kvMask := by
-    simpa [s3, s2, s1, s0, offsN, kPtrs, vPtrs, kBase, vBase] using h_kvMask_eval
+    simpa [s3, s2, s1, s0, offsN, kPtrs, vPtrs, kBase, vBase] using! h_kvMask_eval
   have h_kLoaded_eval :
       evalOp
         (Op.load .real (MemAccess.region kReg (Op.maskedAccessOffset (Op.ref .bool [Bk, D] "kv_mask") (Op.ref .int [Bk, D] "k_ptrs")))
@@ -1310,7 +1283,7 @@ theorem fa1_step_strided_boundary
     erw [h_offsM_s7, h_offsN_s7]
     simpa [evalOp, Option.bind, Tile.bop, Tile.cop, Tile.expandDim,
       TileShape.dropInsertedIndex, NumericDType.add, NumericDType.mul,
-      ComparableDType.lt] using congrArg some h_scoreMask_raw
+      ComparableDType.lt] using! congrArg some h_scoreMask_raw
   have h_scoreMask_eval_exp :
       evalOp
         (Op.lt ComparableDType.int Broadcast.scalarR
@@ -1330,7 +1303,7 @@ theorem fa1_step_strided_boundary
             "scores_raw" .real [M, Bk] scoresRaw) =
         some scoreMask := by
     simpa [s7, s6, s5, s4, s3, s2, s1, s0, offsN, kPtrs, vPtrs,
-      kvMask, kLoaded, vLoaded, scoresRaw, kBase, vBase] using h_scoreMask_eval
+      kvMask, kLoaded, vLoaded, scoresRaw, kBase, vBase] using! h_scoreMask_eval
   have h_scores_from_mask :
       ({ data := fun idx : TileIndex [M, Bk] =>
         if scoreMask.data idx = Bool.true then scoresRaw.data idx else Ext.negInf } :
@@ -1369,8 +1342,6 @@ theorem fa1_step_strided_boundary
     simp [s9, s8]
     simp [Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
       TileShape.insertAxisIndex, TileShape.dropInsertedIndex, hBk, mBlock]
-    funext idx
-    rfl
   have h_offsN_eval :
       evalOp
         (Op.intFit (IntType.i32 : IntCheck) (Op.add .int Broadcast.scalarL (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.mul .nat Broadcast.nil (Op.ref .nat [] "n") (Op.constNat Bk)))) (Op.castNatToInt (Op.arange Bk))))
@@ -1405,7 +1376,6 @@ theorem fa1_step_strided_boundary
     simp [evalOp_expandDim, evalOp_expandDim_ref, evalOp_ref,
       s12, s11, s10, s9, s8, s7, s6, s5, s4, s3, s2, s1, s0,
       p, mNew, Tile.bop, Tile.uop, Tile.expandDim, NumericDType.sub]
-    rfl
   have h_lNew_eval :
       evalOp
         (Op.add .real (Broadcast.consSame Broadcast.nil)
@@ -1419,12 +1389,6 @@ theorem fa1_step_strided_boundary
       lNew, alpha, p, Tile.bop, Tile.reduceSum, Tile.reduceSumDrop,
       TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex,
       hBk, NumericDType.add, NumericDType.mul, hl]
-    unfold evalOp
-    simp [s13, lNew, alpha, p, Tile.bop, Tile.reduceSum, Tile.reduceSumDrop,
-      TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex,
-      hBk, NumericDType.add, NumericDType.mul, Ext.realAdd, Ext.realMul]
-    funext idx
-    rfl
   have h_oNew_eval :
       evalOp
         (Op.add .real (Broadcast.consSame (Broadcast.consSame Broadcast.nil))
@@ -1438,10 +1402,6 @@ theorem fa1_step_strided_boundary
       s14, s13, s12, s11, s10, s9, s8, s7, s6, s5, s4, s3, s2, s1, s0,
       oNew, alpha, p, Tile.bop, Tile.dot, Tile.expandDim,
       TileShape.dropInsertedIndex, NumericDType.add, NumericDType.mul, ho]
-    unfold evalOp
-    simp [s14, oNew, alpha, p, Tile.bop, Tile.dot, Tile.expandDim,
-      TileShape.dropInsertedIndex, NumericDType.add, NumericDType.mul]
-    rfl
   refine ⟨s', ?_, ?_⟩
   · simp only [fa1LoopBodyStridedBoundary, stepStmts, stepStmt]
     rw [h_offsN_eval]

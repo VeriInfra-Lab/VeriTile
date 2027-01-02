@@ -22,7 +22,7 @@ class PrimitiveCandidateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'Candidates.lean'
             path.write_text(source)
-            return subprocess.run(['lake', 'env', 'lean', str(path)], cwd=ROOT,
+            return subprocess.run(['lake', '--log-level=error', 'lean', str(path)], cwd=ROOT,
                                   text=True, capture_output=True, timeout=180)
 
     def check(self, source):

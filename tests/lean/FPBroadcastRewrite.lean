@@ -36,12 +36,12 @@ private def program (precision : ComputeDType) (optimized : Bool) (one : ℝ) : 
 theorem rank_three_broadcast (R : ScalarArithmetic.Rules) :
     program .fp32 Bool.false 1 ≡[R] program .fp32 Bool.true 1 := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 theorem decimal_reciprocal (R : ScalarArithmetic.Rules) :
     program .fp32 Bool.false 1 ≡[R] program .fp32 Bool.true 1.0 := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 /-- info: FP assumptions used by decimal_reciprocal:
 ---

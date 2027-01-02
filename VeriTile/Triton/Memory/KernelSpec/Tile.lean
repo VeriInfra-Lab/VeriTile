@@ -1473,10 +1473,7 @@ private def toU (io : ValueIndexTileKernelIO) : UKernelIO where
   obuf := fun o => match o with
     | ⟨0, _⟩ => io.outVal
     | _ => (io.outIdx : RegionName)
-  obuf_mem := fun o => by
-    match o with
-    | ⟨0, _⟩ => simp
-    | ⟨1, _⟩ => simp
+  obuf_mem := fun o => by split <;> simp
   sarity := fun t => t.elim0
   sbuf := fun t => t.elim0
   iwin := fun _ _ p₀ _ _ j =>

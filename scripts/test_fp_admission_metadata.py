@@ -25,7 +25,7 @@ class AdmissionMetadataTests(unittest.TestCase):
     def test_selected_reports_match_their_bindings(self):
         for name in FIXTURES:
             with self.subTest(fixture=name):
-                result = subprocess.run(['lake', 'env', 'lean', f'tests/lean/{name}.lean'],
+                result = subprocess.run(['lake', '--log-level=error', 'lean', f'tests/lean/{name}.lean'],
                                         cwd=ROOT, text=True, capture_output=True, timeout=180)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertNotIn('warning:', result.stdout)

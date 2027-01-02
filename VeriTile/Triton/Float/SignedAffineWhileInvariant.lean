@@ -38,8 +38,8 @@ theorem signed_range_to_trace_invariant (M : Algebra α) (counter bound : RegNam
       I current s → rangeInt M counter current stop stride body s=some final →
       Trace M (signedGuard counter bound) body s final := by
     intro distance
-    induction distance using Nat.strong_induction_on with
-    | h distance ih =>
+    induction distance using Nat.strongRecOn with
+    | ind distance ih =>
       intro current state final measure inv ran
       have ready := control current state inv
       have normalized := ready.1

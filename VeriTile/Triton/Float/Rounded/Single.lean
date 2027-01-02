@@ -148,6 +148,7 @@ theorem back_mul16 (a b : ℝ) :
   simp [back, FP.ScalarReduction.algebra, algebraOf, Rounding.apply, nearestExactSingle, exactSingle, arith,
     format, nearest, kindFormat, binaryExact, Ext.mul]
 
+set_option maxRecDepth 4096 in
 /-- A value of ordinary magnitude is rounded to the format's precision: no
 overflow, no gradual underflow. -/
 theorem nearestIn_mid (f : Format) (x : ℝ) (lo : (2 : ℝ) ^ (-100 : ℤ) ≤ |x|) (hi : |x| ≤ (2 : ℝ) ^ (100 : ℤ))

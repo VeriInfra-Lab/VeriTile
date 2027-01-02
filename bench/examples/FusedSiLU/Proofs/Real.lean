@@ -191,7 +191,7 @@ theorem unfused_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 
   have hp2 : s2.pid = s.pid := (exec_pid he2).trans hp1
   have hs' : ∀ i : Fin B, s2.readMem "silu" (s2.pid * B + i.val) =
       (xs i * gs i) * Real.sigmoid (xs i * gs i) := by
-    simpa only [hp1, hp2] using hs
+    simpa only [hp1, hp2] using! hs
   have hr' : ∀ i : Fin B, s2.readMem "residual" (s2.pid * B + i.val) = rs i := by
     intro i
     rw [hp2]
@@ -201,7 +201,7 @@ theorem unfused_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 
     (fun i => (xs i * gs i) * Real.sigmoid (xs i * gs i)) rs hs' hr'
   refine ⟨s3, ?_, ?_, ?_⟩
   · rw [unfused_exec_split, he1, Option.bind_some, he2, Option.bind_some, he3]
-  · simpa only [hp2] using hv
+  · simpa only [hp2] using! hv
   · intro r o hout hz hs
     exact (hf3 r o (by simpa only [hp2] using hout)).trans
       ((hf2 r o (by simpa only [hp1] using hs)).trans (hf1 r o hz))

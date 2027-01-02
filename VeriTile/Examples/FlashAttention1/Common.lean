@@ -799,7 +799,6 @@ theorem block_mBlock_tile_eq {M D Bk N : Nat} (hBk : 0 < Bk)
     TileShape.insertAxisIndex, hBk]
   funext idx
   rw [Finset.sup'_eq_sup]
-  rfl
 
 /-- Combining the running max `m_i` with the per-block max `m_block`
 yields the next-iteration `mPartial`. This is `mPartial_succ_of_lt` at

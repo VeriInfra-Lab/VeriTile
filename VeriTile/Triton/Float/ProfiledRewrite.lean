@@ -617,7 +617,6 @@ both the domain and the computation; no cast identity is used. -/
         exact congrArg (M.cast (some .fp32) .real .real)
           (ScalarArithmetic.mul_comm R M D hM t _ _ (hfinite i) hscale)
     erw [hv]
-    rfl
 
 /-- Commute tile/scalar multiplication inside an eager where expression. The
 actual operands are guarded at the reached prefix, including unselected lanes;

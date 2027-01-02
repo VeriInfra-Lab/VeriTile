@@ -47,7 +47,7 @@ private partial def premiseHasFP (work : List Name) (seen : NameSet := {}) : Cor
     if (`VeriTile.Spec).isPrefixOf name || fpPremiseType name then return true
     let some info := env.find? name | return true
     let mut next ← specExprConsts env info.type
-    if let some value := info.value? then next := next ++ (← specExprConsts env value)
+    if let some value := auditBody? info then next := next ++ (← specExprConsts env value)
     if let .inductInfo info := info then next := next ++ info.ctors.toArray
     premiseHasFP (next.toList ++ rest) seen
 
@@ -57,8 +57,8 @@ It does not infer that an empty declared rule table implies no assumptions. -/
 elab "#print_fp_assumptions " id:ident " closed_structural" : command => do
   let name ← liftCoreM <| realizeGlobalConstNoOverload id
   let info ← liftCoreM <| getConstInfo name
-  let (_, axioms) := ((CollectAxioms.collect name).run (← getEnv)).run {}
-  unless axioms.axioms.all (#[`propext, `Classical.choice, `Quot.sound].contains ·) do
+  let axioms ← Lean.collectAxioms name
+  unless axioms.all (#[`propext, `Classical.choice, `Quot.sound].contains ·) do
     throwError "closed structural audit requires the standard axiom base"
   liftTermElabM <| Meta.forallTelescope info.type fun params target => do
     unless target.isAppOf ``Spec.Equiv || target.isAppOf ``Spec.FloatingPoint do

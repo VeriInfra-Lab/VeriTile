@@ -302,6 +302,7 @@ private def witnessPlans : Plans where
   dots := fun k => .fusedChain (List.finRange k) (List.Perm.refl _)
   scans := fun n => FP.Equational.ReductionPlan.withSeed n
 
+set_option maxRecDepth 4096 in
 /-- The admitted table in this model forces the entire tagged fp32 real
 arithmetic grid to contain every real, not just machine-representable values.
 The proof uses no bound on the input of the conclusion. -/

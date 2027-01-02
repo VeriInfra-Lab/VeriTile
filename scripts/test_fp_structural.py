@@ -21,7 +21,7 @@ class FPStructuralTests(unittest.TestCase):
 
     def test_numerical_laws_and_failures_are_not_structural_certificates(self):
         result = subprocess.run(
-            ["lake", "env", "lean", "tests/lean/FPStructural.lean"], cwd=ROOT,
+            ["lake", "--log-level=error", "lean", "tests/lean/FPStructural.lean"], cwd=ROOT,
             text=True, capture_output=True, timeout=180)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
@@ -40,7 +40,7 @@ run_cmd do
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "StructuralPair.lean"
             path.write_text(source)
-            return subprocess.run(["lake", "env", "lean", str(path)], cwd=ROOT,
+            return subprocess.run(["lake", "--log-level=error", "lean", str(path)], cwd=ROOT,
                                   text=True, capture_output=True, timeout=180)
 
     def test_silu_preserves_both_original_kernels_and_symbolic_shape(self):

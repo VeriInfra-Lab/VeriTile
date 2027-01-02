@@ -33,7 +33,7 @@ including all registers and memory; failed surrounding executions also agree. -/
 specification add_kernel_equiv (blockSize : Nat) (R : FP.ScalarArithmetic.Rules) :
     original blockSize ≡[R] optimized blockSize := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 #print_fp_assumptions add_kernel_equiv
 #guard_msgs (drop info) in

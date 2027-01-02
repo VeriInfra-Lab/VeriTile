@@ -22,7 +22,7 @@ class DisproveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "DisproveCheck.lean"
             path.write_text(source)
-            return subprocess.run(["lake", "env", "lean", str(path)], cwd=ROOT,
+            return subprocess.run(["lake", "--log-level=error", "lean", str(path)], cwd=ROOT,
                                   capture_output=True, text=True, timeout=180)
 
     def succeeds(self, source):

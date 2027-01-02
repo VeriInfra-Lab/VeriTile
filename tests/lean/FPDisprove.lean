@@ -94,7 +94,6 @@ theorem observations (eraseCast : Bool) (i : Fin 2) :
       ScalarReduction.algebra, Algebra.withDefaultPrecision, model, initial,
       Software.strictFP32, Software.scalarFP32, Software.fp32Context, residual, zero, one,
       TileShape.allIndices, Region.cast, bop, Function.comp_def, ofFloat, toFloat]
-  all_goals simp [Option.bind, FloatDType.toTileDType]
 
 /-- The opaque cell carrier has no decision procedure for equality; expose
 the checked inequality of the two observed software bit values to search. -/

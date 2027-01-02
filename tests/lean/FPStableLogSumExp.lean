@@ -101,8 +101,6 @@ theorem original_results_differ_without_log_exp :
   norm_num [stableValue, directValue, SoftmaxStableFPExecution.maximum,
     SoftmaxStableFPContract.engine, FP.Scheduled.Profile.algebra, FP.Scheduled.fp32,
     FP.ScalarReduction.algebra, Algebra.withDefaultPrecision, model]
-  change (1 : ℚ) ≠ 0
-  norm_num
 
 -- Equality after a bf16 output cast cannot be used as an uncast equality
 -- inside the later addition. This checks the precision-binding boundary.

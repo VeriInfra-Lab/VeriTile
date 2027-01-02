@@ -1,15 +1,15 @@
 name: Set up official proof comparator
-description: Build the pinned comparator/exporter and enable its systemd and landrun sandbox.
+description: Set up the pinned Lake comparator with bubblewrap and the systemd user service.
 runs:
   using: composite
   steps:
-    - uses: actions/setup-go@v5
-      with:
-        go-version: '1.24'
-        cache: false
-    - name: Build pinned judge tools
+    - name: Install bubblewrap and the Lake comparator launcher
       shell: bash
       run: |
+        if ! command -v bwrap >/dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+        fi
         scripts/setup-comparator.sh "$RUNNER_TEMP/veritile-proof-tools"
         echo "$RUNNER_TEMP/veritile-proof-tools/bin" >> "$GITHUB_PATH"
     - name: Enable user sandbox service

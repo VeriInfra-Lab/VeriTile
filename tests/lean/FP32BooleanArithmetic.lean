@@ -83,7 +83,7 @@ theorem nan_times_false :
   refine ⟨?_,?_,?_⟩
   rotate_left
   · simp [copied,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
-      evalOp_unfold,Option.bind,store,bop,numericLt,ComputeDType.eraseDType,Region.cast]
+      evalOp_unfold,Option.bind,store,numericLt,ComputeDType.eraseDType,Region.cast]
     rfl
   · rfl
 
@@ -101,14 +101,14 @@ theorem negative_zero_times_false :
   refine ⟨?_,?_,?_⟩
   rotate_left
   · simp [copied,exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalComputeOp,
-      evalOp_unfold,Option.bind,store,bop,numericLt,ComputeDType.eraseDType,Region.cast]
+      evalOp_unfold,Option.bind,store,numericLt,ComputeDType.eraseDType,Region.cast]
     rfl
-  · simp only [FP.Software.scalarFP32, FP.Software.fp32Context,
-      show (0.0 : ℝ) = 0 by norm_num, ite_true,
-      bop, Broadcast.leftIndex, Broadcast.rightIndex, numeric,
-      Nat.lt_irrefl, decide_false, Bool.false_eq_true, if_false, id_eq, multiply_signed_zero,
-      reduceCtorEq, and_false, false_and, or_self, rest, toFloat, ofFloat]
-    rfl
+  · simp only [FP.Software.scalarFP32, FP.Software.fp32Context, rest,
+      show (0.0 : ℝ) = 0 by norm_num, ite_true, id_eq, numeric, toFloat, ofFloat]
+    simp [show TileShape.allIndices [1] = [(0, PUnit.unit)] by rfl, State.write]
+    rw [ite_eq_left (by rfl)]
+    dsimp +unfoldPartialApp [bop]
+    exact congrArg (fun v => (Cell.mk .real v : Cell (FP.Value .fp32))) multiply_signed_zero
 
 def fp64Signature : CallSignature where
   pointers := [("X",.fp64),("Y",.fp64)]

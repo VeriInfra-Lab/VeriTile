@@ -34,7 +34,7 @@ including all registers and memory; failed surrounding executions also agree. -/
 specification add_kernel_masked_equiv (nElements blockSize : Nat) (R : FP.ScalarArithmetic.Rules) :
     original nElements blockSize ≡[R] optimized nElements blockSize := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 #print_fp_assumptions add_kernel_masked_equiv
 #guard_msgs (drop info) in

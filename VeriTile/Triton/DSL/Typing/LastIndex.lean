@@ -446,8 +446,8 @@ private partial def one (way : Nat) (st : TSyntax `tritonStmt) : Follow (Array (
       for (name, _) in own do
         -- The literal itself says that its assignment is one of a loop.
         setHolds name (← match index? with
-          | some k => return .number (← integerSyntax k) Bool.true
-          | none => return .register)
+          | some k => pure (.number (← integerSyntax k) Bool.true)
+          | none => pure .register)
       if let .assignConstexpr name value := view then
         if let some type ← pythonType? (← fully value) then
           let slot : Family Slot := type.map fun type => .held { type }

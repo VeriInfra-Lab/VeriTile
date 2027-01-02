@@ -317,7 +317,6 @@ theorem block_mBlock_tile_eq {M S_k D Bk : Nat} (hBk : 0 < Bk)
     TileShape.insertAxisIndex, hBk]
   funext idx
   rw [Finset.sup'_eq_sup]
-  rfl
 
 /-- Boundary-causal loop-local `m_new = max(m_i, m_block)` realizes the
 streaming `mPartial` recurrence. -/

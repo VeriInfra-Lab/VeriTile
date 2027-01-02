@@ -140,7 +140,7 @@ private def program (optimized : Bool) : Program :=
 theorem computed_denominator (R : ScalarArithmetic.Rules) :
     program false ≡[R] program true := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 /-- info: FP assumptions used by computed_denominator:
 ---
@@ -193,7 +193,7 @@ private def program (swapped : Bool) : Program :=
 theorem computed_scalar (R : ScalarArithmetic.Rules) :
     program false ≡[R] program true := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 /-- info: FP assumptions used by computed_scalar:
 ---
@@ -260,7 +260,7 @@ private def program (swapped : Bool) : Program :=
 theorem inplace_computed_multiplier (R : ScalarArithmetic.Rules) :
     program false ≡[R] program true := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 /-- info: FP assumptions used by inplace_computed_multiplier:
 ---
@@ -327,7 +327,7 @@ private def program (swapped : Bool) : Program :=
 theorem masked_store_value (R : ScalarArithmetic.Rules) :
     program false ≡[R] program true := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 /-- info: FP assumptions used by masked_store_value:
 ---
@@ -393,7 +393,7 @@ private def program (wide swapped : Bool) (sites : List Site) : Program :=
 theorem computed_fp32_scalar (R : ScalarArithmetic.Rules) :
     program Bool.false Bool.false [site] ≡[R] program Bool.false Bool.true [site] := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 /-- info: FP assumptions used by computed_fp32_scalar:
 ---

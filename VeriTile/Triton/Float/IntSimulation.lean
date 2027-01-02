@@ -537,7 +537,6 @@ theorem stepStmtR_of_strict (R : RoundingModel) (md : IntMode) :
             all_goals
               refine congrArg some (List.foldl_of_foldlM_option _ ?_ _ _ hv)
               intro acc i r h
-              simp only at h ⊢
               split_ifs at h ⊢
               · obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp h
                 rw [hf _ _ hx]
@@ -552,7 +551,6 @@ theorem stepStmtR_of_strict (R : RoundingModel) (md : IntMode) :
             all_goals
               refine List.foldlM_option_of_imp _ ?_ _ _ hv
               intro acc i r h
-              simp only at h ⊢
               split_ifs at h ⊢
               · obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp h
                 rw [hf _ _ hx]
@@ -639,7 +637,8 @@ theorem stepForLoopAuxR_of_strict (R : RoundingModel) (md : IntMode)
   | s, s', h => by
       rw [stepForLoopAuxR] at h ⊢
       split_ifs at h ⊢
-      · split at h
+      · dsimp only at h ⊢
+        split at h
         · rename_i t ht
           rw [stepStmtsR_of_strict R md body _ t ht]
           exact stepForLoopAuxR_of_strict R md idx (start + 1) n body t s' h
@@ -656,7 +655,8 @@ theorem stepForRangeAuxR_of_strict (R : RoundingModel) (md : IntMode)
   | s, s', h => by
       rw [stepForRangeAuxR] at h ⊢
       split_ifs at h ⊢
-      · split at h
+      · dsimp only at h ⊢
+        split at h
         · rename_i t ht
           rw [stepStmtsR_of_strict R md body _ t ht]
           exact stepForRangeAuxR_of_strict R md idx (cur + step) stop step body t s' h
@@ -673,7 +673,8 @@ theorem stepForRangeIntAuxR_of_strict (R : RoundingModel) (md : IntMode)
   | s, s', h => by
       rw [stepForRangeIntAuxR] at h ⊢
       split_ifs at h ⊢
-      · split at h
+      · dsimp only at h ⊢
+        split at h
         · rename_i t ht
           rw [stepStmtsR_of_strict R md body _ t ht]
           exact stepForRangeIntAuxR_of_strict R md idx (cur + step) stop step body t s' h
@@ -690,6 +691,7 @@ theorem stepWhileAuxR_of_strict (R : RoundingModel) (md : IntMode)
   | 0 => simp [stepWhileAuxR] at h
   | n + 1 =>
       rw [stepWhileAuxR] at h ⊢
+      dsimp only at h ⊢
       split at h
       · cases h
       · rename_i c hc

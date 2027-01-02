@@ -8,6 +8,8 @@ namespace VeriTile.Bench.RoundedExt.Single
 open VeriTile Triton FP.Structural VeriTile.Bench.RoundedExt
 open VeriTile.Bench.Nearest
 noncomputable section
+
+set_option maxRecDepth 4096
 set_option linter.unusedSimpArgs false
 
 abbrev f8 : Format := ⟨8, 127, -134⟩

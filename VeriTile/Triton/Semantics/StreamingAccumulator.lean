@@ -688,6 +688,7 @@ theorem scaled_data_eq {M D Bk N : Nat}
   congr 1
   ring
 
+set_option maxHeartbeats 800000 in
 /-- `softmaxRow` of `scaled` evaluates per-cell as
 `some(exp(scaledScore) / Σ_j' exp(scaledScore))`. -/
 theorem softmaxRow_scaled_data_eq {M D Bk N : Nat}
@@ -765,6 +766,7 @@ theorem scaled_data_eq' {M D S : Nat}
   congr 1
   ring
 
+set_option maxHeartbeats 800000 in
 /-- Shape-polymorphic version of `softmaxRow_scaled_data_eq`. -/
 theorem softmaxRow_scaled_data_eq' {M D S : Nat}
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S, D] → ℝ)
@@ -944,7 +946,6 @@ theorem block_p_rowSum_eq {M D Bk N : Nat}
   unfold Tile.reduceSum
   simp [Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis,
     TileShape.insertAxisIndex, Tile.ofReal]
-  rfl
 
 /-- Dotting the current probability block with the current V block gives the
 block contribution used by `oPartial_succ_of_lt`. -/

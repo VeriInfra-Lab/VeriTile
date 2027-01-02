@@ -106,7 +106,7 @@ class ExamplePairTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "PairCheck.lean"
             path.write_text(source)
-            result = subprocess.run(["lake", "env", "lean", str(path)], cwd=ROOT,
+            result = subprocess.run(["lake", "--log-level=error", "lean", str(path)], cwd=ROOT,
                                     text=True, capture_output=True, timeout=180)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
@@ -168,7 +168,7 @@ open VeriTile Triton
 example (io : {io_type}) : {io_type} :=
   io.withKernel (.mk [] [] [.effectMarker "tl.async_copy"])
 ''')
-                result = subprocess.run(["lake", "env", "lean", str(path)], cwd=ROOT,
+                result = subprocess.run(["lake", "--log-level=error", "lean", str(path)], cwd=ROOT,
                                         text=True, capture_output=True, timeout=180)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn("could not synthesize default value for parameter 'projection'",
@@ -419,11 +419,9 @@ example : ∃ t,
   · apply hf
     right
     norm_num [twopassIO, alloc, slots, FlatAlloc.addr, FlatAlloc.listBase]
-    decide
   · apply hf
     right
     norm_num [twopassIO, alloc, slots, FlatAlloc.addr, FlatAlloc.listBase]
-    decide
 ''')
 
     def test_real_float_add_covers_every_block_size(self):

@@ -82,9 +82,7 @@ theorem direct_region_run (B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1
   refine ⟨?_, ?_⟩
   · simp [hx]
     rw [Ext.realLog_some]
-    swap
-    · exact Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty
-    rfl
+    exact Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty
   · intro r o hmiss
     rw [BlockState.writeMem_mem]
     apply if_neg

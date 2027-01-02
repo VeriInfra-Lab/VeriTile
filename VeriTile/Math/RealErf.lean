@@ -2,8 +2,7 @@
 VeriTile.Math.RealErf
 
 A self-contained development of the Gauss error function used by
-`VeriTile.Examples.ApproxGeLU`. The mathlib snapshot pinned by VeriTile
-(currently v4.29.0) does not expose `Real.erf`, so we build the API we need
+`VeriTile.Examples.ApproxGeLU`. We build the API we need
 on top of `integral_gaussian_Ioi` and the fundamental theorem of calculus.
 
 The definitions themselves (`gaussianKernel`, `realErf`) live in the
@@ -158,7 +157,7 @@ lemma integral_gaussianKernel_zero_to_le_sqrt_pi_div_two
   rw [intervalIntegral.integral_of_le hx, ← integral_gaussianKernel_Ioi_zero]
   refine setIntegral_mono_set (integrableOn_gaussianKernel_Ioi 0) ?_ ?_
   · exact Filter.Eventually.of_forall (fun t => gaussianKernel_nonneg t)
-  · exact Set.Ioc_subset_Ioi_self.eventuallyLE
+  · exact Set.Ioc_subset_Ioi_self.eventuallySubset
 
 lemma integral_gaussianKernel_zero_to_nonneg {x : ℝ} (hx : 0 ≤ x) :
     0 ≤ ∫ t in (0)..x, gaussianKernel t := by
