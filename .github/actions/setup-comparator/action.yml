@@ -12,6 +12,21 @@ runs:
         fi
         scripts/setup-comparator.sh "$RUNNER_TEMP/veritile-proof-tools"
         echo "$RUNNER_TEMP/veritile-proof-tools/bin" >> "$GITHUB_PATH"
+    - name: Allow bubblewrap to create user namespaces on hosted Ubuntu
+      if: runner.environment == 'github-hosted'
+      shell: bash
+      run: |
+        # Ubuntu 24.04 restricts capabilities inside new user namespaces.
+        # Load the exception only for the distro binary on this ephemeral VM.
+        restriction=/proc/sys/kernel/apparmor_restrict_unprivileged_userns
+        if [[ -r "$restriction" && $(<"$restriction") == 1 ]]; then
+          sudo apparmor_parser -r <<'PROFILE'
+        abi <abi/4.0>,
+        profile veritile-bwrap /usr/bin/bwrap flags=(unconfined) {
+          userns,
+        }
+        PROFILE
+        fi
     - name: Enable user sandbox service
       shell: bash
       run: |

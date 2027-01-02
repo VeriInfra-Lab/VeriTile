@@ -38,6 +38,10 @@ network namespace with a read-only filesystem and systemd can restrict Unix
 sockets. Use a host shell with access to the systemd user bus. A failed
 isolation check stops the run before the proof snapshot is copied.
 
+On [Ubuntu 24.04](https://documentation.ubuntu.com/release-notes/24.04/),
+AppArmor can restrict user namespaces. Hosted CI loads a profile for
+`/usr/bin/bwrap` on affected runners and keeps the host-wide restriction enabled.
+
 ## Usage
 
 ```bash
