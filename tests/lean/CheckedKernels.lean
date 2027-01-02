@@ -154,8 +154,8 @@ typed_kernel secondByte (L : RegionName) (n : Nat) := triton (L : *i64) {
 #guard !passes secondByte.typed [256]
 #guard passes secondByte.typed [258]
 
--- Equal values survive a runtime join. A different value on one path
--- leaves the divisor to be checked when the division runs.
+-- Equal values survive a runtime join. A repeated test can also select
+-- the nonzero arm even if the earlier value was zero.
 typed_kernel sameByte (L : RegionName) (n : Nat) := triton (L : *i64) {
   x = tl.cast(n, tl.int8)
   if tl.program_id(0) > 0:
@@ -174,6 +174,88 @@ typed_kernel changedByte (L : RegionName) (n : Nat) := triton (L : *i64) {
       tl.store(L, 7 // x.to(tl.int64))
 }
 #guard passes changedByte.typed [256]
+
+typed_kernel repeatedByte (L : RegionName) (n : Nat) := triton (L : *i64) {
+  x = tl.cast(2, tl.int8)
+  if tl.program_id(0) > 0:
+      x = tl.cast(n, tl.int8)
+  if tl.program_id(0) > 0:
+      tl.store(L, 7 // x.to(tl.int64))
+}
+#guard !passes repeatedByte.typed [256]
+#guard passes repeatedByte.typed [254]
+
+-- The false arm has its own value.
+typed_kernel repeatedElse (L : RegionName) (n : Nat) := triton (L : *i64) {
+  if tl.program_id(0) > 0:
+      x = tl.cast(2, tl.int8)
+  else:
+      x = tl.cast(n, tl.int8)
+  if tl.program_id(0) > 0:
+      tl.store(L, 1)
+  else:
+      tl.store(L, 7 % x.to(tl.int64))
+}
+#guard !passes repeatedElse.typed [256]
+#guard passes repeatedElse.typed [2]
+
+-- A later write to flag does not invalidate the earlier pair.
+typed_kernel sameFlag (L : RegionName) (n : Nat) := triton (L : *i64) {
+  flag = tl.program_id(0) > 0
+  x = tl.cast(2, tl.int8)
+  if flag:
+      x = tl.cast(n, tl.int8)
+  if flag:
+      tl.store(L, tl.cdiv(7, x.to(tl.int64)))
+  flag = tl.program_id(1) > 0
+  if flag:
+      tl.store(L + 1, 1)
+}
+#guard !passes sameFlag.typed [256]
+#guard passes sameFlag.typed [2]
+
+-- Neither a new value of the flag nor a different axis repeats the test.
+typed_kernel newFlag (L : RegionName) (n : Nat) := triton (L : *i64) {
+  flag = tl.program_id(0) > 0
+  x = tl.cast(2, tl.int8)
+  if flag:
+      x = tl.cast(n, tl.int8)
+  flag = tl.program_id(1) > 0
+  if flag:
+      tl.store(L, 7 // x.to(tl.int64))
+}
+#guard passes newFlag.typed [256]
+
+typed_kernel otherAxis (L : RegionName) (n : Nat) := triton (L : *i64) {
+  x = tl.cast(2, tl.int8)
+  if tl.program_id(0) > 0:
+      x = tl.cast(n, tl.int8)
+  if tl.program_id(1) > 0:
+      tl.store(L, 7 // x.to(tl.int64))
+}
+#guard passes otherAxis.typed [256]
+
+-- A fresh load can see a different value.
+typed_kernel freshLoad (L : RegionName) (n : Nat) := triton (L : *i64) {
+  x = tl.cast(2, tl.int8)
+  if tl.load(L) > 0:
+      x = tl.cast(n, tl.int8)
+  tl.store(L, 0)
+  if tl.load(L) > 0:
+      tl.store(L + 1, 7 // x.to(tl.int64))
+}
+#guard passes freshLoad.typed [256]
+
+-- Leaving the second arm restores the ordinary join.
+typed_kernel afterRepeat (L : RegionName) (n : Nat) := triton (L : *i64) {
+  x = tl.cast(2, tl.int8)
+  if tl.program_id(0) > 0:
+      x = tl.cast(n, tl.int8)
+  if tl.program_id(0) > 0:
+      tl.store(L, 1)
+  tl.store(L + 1, 7 // x.to(tl.int64))
+}
+#guard passes afterRepeat.typed [256]
 
 -- At n = 256 the arms agree only after specialization and narrowing.
 -- Otherwise zero is only one possible value at the division.

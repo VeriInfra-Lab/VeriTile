@@ -149,7 +149,7 @@ inductive KStmt where
   /-- An arm or the body of a loop that the lowered kernel does not have, since Triton visits it only for constants for
   which it rejects the kernel. -/
   | leftOut (body : List KStmt)
-  | branch (test : KExpr) (yes no : List KStmt)
+  | branch (test : KExpr) (yes no : List KStmt) (repeated : Option Nat := none)
   | while_ (test : KExpr) (body : List KStmt)
   | forRange (x : Var) (start stop step : KExpr) (body : List KStmt)
   /-- `j` is another number for each loop. -/
@@ -200,7 +200,7 @@ mutual
 def KExpr.type (m : Mode) : KExpr → W Typed
   | .value t => .ok { type := t }
   | .name x => .read x fun
-      | .held t _ _ l n => .ok { type := t, limit := l, folded := n }
+      | .held t _ _ l n => .ok { type := t, limit := l, folded := n.common }
       | .unbound => rejected "a name is not defined on every path to this place"
   | .op o args => do
       let args ← KExpr.types m args
@@ -276,7 +276,7 @@ def KStmt.program (m : Mode) : KStmt → List P
       | [p, x, m] => discard <| Types.store p x m
       | _ => reject ""]
   | .staticAssert e => [.check do used m (Types.staticAssert (← e.type m).type)]
-  | .branch t yes no => [.branch (test m t) (KStmt.programs m yes) (KStmt.programs m no)]
+  | .branch t yes no repeated => [.branch (test m t) (KStmt.programs m yes) (KStmt.programs m no) repeated]
   | .while_ t body => [.check do discard (t.type m), .loop none (KStmt.programs m body), .check do used m (whileCondition (← t.type m).type)]
   | .forRange x a b c body => [.loop (some (x, do
       let ts ← KExpr.types m [a, b, c]

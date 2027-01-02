@@ -316,6 +316,8 @@ inductive TensorConst where
   | integer (value : PyInt) (agreements : List PyExpr := [])
   | throughFloat
   | cons (head tail : TensorConst)
+  /-- Only on a local. One pair of alternatives, never a tree of paths. -/
+  | guarded (test : Nat) (yes no : TensorConst)
   deriving DecidableEq, Repr
 
 namespace TensorConst
@@ -351,16 +353,33 @@ def join : TensorConst → TensorConst → TensorConst
   | .throughFloat, .throughFloat => .throughFloat
   | _, _ => .runtime
 
+/-- Keep the last pair of values only for a test that occurs again.
+The ordinary join still applies everywhere outside the matching arms. -/
+def joinAt (test : Option Nat) (yes no : TensorConst) : TensorConst :=
+  match test with
+  | some i => if yes == no then yes else .guarded i yes no
+  | none => yes.join no
+
+def common : TensorConst → TensorConst
+  | .guarded _ yes no => yes.join no
+  | x => x
+
+def inArm (test : Nat) (truth : Bool) (x : TensorConst) : TensorConst :=
+  match x with
+  | .guarded i yes no => if i == test then (if truth then yes else no) else x
+  | _ => x
+
 def mapExpr (f : PyExpr → PyExpr) : TensorConst → TensorConst
   | .integer (.unknown e) tests => .integer (.unknown (f e)) (tests.map f)
   | .integer n tests => .integer n (tests.map f)
   | .cons x xs => .cons (mapExpr f x) (mapExpr f xs)
+  | .guarded i a b => .guarded i (mapExpr f a) (mapExpr f b)
   | x => x
 
 def allExpr (f : PyExpr → Bool) : TensorConst → Bool
   | .integer (.unknown e) tests => f e && tests.all f
   | .integer _ tests => tests.all f
-  | .cons x xs => allExpr f x && allExpr f xs
+  | .cons x xs | .guarded _ x xs => allExpr f x && allExpr f xs
   | _ => true
 
 /-- Apply the result width after *each* operation. The signed residue is

@@ -325,6 +325,52 @@ example (s : BlockState) (hp : s.pids 0 = 0) :
     (exec (specializedByte "O" 2).toAlgKernel s).isSome = Bool.true := by
   simp [specializedByte, exec, stepStmts, stepStmt, evalOp, hp]
 
+-- At n = 2 this fails during compilation on sm_89. Even when the
+-- other arm has a nonzero value, only zero can reach the division.
+/-- error: integer tensor division or remainder by a constant zero -/
+#guard_msgs in
+def repeatedZero (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  x = tl.cast(n, tl.int8)
+  if tl.program_id(0) > 0:
+      x = tl.cast(0, tl.int8)
+  if tl.program_id(0) > 0:
+      tl.store(O, 7 // x.to(tl.int64))
+}
+
+-- The middle test only replaces x on the false arm.
+/-- error: integer tensor division or remainder by a constant zero -/
+#guard_msgs in
+def keptZero (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  x = tl.cast(n, tl.int8)
+  if tl.program_id(0) > 0:
+      x = tl.cast(0, tl.int8)
+  if tl.program_id(0) > 0:
+      tl.store(O + 1, 1)
+  else:
+      x = tl.cast(2, tl.int8)
+  if tl.program_id(0) > 0:
+      tl.store(O, 7 // x.to(tl.int64))
+}
+
+/-- When the selected arm depends on n, check that arm after narrowing.
+The other arm cannot rescue a zero, even for program 0. -/
+def repeatedByte (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  x = tl.cast(2, tl.int8)
+  if tl.program_id(0) > 0:
+      x = tl.cast(n, tl.int8)
+  if tl.program_id(0) > 0:
+      tl.store(O, 7 // x.to(tl.int64))
+}
+
+example (M : TritonConfig) (s : BlockState) :
+    execR M.model (repeatedByte "O" 256).toAlgKernel s = none := by
+  cases M <;> simp [repeatedByte, execR, stepStmtsR, stepStmtR, evalOpR, TritonConfig.model]
+
+example (s : BlockState) (hp : s.pids 0 = 1) :
+    (exec (repeatedByte "O" 254).toAlgKernel s).map (fun t => t.readMemValue .int "O" 0) = some (-3) := by
+  simp [repeatedByte, exec, stepStmts, stepStmt, evalOp, hp]
+  exact ⟨_, rfl, rfl⟩
+
 /-- error: the DSL does not support a constant integer tensor division or remainder whose divisor was converted from a float -/
 #guard_msgs in
 def floatDivisor (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {

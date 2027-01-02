@@ -106,10 +106,10 @@ private partial def P.slots : P → Slots → Search (Option Slots)
       | [] => return none
       | a => return some (S.set x a)
   | .check w, S => return if (← outcomes S w).isEmpty then none else some S
-  | .branch t yes no, S => do
+  | .branch t yes no repeated, S => do
       let tests := distinct (← outcomes S t)
       let arm (truth : Bool) (body : List P) : Search (Option Slots) :=
-        if tests.any fun t => t = .runtime || t = .known truth then slotsAfter body (S.mapSlots .clear) else pure none
+        if tests.any fun t => t = .runtime || t = .known truth then slotsAfter body (S.mapSlots (.enterArm repeated truth)) else pure none
       let (A?, B?) := (← arm Bool.true yes, ← arm Bool.false no)
       let mut ends : List Slots := []
       for t in tests do
@@ -119,7 +119,7 @@ private partial def P.slots : P → Slots → Search (Option Slots)
         | .runtime, some A, some B =>
             ends := (← joined (names (keys S ++ keys A ++ keys B)) fun x => do
               let mut found := []
-              for s in S.get x do for a in A.get x do for b in B.get x do found := (← outcome (joinIf s a b)) ++ found
+              for s in S.get x do for a in A.get x do for b in B.get x do found := (← outcome (joinIf s a b repeated)) ++ found
               return found) :: ends
         | _, _, _ => pure ()
       return match ends with

@@ -44,6 +44,8 @@ structure Context where
   unreadable : NameMap String := {}
   /-- Only a division that can have a zero divisor needs the integer behind a local tensor. -/
   trackIntegerLocals : Bool := Bool.true
+  /-- Equal tests share an index only if the value cannot change. -/
+  repeated : Array (List Node) := #[]
   /-- The names that hold a tensor descriptor. -/
   descriptors : List Name := []
   /-- The helpers of the kernel: name, parameter and result. -/
@@ -98,7 +100,7 @@ private def ofModule? (name : Name) : Option String :=
 private def readValue (ctx : Context) (s : TypeState) (name : Name) : Typing Typed := fun facts place =>
   (s.slot name).bindWith none facts fun facts slot =>
     match slot with
-    | .held held trace => .one (.ok ({ type := held.type, trace, folded := held.folded }, none))
+    | .held held trace => .one (.ok ({ type := held.type, trace, folded := held.folded.common }, none))
     | .finishedIndex _ =>
         fail "Triton leaves it undefined after the loop; give the last index a name in the loop"
           s!"`{shownName name}`, the index of a `range` loop that has ended," .unsupported facts place
@@ -839,6 +841,70 @@ private partial def mentions (name : Name) : Syntax → Bool
   | .node _ _ args => args.any (mentions name)
   | _ => Bool.false
 
+/-- Conditions built from local values and launch indices. In particular,
+two loads with the same syntax need not return the same value. -/
+private partial def pureTest (test : Node) : Bool :=
+  match viewExpr test with
+  | .ok v => pureView v
+  | _ => Bool.false
+where
+  pureView : ExprView → Bool
+    | .name _ | .number _ | .launchIndex => Bool.true
+    | .compileTime parts v => parts.all pureTest && pureView v
+    | .same x | .not x | .neg x | .invert x => pureTest x
+    | .binary _ a b | .compare _ a b => pureTest a && pureTest b
+    | .boolOp _ a bs => pureTest a && bs.all pureTest
+    | _ => Bool.false
+
+/-- In source order, the tests and the names that may change between them.
+Loop writes also count at the back edge. -/
+private partial def testsAndWrites (st : TSyntax `tritonStmt) : List (Node ⊕ Name) :=
+  match viewStmt st with
+  | .ok v => collect v
+  | .error _ => []
+where
+  body (ss : Body) := ss.toList.flatMap testsAndWrites
+  loop (ss : Body) (index : List Name) : List (Node ⊕ Name) :=
+    let events := index.map Sum.inr ++ body ss
+    events ++ (events.filterMap Sum.getRight?).eraseDups.map Sum.inr
+  collect : StmtView → List (Node ⊕ Name)
+    | .compileTime _ v => collect v
+    | .assign (.name n) _ | .update n .. | .assignConstexpr n _ => [.inr n]
+    | .assign (.tuple ns) _ => ns.map Sum.inr
+    | .branch arms other => (arms.flatMap fun (t, ss) => .inl t :: body ss) ++ body other
+    | .while_ _ ss => loop ss []
+    | .for_ n _ _ _ ss | .staticFor n _ _ _ ss => loop ss [n]
+    | _ => []
+
+/-- Group occurrences of the same pure test, closing a group when an
+operand is written. A later assignment cannot invalidate an earlier pair.
+Syntax equality ignores positions but retains the actual launch axis. -/
+def repeatedTests (statements : List (TSyntax `tritonStmt)) : Array (List Node) := Id.run do
+  let mut active : List (Node × List Node) := []
+  let mut closed := []
+  for event in statements.flatMap testsAndWrites do
+    match event with
+    | .inl t =>
+      if pureTest t then
+        let prior := (active.lookup t).getD []
+        active := (t, t :: prior) :: active.filter (·.1 != t)
+    | .inr name =>
+      let (written, kept) := active.partition fun (t, _) => mentions name t.raw
+      closed := written ++ closed
+      active := kept
+  let groups := (active ++ closed).map Prod.snd
+  return if groups.any (· matches _ :: _ :: _) then groups.toArray else #[]
+
+/-- Locate this occurrence in its group. If generated syntax has the
+same source info in different groups, do not correlate those uses. -/
+def repeatedTest? (groups : Array (List Node)) (test : Node) : Option Nat := Id.run do
+  let mut found : Option Nat := none
+  for group in groups, i in [:groups.size] do
+    if group.any (·.raw.eqWithInfo test.raw) then
+      if found.isSome || group.length < 2 then return none
+      found := some i
+  return found
+
 /-- What the author stores, if a pass has made a Bool of it for a pointer to Bools
 (`SourceDType.storeValue`). -/
 private def storedByte? (value : Node) : Option Node := do
@@ -1045,7 +1111,8 @@ partial def branches (ctx : Context) (facts : Facts) (s : TypeState) (arms : Lis
         ((arms.findSome? fun arm => returnIn? arm.2.toList) <|> returnIn? otherwise.toList).map returnInLoop
       -- After a `return` in an arm, not every run comes here.
       let ctx := { ctx with optional := ctx.optional || s.returned }
-      s.visitIf facts test.raw (typeExpr ctx s facts test) (stops := stops) fun optional truth facts s =>
+      s.visitIf facts test.raw (typeExpr ctx s facts test) (stops := stops)
+          (repeated := repeatedTest? ctx.repeated test) fun optional truth facts s =>
         let ctx := { ctx with optional := ctx.optional || optional }
         noting ctx (Visited.arm truth) facts s fun ctx s =>
           if truth then visitAll ctx facts s body.toList else branches ctx facts s rest otherwise
@@ -1098,7 +1165,10 @@ where
     | _ => ctx
 
 def declarations (ctx : Context) (statements : List (TSyntax `tritonStmt)) : Context :=
-  { collectDeclarations ctx statements with trackIntegerLocals := statements.any (needsIntegerLocals ·.raw) }
+  let trackIntegerLocals := statements.any (needsIntegerLocals ·.raw)
+  { collectDeclarations ctx statements with
+    trackIntegerLocals
+    repeated := if trackIntegerLocals then repeatedTests statements else #[] }
 
 /-- The statements without the values of the integer arguments. `A : i32 := a` is `A = $(a)`, then
 the type of `A`. The launch gives such a value, and Triton does not compile the kernel for it. -/

@@ -33,6 +33,14 @@ def Slot.clear : Slot → Slot
   | .held t c _ l n => .held t c false l n
   | s => s
 
+/-- Clear the write flag as for any branch. A repeated test also
+determines which constant reached this arm. -/
+def Slot.enterArm (test : Option Nat) (truth : Bool) : Slot → Slot
+  | .held t c _ l k => .held t c false l (match test with
+      | some i => k.inArm i truth
+      | none => k)
+  | .unbound => .unbound
+
 /-- `after` is what an arm made of `before`. -/
 def Slot.restore (before after : Slot) : Slot := match after with
   | .held t c w l n => .held t c (w || before.isWritten) l n
@@ -84,7 +92,7 @@ def Slot.free (i : Lean.Name) : Slot → Bool
   | _ => true
 
 def Slot.folded : Slot → TensorConst
-  | .held t _ _ _ k => .ofValue t k
+  | .held t _ _ _ k => .ofValue t k.common
   | _ => .runtime
 
 /-! ### States -/
@@ -188,7 +196,7 @@ inductive P where
   | set (x : Var) (value : W Slot)
   | check (value : W Unit)
   /-- One arm for a known condition, else both. -/
-  | branch (test : W Test) (yes no : List P)
+  | branch (test : W Test) (yes no : List P) (repeated : Option Nat := none)
   /-- `for x in tl.static_range(…)`. The constant `indexName (2 * j)` stands for the index, and
   `indexName (2 * j + 1)` for that of the iteration before. -/
   | staticFor (x : Var) (j : Nat) (range : W StaticRange) (body : List P)
@@ -217,7 +225,7 @@ def decided {α} (r : Rule α) : Except Reject α := match r.run none with
 
 /-- The first slot is what the name holds before the statement. A name that an arm binds without
 an assignment (an index, or a constexpr) ends with it. -/
-def joinIf (before a b : Slot) : Except Reject Slot :=
+def joinIf (before a b : Slot) (repeated : Option Nat := none) : Except Reject Slot :=
   -- The new type, if the arm changed the name.
   let changed (s : Slot) : Option TTy := match before, s with
     | _, .held t _ true _ _ => some t
@@ -229,7 +237,7 @@ def joinIf (before a b : Slot) : Except Reject Slot :=
   | first, second => do
       match ← decided (joinBranches "a name" (held? before) first second) with
       | none => return .unbound
-      | some h => return .held h.type h.constexpr true (hasLimit a || hasLimit b) (a.folded.join b.folded)
+      | some h => return .held h.type h.constexpr true (hasLimit a || hasLimit b) (.joinAt repeated a.folded b.folded)
 
 /-- The index of a `static_range` in the body, where the name held a value of the program. -/
 private def becomesIndex : Slot → Slot → Bool
@@ -306,14 +314,14 @@ def P.run (v : Env R) : P → St → Except Reject St
   | .check w, s => do
       let _ ← w.run v s
       .ok s
-  | .branch t yes no, s => do
+  | .branch t yes no repeated, s => do
       match ← t.run v s with
-      | .known true => do .ok (s.restore (← runs v yes (s.mapSlots .clear)))
-      | .known false => do .ok (s.restore (← runs v no (s.mapSlots .clear)))
+      | .known true => do .ok (s.restore (← runs v yes (s.mapSlots (.enterArm repeated true))))
+      | .known false => do .ok (s.restore (← runs v no (s.mapSlots (.enterArm repeated false))))
       | .runtime => do
-          let a ← runs v yes (s.mapSlots .clear)
-          let b ← runs v no (s.mapSlots .clear)
-          joinAll (fun x => joinIf (s.get x) (a.get x) (b.get x)) (names (keys s ++ keys a ++ keys b))
+          let a ← runs v yes (s.mapSlots (.enterArm repeated true))
+          let b ← runs v no (s.mapSlots (.enterArm repeated false))
+          joinAll (fun x => joinIf (s.get x) (a.get x) (b.get x) repeated) (names (keys s ++ keys a ++ keys b))
   | .staticFor x j r body, s => do
       let r ← r.run v s
       let s ← iterate (fun k s => do (← runs (v.iteration r j k) body (s.set x (indexSlot r j (s.get x)))).next r j)
