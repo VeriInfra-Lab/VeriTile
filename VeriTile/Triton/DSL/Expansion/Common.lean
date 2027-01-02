@@ -2082,12 +2082,9 @@ partial def staticIntegerTerm (t : Syntax) : Bool :=
     else raw.getArgs.all go
   !mentionsCallValue t && go t
 
-/-- The divisor of an integer `//` or `%`. Triton's division instruction has
-no defined result for a zero divisor, so the divisor exists only when it is
-nonzero. A nonzero literal needs no condition, and neither does a division
-whose operands Python computes before compilation, where a zero divisor is a
-Python error and no kernel exists. -/
-def requireNonzeroDivisor (ctx : String) (dividend divisor : EOut) : MacroM EOut := do
+/-- A tensor division needs a nonzero divisor even when a cast of a
+constant lowers to the same term as a Python integer. -/
+def requireNonzeroTensorDivisor (ctx : String) (divisor : EOut) : MacroM EOut := do
   unless divisor.dtype == .nat || divisor.forgetStorageWidth.dtype == .int do return divisor
   if divisor.computeTerm.isSome then return divisor
   let rec nonzeroLiteral (raw : Syntax) (fuel : Nat) : Bool :=
@@ -2107,13 +2104,18 @@ def requireNonzeroDivisor (ctx : String) (dividend divisor : EOut) : MacroM EOut
     | `(Op.constInt $n:term) | `(Op.constNat $n:term) => nonzeroLiteral n.raw 8
     | _ => Bool.false
   if literal then return divisor
-  if staticIntegerTerm dividend.term.raw && staticIntegerTerm divisor.term.raw then return divisor
   let (bc, _) ← broadcastTerm divisor.shape SInfo.scalar ctx
   if divisor.dtype == .nat then
     return { divisor with term := ← `(Op.natRequire
       (Op.ne ComparableDType.nat $bc $divisor.term (Op.constNat 0)) $divisor.term) }
   return { divisor with term := ← `(Op.intRequire
     (Op.ne ComparableDType.int $bc $divisor.term (Op.constInt 0)) $divisor.term) }
+
+/-- For two Python numbers the typing walk checks the divisor at compile
+time. A tensor operation must check its divisor when the kernel runs. -/
+def requireNonzeroDivisor (ctx : String) (dividend divisor : EOut) : MacroM EOut := do
+  if staticIntegerTerm dividend.term.raw && staticIntegerTerm divisor.term.raw then return divisor
+  requireNonzeroTensorDivisor ctx divisor
 
 /-- Replace each use of the index of an unrolled `tl.static_range` loop by its
 value. Triton types a Python integer by the tensor beside it, and the

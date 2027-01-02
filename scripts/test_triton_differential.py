@@ -1,4 +1,4 @@
-"""Stepped loops in the differential interpreter and GPU launch plan."""
+"""The differential interpreter and GPU launch plan."""
 from fractions import Fraction
 import json
 from pathlib import Path
@@ -16,6 +16,20 @@ def loop(kind, start, stop):
     bound = "Op.constInt" if kind == "forRangeInt" else "Op.constNat"
     return (f'(ComputeStmt.{kind} "i" ({bound} {start}) ({bound} {stop}) '
             '(Op.constNat 0) (List.nil))')
+
+
+class DifferentialFlipTests(unittest.TestCase):
+    def test_named_vector_length(self):
+        expr = mirror.parse(
+            "(Op.reshape (List.cons $B (List.nil)) "
+            "(Op.remap (List.cons (HDiv.hDiv $B 2) (List.cons 2 (List.nil))) "
+            "(TileShape.flipPairIndex $B) (Op.arange $B)))")
+        for n in (2, 8):
+            result = mirror.Machine({}, 0, 1, {"M": 0, "B": n}).ev(expr)
+            self.assertEqual(result.shape, (n,))
+            self.assertEqual(result.data, list(reversed(range(n))))
+        with self.assertRaisesRegex(mirror.NoValue, "tl.flip"):
+            mirror.Machine({}, 0, 1, {"M": 0, "B": 1}).ev(expr)
 
 
 class DifferentialRangeTests(unittest.TestCase):

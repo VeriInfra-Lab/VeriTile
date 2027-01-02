@@ -5,8 +5,8 @@ LLVM `sdiv`, `udiv`, `srem`, `urem`, undefined for a zero divisor, and stores
 `poison` for `x // 0` ("integer division and remainder: the LLVM instruction"
 in `experiments/floating_point/triton_source_facts/report.txt`). The divisor
 is therefore `Op.natRequire` / `Op.intRequire`: it exists only when nonzero.
-A nonzero literal divisor carries no condition, and neither does a division
-of two values Python computes before compilation. A signed runtime quotient
+A nonzero literal divisor carries no condition. A division of two values
+Python computes before compilation has its condition at the kernel entry. A signed runtime quotient
 is also an undefined result outside its type, -2^31 // -1 (see
 `IntegerOverflow`). -/
 namespace VeriTile.Tests.IntegerDivisionByZero
@@ -32,7 +32,15 @@ def divisions (I : RegionName) (N B : Nat) : ComputeKernel := triton (I : *i32) 
 }
 
 example (I : RegionName) (N B : Nat) :
-    ((divisions I N B).surfaceBody.drop 2).map (fun
+    (divisions I N B).surfaceBody.take 3 = [
+      .ifThen (.lt .nat .nil (.natRequire
+        (.constBool (decide (¬ B = 0 ∧ N / B ≤ 18446744073709551615 ∧ B ≤ 2147483647)))
+        (.constNat 1)) (.constNat 0)) [],
+      .assign .nat [] "pid" (.alg (.programId 0)),
+      .assign .int [] "x" (.alg (.load .int (.region (Region.cast I) (.constNat 0)) .none))] := rfl
+
+example (I : RegionName) (N B : Nat) :
+    ((divisions I N B).surfaceBody.drop 3).map (fun
       | .assign .nat [] _ (.alg e) => some (Sum.inl e)
       | .assign .int [] _ (.alg e) => some (Sum.inr e)
       | _ => none) =
@@ -51,6 +59,18 @@ example (I : RegionName) (N B : Nat) :
          (.intRequire (.ne .int .nil
              (.castNatToInt (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat B))) (.constInt 0))
            (.castNatToInt (.natFit ⟨IntType.i32, FitKind.undefined⟩ (.constNat B))))))] := rfl
+
+/-- The explicit cast makes this tensor division even though both
+operands lower to constants. -/
+def castNumerator (L : RegionName) (n : Nat) : ComputeKernel := triton (L : *i64) {
+  tl.store(L, tl.cast(7, tl.int64) // n)
+}
+
+example (L : RegionName) (s : BlockState) : exec (castNumerator L 0).toAlgKernel s = none := by
+  simp [castNumerator, exec, stepStmts, stepStmt, evalOp, TileShape.allIndices, Tile.cop, ComparableDType.ne]
+
+example (L : RegionName) (s : BlockState) : (exec (castNumerator L 2).toAlgKernel s).isSome = Bool.true := by
+  simp [castNumerator, exec, stepStmts, stepStmt, evalOp, TileShape.allIndices, Tile.cop, ComparableDType.ne]
 
 /-- A zero divisor has no value; a nonzero divisor is itself. -/
 example (s : BlockState) : evalOp (nonzero (.constNat 0)) s = none := by

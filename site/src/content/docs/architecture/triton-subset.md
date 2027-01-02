@@ -1133,9 +1133,10 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   runtime argument is no length, axis, round count or bound of `tl.static_range`:
   Triton rejects that, and so does the DSL. It may stand in the shape, strides
   and offsets of a block pointer and in a bound of `range`. A nonzero literal divisor
-  carries no condition, and neither does a division of two values Python
-  computes before compilation, where a zero divisor is a Python error and no
-  kernel exists.
+  needs no check. An explicit conversion such as `tl.cast(7, tl.int64) // n`
+  still divides tensors, even if the cast leaves the value unchanged.
+  For Python numbers the kernel checks the divisor before execution
+  ([examples below](#accepted-with-no-value-where-triton-rejects-them)).
 - `tl.cdiv(x, y)` on `.nat`, lowered as `(x + y - 1) / y` with the current
   mathematical `Nat` semantics. Triton 3.7.1 computes `(x + (y - 1)) // y`
   and checks `x + (y - 1)`, so the int32 record is on `x + y - 1`, which is
@@ -1287,7 +1288,13 @@ ComputeCorrect gap contract path (#1).
   and `tl.expand_dims` wraps a negative axis by the result rank (`-1` appends
   a trailing unit axis). As in Triton, `tl.flip(x)` without a dimension is
   rejected, and so is `tl.flip(x, axis=N)`: Triton 3.7.1's `flip(x, dim=None)`
-  has no `axis` keyword. A tensor with one axis of length 1 is rejected as well.
+  has no `axis` keyword. A one-dimensional vector of length 1 is rejected
+  when the length is written literally. For a named length `B`, the DSL keeps
+  the last binary axis of Triton's reversal as a separate dimension. It reads
+  the reversed elements in pairs of shape `[B / 2, 2]` and reshapes them to
+  `[B]`. At `B = 1` the intermediate shape fails `ShapesValid` and the kernel
+  has no execution. A unit axis in a higher-rank tensor is allowed, as is
+  `tl.sort(x, descending=True)` on a one-element vector.
 - `tl.min(x)` and `tl.min(x, axis=N)`. As in Triton 3.7.1
   ([`min`](https://github.com/triton-lang/triton/blob/v3.7.1/python/triton/language/standard.py#L236)),
   an fp16, bf16 or fp8 tile is converted to fp32 before the reduction, the
@@ -2899,6 +2906,13 @@ Examples with a constexpr Bool `b` and a natural number `n`:
   `for q in tl.static_range(n):` with an arm `if q * q == m:` that Triton rejects. The condition asks about every
   iteration: `∀ k < n, ¬m = k * k`. A `tl.static_assert(q < m)` in the loop that every run comes to is itself
   such a condition.
+- `7 // n`, `7 % n`, `7 / n` and `7.5 / n` need `n != 0` even in a kernel
+  with no other condition. This includes `K: tl.constexpr = 7 // n`.
+  In `if b: …` Python evaluates the expression only when `b` is true.
+  The source reader keeps divisions, remainders and `tl.cdiv` in the bounds
+  of `tl.static_range` for this check before lowering the counts to Lean
+  numbers. A zero divisor can therefore stop compilation even for a loop
+  that would otherwise have zero iterations.
 - `if n > 5 and 5 // 0:`. Python does not read the division for `n ≤ 5`, and the kernel
   needs this. A name that the kernel never defines is such an error too, so a wrong name
   under `if n > 5:` gives no message.
@@ -2921,22 +2935,19 @@ so it need not have a term. `tests/lean/TypingRequired.lean` and
 
 ### Accepted, although Triton rejects them
 
-- **`tl.flip` of one axis whose length is a name.** Triton does not compile it
-  for length 1. The length has no value when the kernel is read. The DSL
-  rejects a written length of 1; for a name of value 1 it gives the tensor
-  itself.
-- **A division by a named zero, and a few cases that the condition of a kernel cannot name.**
-  A kernel that Triton rejects for some values of its constexprs has no value for these
-  (see below). Some of the cases are left:
-  - `7 // n` for `n = 0`, also in `K: tl.constexpr = 7 // n`, if nothing else in the kernel
-    fails for some constexprs only. A kernel to which the DSL gives a condition for another
-    reason has these cases in it too. A `tl.static_assert` that the kernel itself has is no such
-    condition. The same
-    holds for each number computed from constexprs that is outside 64 bits: `x = n` for `n = 2 ** 64`.
+- **Values the condition cannot check.**
+  - An integer outside 64 bits, such as `x = n` for `n = 2 ** 64`, may be
+    absent from the condition if no other error requires one. A
+    `tl.static_assert` in the kernel does not itself request this check.
+  - The DSL takes a loop count supplied as a Lean term as a value.
+    A division already evaluated in Lean can have a value for a zero divisor.
+    The ordinary source syntax `tl.static_range(n // m)` retains the Python
+    check. The `StaticRangeBound` adapters mark translated source bounds,
+    so the DSL checks each divisor before entering the loop there too.
   - Cases of a kernel with the mark `conditionNotFromCheck` only. The walk finds this condition, and it leaves out:
     an error that depends on `**` or on the length of the shape of a tensor, unless the kernel fails for
-    every value of these; a zero divisor in the count of a `tl.static_range` loop; a number that is outside 64 bits neither in the first nor in the last iteration of a
-    `tl.static_range` loop; and all numbers outside their type and named zeros that divide, if the tables
+    every value of these, a number outside 64 bits only in an intermediate iteration
+    of a `tl.static_range` loop, and numbers outside their type if the tables
     with them take more than 4000 entries (`largestWork` in `DSL/Typing/Check.lean`, about two seconds).
     A kernel that is accepted only with these numbers in its condition is rejected then, also where
     `check` has an answer.
@@ -2987,10 +2998,6 @@ so it need not have a term. `tests/lean/TypingRequired.lean` and
     beside a floating tensor: it enters the model as a real number and is not
     checked.
 
-  A division or remainder of constexpr names whose divisor is 0 stops Python
-  before Triton compiles; here it has the value Lean gives it. The same holds
-  for such a division under a cast to int64 (`tl.cast(7, tl.int64) // n`),
-  which Triton itself rejects for `n = 0`.
   *Why:* Triton compiles one kernel for each value of the constant and picks
   the type from that value. Here one kernel and one theorem cover every
   value, so the type is fixed before the value is known.

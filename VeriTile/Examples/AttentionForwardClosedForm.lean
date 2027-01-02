@@ -1177,11 +1177,11 @@ theorem closed_form_eq {Mq Dh : Nat} {BN nB : Nat}
 The compiled body (`(surface …).toAlgKernel.body`, verified via dump) is:
 
 ```
-preLoop (22 stmts) ++ [Stmt.forRangeDyn "start_n" (.constNat 0) (.constNat (BLOCK_N*numKVBlocks)) (.constNat BLOCK_N) loopBody] ++
+preLoop (23 stmts) ++ [Stmt.forRangeDyn "start_n" (.constNat 0) (.constNat (BLOCK_N*numKVBlocks)) (.constNat BLOCK_N) loopBody] ++
   [Stmt.assign … "acc" (acc / l_i), Stmt.store … O_block_ptr (mask)]
 ```
 
-* **preLoop (22):** start_m, off_hz, off_z(=÷H), off_h(=%H), qvk_offset
+* **preLoop (23):** the check of the two divisors, start_m, off_hz, off_z(=÷H), off_h(=%H), qvk_offset
   (=off_z·stride_qz+off_h·stride_qh), vk_offset, q_scale_offset(=off_hz·cdiv(N,BLOCK_M)),
   k_scale_offset(=off_hz·cdiv(N,BLOCK_N)), offs_m, offs_n, offs_k, Q_ptrs, Q_scale_ptr,
   K_ptrs, K_scale_ptr, V_ptrs, O_block_ptr, m_i(=full 0 + (-∞)), l_i(=full 0 + 1),
@@ -1196,19 +1196,19 @@ preLoop (22 stmts) ++ [Stmt.forRangeDyn "start_n" (.constNat 0) (.constNat (BLOC
 **KEY MECHANISM (verified):** `(surface …).toAlgKernel.body` reduces to a literal
 25-element list by `rfl` (`body.length = 25` is `rfl`; proof-irrelevance absorbs the
 `⟨i,⋯⟩` Fin proofs). So NO 250-line `Stmt` transcription is needed — decompose with
-`List.take_append_drop`: `body = body.take 22 ++ body.drop 22` (rfl), and
-`body.drop 22` reduces to `Stmt.forRangeDyn "start_n" (.constNat 0) (.constNat (BLOCK_N*numKVBlocks)) (.constNat BLOCK_N)
+`List.take_append_drop`: `body = body.take 23 ++ body.drop 23` (rfl), and
+`body.drop 23` reduces to `Stmt.forRangeDyn "start_n" (.constNat 0) (.constNat (BLOCK_N*numKVBlocks)) (.constNat BLOCK_N)
 loopBody :: [accAssign, store]`. Use `stepStmts.append_some` to split; `forRangeDyn_inv`'s
-implicit `{body}` unifies with the concrete `loopBody` automatically. Step the 22
+implicit `{body}` unifies with the concrete `loopBody` automatically. Step the 23
 computed prefix assigns via `stepStmt_assign_eq_some` + the `evalOp_*` simp lemmas.
 
 Plan (mirrors `Examples/FlashAttention1/Core` — Forward/PreLoop/Steps):
-1. **Body decomposition** via `take 22`/`drop 22` + `stepStmts.append_some` (NO
+1. **Body decomposition** via `take 23`/`drop 23` + `stepStmts.append_some` (NO
    transcription — body is rfl-computable, see KEY MECHANISM above).
 2. **Invariant `P (k) (s)`** (k = forRange counter = blocks·BLOCK_N): pids + the 14
    loop-invariant regs (start_m … q_scale) fixed; m_i/l_i/acc = `osBlockStep` fold over
    the first `k/BLOCK_N` key-blocks; K_ptrs/K_scale_ptr/V_ptrs advanced `k/BLOCK_N` steps.
-3. **preLoop lemma** establishes `P 0` (FA-1 `fa1_preLoopStrided_step` style: `s1…s22` via
+3. **preLoop lemma** establishes `P 0` (FA-1 `fa1_preLoopStrided_step` style: `s1…s23` via
    `stepStmt_assign_eq_some`). m_i init -∞, l_i init 1 are zeroed by first block's α (see
    note in `osStep_foldl_eq_batch` — ratio robust to init).
 4. **step lemma** `P i s → P (i+BLOCK_N) s'`: ONE loopBody iteration = one `osBlockStep`.
@@ -1246,14 +1246,14 @@ Reduces the closed-form `exec` obligation to the three FA-1-style phase
 obligations against an arbitrary loop invariant `P : Nat → BlockState → Prop`
 (the counter is the key offset `i = block · BLOCK_N`):
 
-* `hpre`  — the 22-statement prefix runs to some `s0` with `P 0 s0` (preLoop);
+* `hpre`  — the 23-statement prefix runs to some `s0` with `P 0 s0` (preLoop);
 * `hPle` + `hstep` — `P` is bounded by the loop `stop` and each `loopBody`
   iteration advances the counter by `BLOCK_N` preserving `P` (the `osBlockStep`
   loop step);
 * `hpost` — from `P (BLOCK_N · numKVBlocks)` the `acc /= l_i` + masked store tail
   runs to some final state satisfying the user's `post` (postLoop + math bridge).
 
-The body decomposition (`body = take 22 ++ forRangeDyn :: accAssign :: store :: []`,
+The body decomposition (`body = take 23 ++ forRangeDyn :: accAssign :: store :: []`,
 which holds by `rfl`), the `forRangeDyn_inv` loop induction, and the loop-exit
 alignment `final = stop` (from the bound `hPle` and `forRangeDyn_inv`'s
 `stop ≤ final`) are all discharged here. Only `hpre`/`hstep`/`hpost` remain —
@@ -1280,14 +1280,14 @@ theorem attention_forward_triton_exec_reduction
           stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
           stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
           Z H (BLOCK_N * numKVBlocks) HEAD_DIM BLOCK_M BLOCK_N BLOCK_DMODEL
-          HEAD_ACTIVE STAGE).toAlgKernel.body.take 22
+          HEAD_ACTIVE STAGE).toAlgKernel.body.take 23
         ++ (Stmt.forRangeDyn "start_n" (.constNat 0) (.constNat (BLOCK_N * numKVBlocks)) (.constNat BLOCK_N) loopBody
             :: accAssign :: storeStmt :: []))
     (hpre : ∃ s0, stepStmts ((attention_forward_triton_surface Q K V Q_scale K_scale Out
           stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
           stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
           Z H (BLOCK_N * numKVBlocks) HEAD_DIM BLOCK_M BLOCK_N BLOCK_DMODEL
-          HEAD_ACTIVE STAGE).toAlgKernel.body.take 22) s = some s0 ∧ P 0 s0)
+          HEAD_ACTIVE STAGE).toAlgKernel.body.take 23) s = some s0 ∧ P 0 s0)
     (hPle : ∀ i st, P i st → i ≤ BLOCK_N * numKVBlocks)
     (hstep : ∀ i st, i < BLOCK_N * numKVBlocks → P i st →
         ∃ st', stepStmts loopBody (st.setReg "start_n" .nat [] (Tile.scalar i)) = some st'
@@ -1568,17 +1568,17 @@ noncomputable def attnInvariant
         (V.cast, ((base + idx.1.val * HEAD_DIM + idx.2.1.val + c * BLOCK_N * HEAD_DIM : Nat) : Int))⟩) ∧
   (∀ rg o, s.undef rg o = 0) ∧ (s.mem = s0.mem)
 
-/-- **preLoop chunk 1** (statements 0–10): the 8 scalar offsets + the 3 index
+/-- **preLoop chunk 1** (statements 0–11): the divisor check, 8 scalar offsets and 3 index
 vectors. Steps to a state with all the register readbacks the pointer/load/init
 chunks need downstream. -/
 theorem preLoop_scalars (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
     (stride_qz stride_qh Z H BLOCK_M BLOCK_N numKVBlocks HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE STAGE : Nat)
-    (hH : H ≠ 0) (hHeadDim : HEAD_DIM ≠ 0) :
+    (hH : H ≠ 0) (hHeadDim : HEAD_DIM ≠ 0) (hBM : BLOCK_M ≠ 0) (hBN : BLOCK_N ≠ 0) :
     ∃ s11, stepStmts ((attention_forward_triton_surface Q K V Q_scale K_scale Out
         stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
         stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
         Z H (BLOCK_N * numKVBlocks) HEAD_DIM BLOCK_M BLOCK_N BLOCK_DMODEL
-        HEAD_ACTIVE STAGE).toAlgKernel.body.take 11) s = some s11
+        HEAD_ACTIVE STAGE).toAlgKernel.body.take 12) s = some s11
       ∧ s11.pids = s.pids
       ∧ s11.regs .nat [] "start_m" = some (Tile.scalar (s.pids 0))
       ∧ s11.regs .int [] "qvk_offset" = some (Tile.scalar (((s.pids 1 / H * stride_qz + s.pids 1 % H * stride_qh : Nat)) : Int))
@@ -1593,8 +1593,11 @@ theorem preLoop_scalars (Q K V Q_scale K_scale Out : RegionName) (s : BlockState
         stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
         stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
         Z H (BLOCK_N * numKVBlocks) HEAD_DIM BLOCK_M BLOCK_N BLOCK_DMODEL
-        HEAD_ACTIVE STAGE).toAlgKernel.body.take 11)
-      = [ Stmt.assign .nat [] "start_m" (Op.programId 0),
+        HEAD_ACTIVE STAGE).toAlgKernel.body.take 12)
+      = [ Stmt.ifThen (.lt .nat .nil
+            (.natRequire (.boolAnd .nil (.ne .nat .nil (.constNat BLOCK_M) (.constNat 0))
+              (.ne .nat .nil (.constNat BLOCK_N) (.constNat 0))) (.constNat 1)) (.constNat 0)) [],
+          Stmt.assign .nat [] "start_m" (Op.programId 0),
           Stmt.assign .nat [] "off_hz" (Op.programId 1),
           Stmt.assign .nat [] "off_z" (Op.floorDiv .nat Broadcast.nil (Op.ref .nat [] "off_hz") (Op.natRequire (Op.ne .nat Broadcast.nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat H)) (Op.constNat 0)) (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat H)))),
           Stmt.assign .nat [] "off_h" (Op.mod .nat Broadcast.nil (Op.ref .nat [] "off_hz") (Op.natRequire (Op.ne .nat Broadcast.nil (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat H)) (Op.constNat 0)) (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat H)))),
@@ -1619,30 +1622,30 @@ theorem preLoop_scalars (Q K V Q_scale K_scale Out : RegionName) (s : BlockState
         = some (Tile.scalar n) := by
     simp [evalOp, TileShape.allIndices, Tile.cop, ComparableDType.ne, hn]
   simp [stepStmts, stepStmt, evalOp_floorDiv, evalOp_mod, Option.bind, BlockState.setReg,
-    hreq .i32 _ hH, hreq .i64 _ hHeadDim, evalOp, TileShape.allIndices, Tile.cop, ComparableDType.ne,
+    hreq .i32 _ hH, hreq .i64 _ hHeadDim, hBM, hBN, evalOp, TileShape.allIndices, Tile.cop, ComparableDType.ne,
     ComparableDType.lt, Int.natCast_ne_zero.mpr hHeadDim, hHeadDim,
     Tile.bop, Tile.vec, NumericDType.add, NumericDType.mul, NumericDType.div, NumericDType.sub, cdiv]
 
 set_option maxHeartbeats 1000000 in
-/-- **preLoop** (statements 0–21): from a clean input state (`undef = 0`), the
+/-- **preLoop** (statements 0–22): from a clean input state (`undef = 0`), the
 prologue steps to a state satisfying `attnInvariant … 0` — the base case of the
 loop induction (`m_i = ⊥`, `l_i = 1`, `acc = 0`, `q`/`q_scale` loaded, pointers
 seeded). -/
 theorem preLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
     (stride_qz stride_qh H BLOCK_M BLOCK_N numKVBlocks HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE STAGE : Nat)
-    (hH : H ≠ 0) (hHeadDim : HEAD_DIM ≠ 0)
+    (hH : H ≠ 0) (hHeadDim : HEAD_DIM ≠ 0) (hBM : BLOCK_M ≠ 0) (hBN : BLOCK_N ≠ 0)
     (hundef : ∀ rg o, s.undef rg o = 0) (hfin : s.RealMem) (hhalf : HalfMem s) :
     ∃ s', stepStmts ((attention_forward_triton_surface Q K V Q_scale K_scale Out
         stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
         stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
         stride_qz H (BLOCK_N * numKVBlocks) HEAD_DIM BLOCK_M BLOCK_N BLOCK_DMODEL
-        HEAD_ACTIVE STAGE).toAlgKernel.body.take 22) s = some s'
+        HEAD_ACTIVE STAGE).toAlgKernel.body.take 23) s = some s'
       ∧ attnInvariant Q K V Q_scale K_scale Out s
           stride_qz stride_qh H BLOCK_M BLOCK_N numKVBlocks HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE 0 s' := by
   obtain ⟨s11, h11, hpids, hstart, hqvk, hqso, hkso, hm, hn, hk, huf, hmem⟩ :=
     preLoop_scalars Q K V Q_scale K_scale Out s
       stride_qz stride_qh stride_qz H BLOCK_M BLOCK_N numKVBlocks HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE STAGE
-      hH hHeadDim
+      hH hHeadDim hBM hBN
   set qvk : Nat := s.pids 1 / H * stride_qz + s.pids 1 % H * stride_qh with hqvk_def
   set gm : Fin BLOCK_M → Nat := fun r => s.pids 0 * BLOCK_M + (r : Nat) with hgm_def
   have hm' : s11.regs .int [BLOCK_M] "offs_m" = some (Tile.vec (fun r => ((gm r : Nat) : Int))) := hm
@@ -1653,12 +1656,12 @@ theorem preLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
         stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
         stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
         stride_qz H (BLOCK_N * numKVBlocks) HEAD_DIM BLOCK_M BLOCK_N BLOCK_DMODEL
-        HEAD_ACTIVE STAGE).toAlgKernel.body.take 22)
+        HEAD_ACTIVE STAGE).toAlgKernel.body.take 23)
       = ((attention_forward_triton_surface Q K V Q_scale K_scale Out
         stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
         stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
         stride_qz H (BLOCK_N * numKVBlocks) HEAD_DIM BLOCK_M BLOCK_N BLOCK_DMODEL
-        HEAD_ACTIVE STAGE).toAlgKernel.body.take 11) ++
+        HEAD_ACTIVE STAGE).toAlgKernel.body.take 12) ++
       [ Stmt.assign .ptr [BLOCK_M, BLOCK_DMODEL] "Q_ptrs"
           (Op.ptrAddInt Broadcast.scalarL (Op.ptrBase Q)
             ((Op.add .int Broadcast.nil.consL.consR
@@ -1867,7 +1870,7 @@ def attnStoreStmt (BLOCK_M BLOCK_DMODEL BLOCK_N numKVBlocks HEAD_ACTIVE : Nat) :
         (Op.castNatToInt (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat (BLOCK_N * numKVBlocks)))))
       (Op.expandDim ⟨0, by simp⟩ (Op.lt .nat .scalarR (Op.arange BLOCK_DMODEL) (Op.natFit ⟨IntType.i32, FitKind.undefined⟩ (Op.constNat HEAD_ACTIVE))))))
 
-/-- Body decomposition: prologue (22) ++ [for-loop, acc/=l_i, store]. By `rfl`. -/
+/-- Body decomposition: prologue (23) ++ [for-loop, acc/=l_i, store]. By `rfl`. -/
 theorem attn_body_split (Q K V Q_scale K_scale Out : RegionName)
     (stride_qz stride_qh Z H BLOCK_M BLOCK_N numKVBlocks HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE STAGE : Nat) :
     (attention_forward_triton_surface Q K V Q_scale K_scale Out
@@ -1879,7 +1882,7 @@ theorem attn_body_split (Q K V Q_scale K_scale Out : RegionName)
           stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
           stride_qz stride_qh HEAD_DIM 1 stride_qz stride_qh HEAD_DIM 1
           Z H (BLOCK_N * numKVBlocks) HEAD_DIM BLOCK_M BLOCK_N BLOCK_DMODEL
-          HEAD_ACTIVE STAGE).toAlgKernel.body.take 22
+          HEAD_ACTIVE STAGE).toAlgKernel.body.take 23
         ++ (Stmt.forRangeDyn "start_n" (.constNat 0) (.constNat (BLOCK_N * numKVBlocks)) (.constNat BLOCK_N)
               (attnLoopBody BLOCK_M BLOCK_N BLOCK_DMODEL HEAD_ACTIVE HEAD_DIM numKVBlocks)
             :: attnAccAssign BLOCK_M BLOCK_DMODEL
@@ -2349,7 +2352,7 @@ theorem attention_forward_triton_closed_form_correct
       HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE STAGE)
     (preLoop Q K V Q_scale K_scale Out s stride_qz stride_qh H BLOCK_M BLOCK_N numKVBlocks
       HEAD_DIM BLOCK_DMODEL HEAD_ACTIVE STAGE (Nat.pos_iff_ne_zero.mp hH)
-      (by have := hActive.2; omega) hundef hfin hhalf)
+      (by have := hActive.2; omega) (Fin.pos idx.1).ne' hBN.ne' hundef hfin hhalf)
     (fun i st hinv => by
       simp only [attnInvariant] at hinv
       obtain ⟨_, hieq, hcle, _⟩ := hinv

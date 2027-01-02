@@ -270,6 +270,21 @@ partial def indexNames (raw : Syntax) : List Name :=
     else if raw.getNumArgs == 3 && raw[0].isIdent && isPythonIndexLiteral raw[2] then [raw[0].getId] else []
   own ++ raw.getArgs.toList.flatMap indexNames
 
+/-- The loop stores its bounds as Lean numbers, where division by zero is
+total. Keep the Python computation for the typing walk, in the same suite as
+the loop. An embedded Lean value is already computed by the caller. -/
+private def checkedBounds (bounds : List (TSyntax `tritonExpr)) (loop : Array Syntax) :
+    MacroM (Array Syntax) := do
+  let mut checks := #[]
+  for bound in bounds do
+    if (bound.raw.find? (fun raw => match (⟨raw⟩ : TSyntax `tritonExpr) with
+      | `(tritonExpr| $_:tritonExpr // $_:tritonExpr) | `(tritonExpr| $_:tritonExpr % $_:tritonExpr)
+      | `(tritonExpr| tl.cdiv($_:tritonExpr, $_:tritonExpr))
+      | `(tritonExpr| triton.cdiv($_:tritonExpr, $_:tritonExpr)) => Bool.true
+      | _ => Bool.false)).isSome then
+      checks := checks.push (← withRef bound `(tritonStmt| tl.evaluated $bound:tritonExpr)).raw
+  return checks ++ loop
+
 /-- Rewrite one node. A statement may become several, so a statement list is
 rebuilt from what each of its statements returns. In a kernel with the mark, `followed` are the index names:
 the number of one may be known only when the kernel runs, so a range that reads it stays an expression. -/
@@ -320,11 +335,11 @@ partial def rewrite (raw : Syntax) (followed : List Name := []) : MacroM (Array 
       | .literal v =>
           let count := Syntax.mkNumLit (toString v.toNat)
           return #[(← `(tritonStmt| for $i:ident in tl.static_range($count:num) { $body* })).raw]
-      | .constant count => return #[(← `(tritonStmt| for $i:ident in tl.static_range($($count)) { $body* })).raw]
+      | .constant count => checkedBounds [n] #[(← `(tritonStmt| for $i:ident in tl.static_range($($count)) { $body* })).raw]
   | `(tritonStmt| for $i:ident in tl.static_range($a:tritonExpr, $b:tritonExpr) { $body:tritonStmt* }) =>
-      unroll raw i a b none body
+      checkedBounds [a, b] (← unroll raw i a b none body)
   | `(tritonStmt| for $i:ident in tl.static_range($a:tritonExpr, $b:tritonExpr, $c:tritonExpr) { $body:tritonStmt* }) =>
-      unroll raw i a b (some c) body
+      checkedBounds [a, b] (← unroll raw i a b (some c) body)
   | _ => return #[next.raw]
 
 /-- `tl.range` and the multi-argument `tl.static_range` are rewritten before

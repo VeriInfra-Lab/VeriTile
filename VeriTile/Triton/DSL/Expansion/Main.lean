@@ -298,7 +298,9 @@ where
   plain (stx : Syntax) : Syntax :=
     if let `(tritonExpr| tl.__number($number:tritonExpr)) := (⟨stx⟩ : TSyntax `tritonExpr) then plain number.raw
     else match stx with
-      | .node info kind args => .node info kind (args.map plain)
+      | .node info kind args =>
+          -- A loop bound may have a typing note inside any suite.
+          .node info kind ((args.filter (!·.isOfKind ``tritonEvaluated)).map plain)
       | other => other
 
 elab_rules : term

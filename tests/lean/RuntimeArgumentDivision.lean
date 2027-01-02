@@ -6,8 +6,8 @@ import VeriTile.Triton.Semantics.Integer
 value where the argument is zero, as in a kernel that declares the argument
 itself (`IntegerDivisionByZero`). The argument is a tensor in Triton and not a
 number that Python knows, so the division is an LLVM instruction. The same
-holds for a tensor of `tl.full`. Only a division of two constexpr integers is
-Python's own and carries no condition. -/
+holds for a tensor of `tl.full`. The division of two constexpr integers is
+Python's own. Its condition applies before the first statement. -/
 namespace VeriTile.Tests.RuntimeArgumentDivision
 open VeriTile.Triton
 set_option linter.unusedVariables false
@@ -38,6 +38,9 @@ def signed (I : RegionName) (A W : Int) (n m : Nat) : ComputeKernel :=
   }
 
 example (I : RegionName) (A W : Int) (n m : Nat) : (signed I A W n m).surfaceBody = [
+    .ifThen (.lt .nat .nil (.natRequire
+      (.constBool (decide (n ≤ 2147483647 ∧ ¬ m = 0 ∧ n / m ≤ 18446744073709551615)))
+      (.constNat 1)) (.constNat 0)) [],
     .assign .int [] "a" (.alg (fits .i32 (Op.truncDiv .nil (.constInt 7) (nonzeroInt .nil (.constInt A))))),
     .assign .int [] "b" (.alg (.intRequire
       (.ge .int .nil (fits .i64 (Op.truncDiv .nil (.constInt W) (.constInt A)))

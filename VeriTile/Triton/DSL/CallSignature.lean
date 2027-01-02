@@ -216,21 +216,42 @@ private partial def staticNatBound (constants assigned : List Name)
       return some (← `(term| ((($a:term + $b:term - 1) / $b:term) : Nat)))
   | _ => return none
 
+/-- A source bound translated by `StaticRanges` or `IntegerCallSyntax`. -/
+private def markedStaticBound? (term : TSyntax `term) : Option (TSyntax `term) := do
+  let `((($m) : $ty:ident)) := term | none
+  guard (ty.getId.eraseMacroScopes == `VeriTile.Triton.DSL.StaticRangeBound)
+  return m
+
+/-- These adapters have already turned `//` and `tl.cdiv` into natural
+division. Check their divisors in the suite that evaluates the bound. An
+unmarked Lean term is a value supplied by the caller. -/
+private def boundChecks (raw : Syntax) : MacroM (Array Syntax) := do
+  let `(tritonStmt| for $_:ident in range($($n:term)) { $_* }) := raw | return #[]
+  let some bound := markedStaticBound? n | return #[]
+  let mut checks := #[]
+  for node in bound.raw.topDown do
+    if let `($_:term / $d:term) := node then
+      unless (lengthValue? d).any (· > 0) do
+        checks := checks.push (← withRef d `(tritonStmt| tl.static_assert($(($d : Nat)) != 0))).raw
+  return checks
+
 /-- A per-call size has already been supplied before executing the body.
 Select the existing constant-bound range constructor only for known immutable
 Nat bounds. Runtime locals and signed casts retain their dynamic range path. -/
 private partial def specializeRanges (constants assigned : List Name) (raw : Syntax) : TermElabM Syntax := withRef raw do
+  if raw.isOfKind nullKind then
+    let mut args := #[]
+    for arg in raw.getArgs do
+      let checks ← liftMacroM (boundChecks arg)
+      args := (args ++ checks).push (← specializeRanges constants assigned arg)
+    return raw.setArgs args
   let args ← raw.getArgs.mapM (specializeRanges constants assigned)
   let next := match raw with | .node info kind _ => Syntax.node info kind args | _ => raw
   if let `(tritonStmt| for $i:ident in range($n:tritonExpr) { $body:tritonStmt* }) := next then
     if let some n ← staticNatBound constants assigned n then
       -- A bound marked by the `tl.static_range` adapters: the index is a
       -- Python integer, not the int32 tensor of a `range` loop.
-      let marked : Option (TSyntax `term) := match n with
-        | `((($m) : $ty:ident)) =>
-            if ty.getId.eraseMacroScopes.getString! == "StaticRangeBound" then some m else none
-        | _ => none
-      if let some m := marked then
+      if let some m := markedStaticBound? n then
         return (← liftMacroM `(tritonStmt| for $i in tl.static_range($($m)) { $body* })).raw
       return (← liftMacroM `(tritonStmt| tl.for $i in $($n) { $body* })).raw
   if let `(tritonStmt| for $i:ident in range($a:tritonExpr, $b:tritonExpr) { $body:tritonStmt* }) := next then

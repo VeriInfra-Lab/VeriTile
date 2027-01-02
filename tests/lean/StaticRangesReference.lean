@@ -13,7 +13,9 @@ must fit int32. The offsets are a computed int32 value and are signed; the addre
 natural value. -/
 def reference (Out : RegionName) (HEAD_DIM KCACHE_X : Nat) : ComputeKernel :=
   ComputeKernel.mk [] [Out]
-    [ComputeStmt.forLoop "split_x" (HEAD_DIM / KCACHE_X)
+    [.alg (.ifThen (.lt .nat .nil
+        (.natRequire (.ne .nat .nil (.constNat KCACHE_X) (.constNat 0)) (.constNat 1)) (.constNat 0)) []),
+     ComputeStmt.forLoop "split_x" (HEAD_DIM / KCACHE_X)
       [ComputeStmt.assign .int [KCACHE_X] "offsets"
         (ComputeExpr.alg
           (Op.intFit (IntType.i32 : IntCheck)

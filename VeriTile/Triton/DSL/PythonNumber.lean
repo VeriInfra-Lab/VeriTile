@@ -57,7 +57,8 @@ def within (n : PyInt) (low high : Option Int) (role : Role := .expect true) {ε
   | .known n => .ok ((low.all (· ≤ n)) && (high.all (n ≤ ·)))
   | .unknown e => Cases.between e low high role
 
-private def isZero (n : PyInt) : Python Bool := n.within (some 0) (some 0) (.expect false)
+private def isZero (n : PyInt) (role : Role := .expect false) : Python Bool :=
+  n.within (some 0) (some 0) role
 
 /-- `& | ^` on integers of any size, in two's complement. -/
 private def bitwise (f : Nat → Nat → Nat) (a b : Int) : Int :=
@@ -103,7 +104,9 @@ private def compute (op : BinaryOp) (x y : Int) : Except PyError Int :=
 /-- The operators whose result is an integer. -/
 def arith (op : BinaryOp) (a b : PyInt) : Python PyInt := do
   match op with
-  | .floordiv | .mod => if ← b.isZero then raises "division by zero"
+  -- A zero divisor must survive family selection even when the result has
+  -- the same type at every nonzero divisor.
+  | .floordiv | .mod => if ← b.isZero .both then raises "division by zero"
   | .shl | .shr => unless ← b.within (some 0) none do raises "negative shift count"
   | _ => pure ()
   if op == .shl then
@@ -185,7 +188,7 @@ private def floatCompute (op : BinaryOp) (x y : Float) : Except PyError Float :=
 private def floatArith (op : BinaryOp) (a b : PyNum) : Python PyNum := do
   if op matches .and | .or | .xor | .shl | .shr then raises "the operator is not defined on a float"
   if op matches .truediv | .floordiv | .mod then
-    unless ← b.truth.isTrue (.expect true) do raises "division by zero"
+    unless ← b.truth.isTrue .both do raises "division by zero"
   match ← a.toFloat, ← b.toFloat with
   | .known x, .known y => return .float (.known (← floatCompute op x y))
   | x, y =>
@@ -200,7 +203,7 @@ where
 
 /-- `x / y` for integers, rounded once. -/
 private def quotient (x y : PyInt) : Python PyNum := do
-  if ← y.isZero then raises "division by zero"
+  if ← y.isZero .both then raises "division by zero"
   match x, y with
   | .known x, .known y =>
       -- Python gives `0 / -1 = -0.0`.

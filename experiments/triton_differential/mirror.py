@@ -335,6 +335,10 @@ class Machine:
         if op == 'indexedMaxValue': return reduce_axis(s.ev(a[2]), axis(a[1]), False, max)
         if op == 'remap':
             f = a[1]
+            if head(f) == 'TileShape.flipPairIndex':
+                n = s.n(f[1])
+                if n < 2 or n & (n - 1): raise NoValue('invalid vector length for tl.flip')
+                return T((n // 2, 2), reversed(s.ev(a[2]).data))
             if head(f) != 'fun' or head(f[2]) != 'TileShape.flipIndex': raise Unsupported('remap ' + str(head(f[2]) if head(f) == 'fun' else f)[:40])
             return along(s.ev(a[2]), axis(f[2][2]), lambda vs: vs[::-1])
         if op == 'gather':
@@ -380,7 +384,7 @@ class Machine:
             t = s.ev(a[1]); ax = axis(a[0])
             return T(t.shape[:ax] + (1,) + t.shape[ax:], t.data)
         if op == 'reshape':
-            t = s.ev(a[1]); return T(tuple(num(d) for d in lst(a[0])), t.data)
+            t = s.ev(a[1]); return T(tuple(s.n(d) for d in lst(a[0])), t.data)
         if op in ('floatToInt', 'floatToNat'):
             w = s.n(a[2]); signed = op == 'floatToInt'
             lo, hi = (-2 ** (w - 1), 2 ** (w - 1) - 1) if signed else (0, 2 ** w - 1)

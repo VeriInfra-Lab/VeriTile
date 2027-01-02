@@ -8,6 +8,17 @@ import VeriTile.Triton.DSL.Expansion.Common
 import VeriTile.Triton.DSL.Expansion.PythonIndex
 import VeriTile.Triton.Core.SignedCast
 
+namespace VeriTile.Triton.TileShape
+
+/-- Source coordinate of lane `j` in pair `i` of a reversed vector. -/
+def flipPairIndex (n : Nat) (idx : TileIndex [n / 2, 2]) : TileIndex [n] :=
+  flipIndex [n] ⟨0, by simp⟩ (⟨2 * idx.1.val + idx.2.1.val, by
+    have hi := idx.1.isLt
+    have hj := idx.2.1.isLt
+    omega⟩, ())
+
+end VeriTile.Triton.TileShape
+
 open Lean
 
 namespace VeriTile.Triton.DSL
@@ -758,6 +769,14 @@ def definedSignedDivision (env : Env) (ctx : String) (a b : TSyntax `tritonExpr)
   `(Op.intRequire (Op.ge ComparableDType.int $same
       (Op.intFit ⟨$ty, FitKind.undefined⟩ $quotient) $quotient) $result)
 
+/-- A source conversion may disappear when both operands already have
+the target representation. Keep the tensor check in that case too. -/
+private def integralDivisor (env : Env) (ctx : String) (a b : TSyntax `tritonExpr)
+    (left right : EOut) : MacroM EOut :=
+  if integerTensorSyntax env a || integerTensorSyntax env b then
+    requireNonzeroTensorDivisor ctx right
+  else requireNonzeroDivisor ctx left right
+
 def expandIntegralArith (env : Env) (ctx : String) (op : TSyntax `term)
     (x y : Operand) : MacroM EOut := do
   let (a, a') := (x.stx, x.out)
@@ -779,7 +798,7 @@ def expandIntegralArith (env : Env) (ctx : String) (op : TSyntax `term)
   let (bc, outShape) ← broadcastTerm a'.shape b'.shape ctx
   let dividend := a'.term
   let divisor := b'.term
-  let b' ← requireNonzeroDivisor ctx a' b'
+  let b' ← integralDivisor env ctx a b a' b'
   let result ← `($op $ip $bc $a'.term $b'.term)
   if storageCarrier a'.dtype == .int then
     let isQuotient := match op with | `(Op.tritonDiv) => Bool.true | _ => Bool.false
@@ -848,7 +867,7 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
     let numerator ← signedFit env "tl.cdiv" width
       ⟨← `(Op.add NumericDType.int $addBc $a'.term $adjusted.term), .int, outShape, none, none⟩
     let numerator := numerator.term
-    let divisor ← requireNonzeroDivisor "tl.cdiv" a' b'
+    let divisor ← integralDivisor env "tl.cdiv" a b a' b'
     let quotient ← `(Op.tritonDiv IntegralDType.int $divBc $numerator $divisor.term)
     return ⟨← definedSignedDivision env "tl.cdiv" width b divisorNatural outShape quotient
         quotient Bool.true, .int, outShape, none, none⟩
@@ -866,7 +885,7 @@ partial def expandCdiv (expandExpr : ExprExpander) (env : Env)
   let numerator ← signedFit env "tl.cdiv" (← `(tritonExpr| $a + $b))
     ⟨← `(Op.sub NumericDType.nat $subBc (Op.add NumericDType.nat $addBc $a'.term $b'.term)
       (Op.constNat 1)), .nat, outShape, none, none⟩
-  let divisor ← requireNonzeroDivisor "tl.cdiv" a' b'
+  let divisor ← integralDivisor env "tl.cdiv" a b a' b'
   pure ⟨← `(Op.div NumericDType.nat $divBc $numerator.term $divisor.term), .nat, outShape, none, none⟩
 
 /-- An operand without the parentheses written around it. -/
@@ -1857,6 +1876,15 @@ partial def expandArgReduce (expandExpr : ExprExpander) (env : Env) (ctx : Strin
     | _ => Macro.throwError "tl.argmax: unsupported or unspecialized storage dtype"
   pure ⟨term, .nat, .dims outDims, none, none⟩
 
+/-- Reverse a dimension. Descending sort also needs this operation, even on
+a one-element vector where Triton's own `tl.flip` fails to compile. -/
+private def reverseAxis (e' : EOut) (axisIdx : Nat) : MacroM EOut := do
+  let dims := match e'.shape with | .dims ds => ds
+  let shape ← e'.shape.term
+  let axisAt ← axisTerm axisIdx dims.length
+  let term ← `(Op.remap $shape (fun idx => TileShape.flipIndex $shape $axisAt idx) $e'.term)
+  keepFloatingPrecision "tl.flip" term e' e'.dtype e'.shape
+
 partial def expandSort (expandExpr : ExprExpander) (env : Env)
     (e : TSyntax `tritonExpr)
     (kwargs : TSyntaxArray `tritonReduceKwarg) : MacroM EOut := do
@@ -1874,10 +1902,9 @@ partial def expandSort (expandExpr : ExprExpander) (env : Env)
     let dims := match e'.shape with | .dims ds => ds
     if dims.isEmpty then
       Macro.throwError "tl.sort: rank-≥ 1 input required"
-    let lastLit : TSyntax `num := Syntax.mkNumLit (toString (dims.length - 1))
     let rest : TSyntaxArray `tritonReduceKwarg := kwargs.filter (fun kw => !isDescending kw)
-    return ← expandExpr env
-      (← `(tritonExpr| tl.flip(tl.sort($e:tritonExpr $[, $rest:tritonReduceKwarg]*), $lastLit:num)))
+    let sorted ← expandExpr env (← `(tritonExpr| tl.sort($e:tritonExpr $[, $rest:tritonReduceKwarg]*)))
+    return ← reverseAxis sorted (dims.length - 1)
   -- Sorting moves elements, so a bf16 or fp16 result keeps its type. The
   -- values are compared after an exact widening and narrowed back unchanged.
   if [DInfo.bf16, .fp16, .f8e4, .f8e5].contains e'.dtype then
@@ -2895,11 +2922,15 @@ partial def expandFlip (expandExpr : ExprExpander) (env : Env)
   if (match e'.shape with | .dims [length] => termIsOne length | _ => Bool.false) then
     Macro.throwErrorAt e "tl.flip: Triton rejects a tensor with one element and one axis"
   let axisIdx : Nat := (if dimArg < 0 then dimArg + rank else dimArg).toNat
-  let shape ← e'.shape.term
-  let axisAt ← axisTerm axisIdx dims.length
-  keepFloatingPrecision "tl.flip" (← `(Op.remap $shape
-              (fun idx => TileShape.flipIndex $shape $axisAt idx)
-              $e'.term)) e' e'.dtype e'.shape
+  if let [length] := dims then
+    if (lengthValue? length).isNone then
+      -- Keep the last of Triton's binary axes separate. For a valid block
+      -- length this has exactly the original size, except at length one
+      -- where [0, 2] fails the launch's shape check.
+      let shape ← e'.shape.term
+      let pairs ← `(Op.remap [$length / 2, 2] (TileShape.flipPairIndex $length) $e'.term)
+      return ← keepFloatingPrecision "tl.flip" (← `(Op.reshape $shape $pairs)) e' e'.dtype e'.shape
+  reverseAxis e' axisIdx
 
 partial def parseFlipKwargs (kwargs : TSyntaxArray `tritonReduceKwarg) :
     MacroM Int := do
