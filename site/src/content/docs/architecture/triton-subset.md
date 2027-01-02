@@ -1136,8 +1136,11 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   needs no check. An explicit conversion such as `tl.cast(7, tl.int64) // n`
   still divides tensors, even if the cast leaves the value unchanged.
   When both operands are constant, the backend can reject this division
-  while compiling a runtime branch. The typing check keeps the integer
-  supplied to a cast, a full tensor or a local assignment. A used integer
+  while compiling a runtime branch. The typing check tracks the integer
+  value through local assignments, `tl.full` and each successive cast.
+  For example, `tl.cast(tl.cast(n, tl.int8), tl.int64)` gives zero for
+  `n = 256`, −2 for `n = 254` and 2 for `n = 258`. A cast to `tl.int1`
+  tests whether the value at that step is nonzero. A used integer
   quotient, remainder or `tl.cdiv` with these operands needs a nonzero
   divisor even on programs that skip the branch. A constexpr branch that
   Triton skips needs no such check. Division of a program id, a load or

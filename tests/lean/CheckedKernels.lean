@@ -125,6 +125,17 @@ typed_kernel parameterAsIndex (L : RegionName) (n m : Nat) := triton (L : *i64) 
 #guard !passes parameterAsIndex.typed [0, 1]
 #guard passes parameterAsIndex.typed [1, 1]
 
+-- The checker must see the narrowed divisor even when a runtime branch
+-- skips its use and the second cast widens a local.
+typed_kernel widenLocal (L : RegionName) (n : Nat) := triton (L : *i64) {
+  d = tl.cast(n, tl.int8)
+  if tl.program_id(0) > 0:
+      tl.store(L, 7 // d.to(tl.int64))
+}
+#guard !passes widenLocal.typed [256]
+#guard passes widenLocal.typed [254]
+#guard passes widenLocal.typed [258]
+
 -- Triton rejects `n // m` for `m = 0`, which the number of iterations does not show.
 /-- error: no data: the division in `n / m`, a number that Triton computes -/
 #guard_msgs in

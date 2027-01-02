@@ -183,7 +183,7 @@ def KExpr.type (m : Mode) : KExpr → W Typed
         return t
       let castInteger := match o, args, t with
         | .cast, x :: _, .tensor e | .castMethod, x :: _, .tensor e | .full, x :: _, .tensor e =>
-            tensorInteger? x.type e
+            tensorInteger? x.type e x.castInteger
         | .compileTime, _, _ => args.getLast?.bind (·.castInteger)
         | _, _, _ => none
       let l := l || args.any (·.limit)

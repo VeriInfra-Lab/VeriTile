@@ -308,17 +308,36 @@ where
 private def lies (n : PyInt) (low high : Option Int) (role : Role := .expect true) : Rule Bool :=
   liftM (n.within low high role : Cases Reject Bool)
 
-/-- A Python integer used to make an integer tensor. Keep it separate from
-the type: the operation on the tensor has Triton's promotion and division rules. -/
-def tensorInteger? (source : TTy) (target : Elem) : Option PyInt := do
-  guard target.isInt
-  let .py value := source | none
-  value.toInt?
+/-- A Python integer or the value left by the preceding integer conversion. -/
+private def integerValue? (source : TTy) (converted : Option PyInt) : Option PyInt :=
+  match source with
+  | .py n => n.toInt?
+  | .tensor e => if e.isInt then converted else none
+  | _ => none
 
-/-- Assignment converts a Python number to a tensor, or copies a tensor. -/
+/-- The integer after this cast (S 864-873). Keep the value at *each* step:
+widening an int8 cannot recover the high bits of the original number.
+The signed residue is the formula of IntType.wrap_def, also for a symbolic
+integer in a condition evaluated by Lean's kernel. -/
+def tensorInteger? (source : TTy) (target : Elem) (converted : Option PyInt) : Option PyInt := do
+  let n ← integerValue? source converted
+  let some (low, high) := target.range | none
+  if let .tensor e := source then
+    if let some (a, b) := e.range then
+      if low ≤ a && b ≤ high then return n
+  if target == .int1 then return ← (PyNum.bool (PyNum.int n).truth).toInt?
+  let modulus := high - low + 1
+  match n with
+  | .known x => return .known ((x - low) % modulus + low)
+  | .unknown e =>
+      if low == 0 then return .unknown (.binary .mod e (.int modulus))
+      let bias := PyExpr.int (-low)
+      return .unknown (.binary .sub (.binary .mod (.binary .add e bias) (.int modulus)) bias)
+
+/-- Assignment copies a tensor or picks a type that fits the Python integer. -/
 def assignedInteger? (source target : TTy) (converted : Option PyInt) : Option PyInt :=
   match target with
-  | .tensor e => converted <|> tensorInteger? source e
+  | .tensor e => if e.isInt then integerValue? source converted else none
   | _ => none
 
 /-- On constant integer tensors Triton 3.7.1 can fail during coalescing,
@@ -326,15 +345,8 @@ even inside a runtime branch. A load, a program id or a runtime argument
 has no such compile-time check. An unused result may be optimized away. -/
 def checkConstantDivision (a b : TTy) (castA castB : Option PyInt) : Rule Unit := do
   if castA.isNone && castB.isNone then return
-  let integer (t : TTy) (cast : Option PyInt) := match t with
-    | .py n => n.toInt?
-    | _ => cast
-  unless (integer a castA).isSome do return
-  let some d := integer b castB | return
-  -- Narrowing an integer may give zero. Conversion to int1 tests truth.
-  let d ← match b with
-    | .tensor (.int _ w) => ofPython (PyInt.arith .mod d (.known (2 ^ w.bits)))
-    | _ => pure d
+  unless (integerValue? a castA).isSome do return
+  let some d := integerValue? b castB | return
   if ← lies d (some 0) (some 0) .both then
     backendRejects "integer tensor division or remainder by a constant zero"
 
@@ -1706,7 +1718,7 @@ structure Held where
   /-- The name is a `tl.constexpr` parameter or a `tl.static_range` index, and
   nothing was assigned to it since. A Python number in a name always is. -/
   constexpr : Bool := type matches .py _
-  /-- An integer tensor made directly from a Python number. A runtime
+  /-- An integer tensor obtained by converting a Python integer. A runtime
   assignment at a branch or loop join drops this information. -/
   castInteger : Option PyInt := none
   deriving Repr

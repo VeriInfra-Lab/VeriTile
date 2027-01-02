@@ -439,9 +439,10 @@ where
   converted (x : Node) (f : TTy → Typing Elem) : Result Typed :=
     let x := sub x
     runTyped do
-      let t ← Typing.of x
-      let e ← f t
-      return { type := .tensor e, castInteger := tensorInteger? t e }
+      let x ← Typing.typed x
+      Typing.needs x.trace.limit?
+      let e ← f x.type
+      return { type := .tensor e, castInteger := tensorInteger? x.type e x.castInteger }
   all (xs : List Node) (f : List TTy → Typing TTy) : Result Typed :=
     let xs := xs.map sub
     run do f (← xs.mapM .of)

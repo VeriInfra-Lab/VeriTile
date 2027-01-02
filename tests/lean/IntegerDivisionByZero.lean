@@ -111,6 +111,97 @@ example (s : BlockState) : exec (castDivisor "O" 4294967296).toAlgKernel s = non
 example (s : BlockState) : exec (ceiling "O" 0).toAlgKernel s = none := by
   simp [ceiling, exec, stepStmts, stepStmt, evalOp]
 
+/-- error: integer tensor division or remainder by a constant zero -/
+#guard_msgs in
+def literalZero (O : RegionName) : ComputeKernel := triton (O : *i64) {
+  if tl.program_id(0) > 0:
+      tl.store(O, 7 // tl.cast(tl.cast(256, tl.int8), tl.int64))
+}
+
+/-- Triton 3.7.1 rejects the constant zero even when the program skips the
+store. The widening cast sees the signed byte left by the first cast. -/
+def widenByte (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  if tl.program_id(0) > 0:
+      tl.store(O, 7 // tl.cast(tl.cast(n, tl.int8), tl.int64))
+}
+
+example (M : TritonConfig) (s : BlockState) :
+    execR M.model (widenByte "O" 256).toAlgKernel s = none := by
+  cases M <;> simp [widenByte, execR, stepStmtsR, stepStmtR, evalOpR, TritonConfig.model]
+
+example (s : BlockState) : exec (widenByte "O" 0).toAlgKernel s = none := by
+  simp [widenByte, exec, stepStmts, stepStmt, evalOp]
+
+-- 258 becomes 2 and 254 becomes -2. Check the actual stored quotient.
+example (s : BlockState) (hp : s.pids 0 = 1) :
+    (exec (widenByte "O" 258).toAlgKernel s).map (fun t => t.readMemValue .int "O" 0) = some 3 := by
+  simp [widenByte, exec, stepStmts, stepStmt, evalOp, hp]
+  exact ⟨_, rfl, rfl⟩
+
+example (s : BlockState) (hp : s.pids 0 = 1) :
+    (exec (widenByte "O" 254).toAlgKernel s).map (fun t => t.readMemValue .int "O" 0) = some (-3) := by
+  simp [widenByte, exec, stepStmts, stepStmt, evalOp, hp]
+  exact ⟨_, rfl, rfl⟩
+
+-- A constant numerator also triggers the compile-time check.
+def widenNumerator (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  if tl.program_id(0) > 0:
+      tl.store(O, tl.cast(tl.cast(7, tl.int32), tl.int64) // n)
+}
+
+example (s : BlockState) : exec (widenNumerator "O" 0).toAlgKernel s = none := by
+  simp [widenNumerator, exec, stepStmts, stepStmt, evalOp]
+
+/-- The constant can reach another cast through an assignment or a method. -/
+def recastLocal (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  x = 7
+  if tl.program_id(0) > 0:
+      tl.store(O, tl.cast(x, tl.int64) // n)
+}
+
+def byteRemainder (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  x = tl.cast(n, tl.int8)
+  if tl.program_id(0) > 0:
+      tl.store(O, 7 % x.to(tl.int64))
+}
+
+def byteCeiling (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  if tl.program_id(0) > 0:
+      tl.store(O, tl.cdiv(7, tl.cast(tl.cast(tl.cast(n, tl.int16), tl.uint8), tl.int64)))
+}
+
+example (s : BlockState) : exec (recastLocal "O" 0).toAlgKernel s = none := by
+  simp [recastLocal, exec, stepStmts, stepStmt, evalOp]
+
+example (s : BlockState) : exec (byteRemainder "O" 256).toAlgKernel s = none := by
+  simp [byteRemainder, exec, stepStmts, stepStmt, evalOp]
+
+example (s : BlockState) : exec (byteCeiling "O" 256).toAlgKernel s = none := by
+  simp [byteCeiling, exec, stepStmts, stepStmt, evalOp]
+
+/-- int1 tests whether its input is nonzero, including even integers. -/
+def widenBool (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  if tl.program_id(0) > 0:
+      tl.store(O, 7 // tl.cast(tl.cast(n, tl.int1), tl.int64))
+}
+
+example (s : BlockState) : exec (widenBool "O" 0).toAlgKernel s = none := by
+  simp [widenBool, exec, stepStmts, stepStmt, evalOp]
+
+example (s : BlockState) (hp : s.pids 0 = 1) :
+    (exec (widenBool "O" 256).toAlgKernel s).map (fun t => t.readMemValue .int "O" 0) = some 7 := by
+  simp [widenBool, exec, stepStmts, stepStmt, evalOp, hp]
+  rfl
+
+-- The same nonzero input becomes false if it first passes through int8.
+def byteBool (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  if tl.program_id(0) > 0:
+      tl.store(O, 7 // tl.cast(tl.cast(tl.cast(n, tl.int8), tl.int1), tl.int64))
+}
+
+example (s : BlockState) : exec (byteBool "O" 256).toAlgKernel s = none := by
+  simp [byteBool, exec, stepStmts, stepStmt, evalOp]
+
 /-- A constexpr branch can remove the operation at compile time. A cast
 of a program id still has a runtime operand. -/
 def underConst (O : RegionName) (n : Nat) (b : Bool) : ComputeKernel := triton (O : *i64) {
@@ -128,6 +219,23 @@ example (s : BlockState) : exec (underConst "O" 0 Bool.false).toAlgKernel s = so
 
 example (s : BlockState) (hp : s.pids 0 = 0) : exec (fromPid "O" 0).toAlgKernel s = some s := by
   simp [fromPid, exec, stepStmts, stepStmt, evalOp, hp]
+
+def excludedByte (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  if n != 256:
+      tl.store(O, 7 // tl.cast(tl.cast(n, tl.int8), tl.int64))
+}
+
+def runtimeByte (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  if tl.program_id(0) > 0:
+      tl.store(O, tl.cast(tl.cast(tl.program_id(0), tl.int8), tl.int64) // n)
+}
+
+example (s : BlockState) : exec (excludedByte "O" 256).toAlgKernel s = some s := by
+  simp [excludedByte, exec, stepStmts, stepStmt, evalOp]
+
+example (s : BlockState) (hp : s.pids 0 = 0) :
+    exec (runtimeByte "O" 0).toAlgKernel s = some s := by
+  simp [runtimeByte, exec, stepStmts, stepStmt, evalOp, hp]
 
 /-- A nonzero literal divisor does not excuse a nested division. -/
 def nested (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {

@@ -212,7 +212,7 @@ end Trace
 structure Typed where
   type : TTy
   trace : Trace := .one
-  /-- The Python number of an explicit integer tensor conversion. -/
+  /-- The constant integer value after all conversions so far. -/
   castInteger : Option PyInt := none
   deriving BEq
 
