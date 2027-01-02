@@ -419,9 +419,11 @@ example : ∃ t,
   · apply hf
     right
     norm_num [twopassIO, alloc, slots, FlatAlloc.addr, FlatAlloc.listBase]
+    decide
   · apply hf
     right
     norm_num [twopassIO, alloc, slots, FlatAlloc.addr, FlatAlloc.listBase]
+    decide
 ''')
 
     def test_real_float_add_covers_every_block_size(self):
