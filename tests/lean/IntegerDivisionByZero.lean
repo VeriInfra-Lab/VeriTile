@@ -259,6 +259,89 @@ example (s : BlockState) (hp : s.pids 0 = 0) :
     (exec (reassigned "O" 0).toAlgKernel s).isSome = Bool.true := by
   simp [reassigned, exec, stepStmts, stepStmt, evalOp, hp]
 
+/-- Tuple assignment must give the same check as separate assignments.
+The check applies even to a program that does not enter the branch. -/
+def pairDivisor (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  x, y = tl.cast(n, tl.int8), 1
+  if tl.program_id(0) > 0:
+      tl.store(O, 7 // x.to(tl.int64))
+}
+
+example (M : TritonConfig) (s : BlockState) :
+    execR M.model (pairDivisor "O" 256).toAlgKernel s = none := by
+  cases M <;> simp [pairDivisor, execR, stepStmtsR, stepStmtR, evalOpR, TritonConfig.model]
+
+/-- Narrow before adding. For n = 255 the divisor is -1 + 1. -/
+def bytePlusOne (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  if tl.program_id(0) > 0:
+      tl.store(O, 7 // (tl.cast(n, tl.int8) + 1))
+}
+
+example (M : TritonConfig) (s : BlockState) :
+    execR M.model (bytePlusOne "O" 255).toAlgKernel s = none := by
+  cases M <;> simp [bytePlusOne, execR, stepStmtsR, stepStmtR, evalOpR, TritonConfig.model]
+
+example (s : BlockState) (hp : s.pids 0 = 1) :
+    (exec (bytePlusOne "O" 254).toAlgKernel s).map (fun t => t.readMemValue .int "O" 0) = some (-7) := by
+  simp [bytePlusOne, exec, stepStmts, stepStmt, evalOp, hp]
+  exact ⟨_, rfl, rfl⟩
+
+/-- The numerator stays constant through arithmetic as well. -/
+def computedNumerator (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  x = 7
+  if tl.program_id(0) > 0:
+      tl.store(O, -(x + 1) % n)
+}
+
+example (s : BlockState) : exec (computedNumerator "O" 0).toAlgKernel s = none := by
+  simp [computedNumerator, exec, stepStmts, stepStmt, evalOp]
+
+/-- Repeating a conversion on one arm preserves the constant at the join. -/
+def joinedByte (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  x = tl.cast(n, tl.int8)
+  if tl.program_id(0) > 0:
+      x = tl.cast(n, tl.int8)
+  if tl.program_id(0) > 0:
+      tl.store(O, 7 // x.to(tl.int64))
+}
+
+example (M : TritonConfig) (s : BlockState) :
+    execR M.model (joinedByte "O" 256).toAlgKernel s = none := by
+  cases M <;> simp [joinedByte, execR, stepStmtsR, stepStmtR, evalOpR, TritonConfig.model]
+
+/-- The two operands of the join need not have identical syntax. -/
+def specializedByte (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  x = tl.cast(n, tl.int8)
+  if tl.program_id(0) == 2:
+      x = tl.cast(0, tl.int8)
+  if tl.program_id(0) > 0:
+      tl.store(O, 7 // x.to(tl.int64))
+}
+
+example (s : BlockState) : exec (specializedByte "O" 256).toAlgKernel s = none := by
+  simp [specializedByte, exec, stepStmts, stepStmt, evalOp]
+
+example (s : BlockState) (hp : s.pids 0 = 0) :
+    (exec (specializedByte "O" 2).toAlgKernel s).isSome = Bool.true := by
+  simp [specializedByte, exec, stepStmts, stepStmt, evalOp, hp]
+
+/-- error: the DSL does not support a constant integer tensor division or remainder whose divisor was converted from a float -/
+#guard_msgs in
+def floatDivisor (O : RegionName) (n : Nat) : ComputeKernel := triton (O : *i64) {
+  if tl.program_id(0) > 0:
+      tl.store(O, 7 // tl.cast(tl.cast(n, tl.float32), tl.int64))
+}
+
+-- A runtime value converted through a float is still a runtime operand.
+def runtimeFloat (O : RegionName) : ComputeKernel := triton (O : *i64) {
+  if tl.program_id(0) > 0:
+      tl.store(O, 7 // tl.cast(tl.cast(tl.program_id(0), tl.float32), tl.int64))
+}
+
+example (s : BlockState) (hp : s.pids 0 = 0) :
+    exec (runtimeFloat "O").toAlgKernel s = some s := by
+  simp [runtimeFloat, exec, stepStmts, stepStmt, evalOp, hp]
+
 /-- A zero divisor has no value; a nonzero divisor is itself. -/
 example (s : BlockState) : evalOp (nonzero (.constNat 0)) s = none := by
   simp [nonzero, evalOp, TileShape.allIndices, Tile.cop, ComparableDType.ne]

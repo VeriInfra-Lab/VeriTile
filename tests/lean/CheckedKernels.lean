@@ -136,6 +136,73 @@ typed_kernel widenLocal (L : RegionName) (n : Nat) := triton (L : *i64) {
 #guard passes widenLocal.typed [254]
 #guard passes widenLocal.typed [258]
 
+-- The same narrowing through a tuple, including a nonzero second component.
+typed_kernel bytePair (L : RegionName) (n : Nat) := triton (L : *i64) {
+  x, y = tl.cast(n, tl.int8), 1
+  if tl.program_id(0) > 0:
+      tl.store(L, 7 // x.to(tl.int64))
+}
+#guard !passes bytePair.typed [256]
+#guard passes bytePair.typed [258]
+
+-- A nonzero literal in the outer division cannot hide the inner check.
+typed_kernel secondByte (L : RegionName) (n : Nat) := triton (L : *i64) {
+  first, x = 1, tl.cast(n, tl.int8)
+  if tl.program_id(0) > 0:
+      tl.store(L, (7 // x.to(tl.int64)) // 2)
+}
+#guard !passes secondByte.typed [256]
+#guard passes secondByte.typed [258]
+
+-- Equal values survive a runtime join. A different value on one path
+-- leaves the divisor to be checked when the division runs.
+typed_kernel sameByte (L : RegionName) (n : Nat) := triton (L : *i64) {
+  x = tl.cast(n, tl.int8)
+  if tl.program_id(0) > 0:
+      x = tl.cast(n, tl.int8)
+  if tl.program_id(0) > 0:
+      tl.store(L, 7 // x.to(tl.int64))
+}
+#guard !passes sameByte.typed [256]
+#guard passes sameByte.typed [254]
+
+typed_kernel changedByte (L : RegionName) (n : Nat) := triton (L : *i64) {
+  x = tl.cast(n, tl.int8)
+  if tl.program_id(0) > 0:
+      x = tl.cast(2, tl.int8)
+  if tl.program_id(0) > 0:
+      tl.store(L, 7 // x.to(tl.int64))
+}
+#guard passes changedByte.typed [256]
+
+-- At n = 256 the arms agree only after specialization and narrowing.
+-- Otherwise zero is only one possible value at the division.
+typed_kernel specializedByte (L : RegionName) (n : Nat) := triton (L : *i64) {
+  x = tl.cast(n, tl.int8)
+  if tl.program_id(0) == 2:
+      x = tl.cast(0, tl.int8)
+  if tl.program_id(0) > 0:
+      tl.store(L, 7 // x.to(tl.int64))
+}
+#guard !passes specializedByte.typed [256]
+#guard passes specializedByte.typed [2]
+#guard passes specializedByte.typed [254]
+
+-- Check the width of the product and the sign of a tensor remainder.
+typed_kernel doubleByte (L : RegionName) (n : Nat) := triton (L : *i64) {
+  if tl.program_id(0) > 0:
+      tl.store(L, 7 // (tl.cast(n, tl.int8) * 2))
+}
+#guard !passes doubleByte.typed [128]
+#guard passes doubleByte.typed [129]
+
+typed_kernel signedRemainder (L : RegionName) (n : Nat) := triton (L : *i64) {
+  if tl.program_id(0) > 0:
+      tl.store(L, 7 // (tl.cast(n, tl.int8) % 3 + 1))
+}
+#guard !passes signedRemainder.typed [252]
+#guard passes signedRemainder.typed [251]
+
 -- Triton rejects `n // m` for `m = 0`, which the number of iterations does not show.
 /-- error: no data: the division in `n / m`, a number that Triton computes -/
 #guard_msgs in

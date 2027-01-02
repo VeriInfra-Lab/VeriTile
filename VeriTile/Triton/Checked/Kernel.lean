@@ -36,7 +36,8 @@ inductive Op where
   | moved
   /-- The last operand, where Triton needs the others while it compiles. -/
   | compileTime
-  | tuple
+  /-- Track the components when an integer division may need them. -/
+  | tuple (trackValues : Bool := true)
   /-- `t[K]` of a tuple. -/
   | component
   /-- `x.dtype` and `x.dtype.element_ty`. -/
@@ -46,6 +47,14 @@ inductive Op where
   deriving DecidableEq, Repr
 
 private def reject {α} (reason : String) : Rule α := .error { kind := .tritonRejects, subject := "", reason }
+
+private def tuplePart (parts : List TTy) (n : PyNum) : Rule (TTy × Nat) := do
+  let some n := n.toInt? | reject "the index of a tuple must be a Python integer"
+  parts.zipIdx.foldr (init := reject "the tuple has no such part") fun (t, i) others => do
+    let is (k : Int) : Rule Bool := liftM (n.within (some k) (some k) .both : Cases Reject Bool)
+    if ← is i then return (t, i)
+    if ← is (i - parts.length : Int) then return (t, i)
+    others
 
 /-- The rule of `Types` for the operation. -/
 private def Op.ruleOf : Op → List TTy → Rule TTy
@@ -85,14 +94,8 @@ private def Op.ruleOf : Op → List TTy → Rule TTy
         (match args.getLast? with | some t => .ok t | none => reject "it needs an operand")
       else reject "Triton needs this value while it compiles"
   | .moved, [x] => if x matches .tensor _ | .ptr _ then .ok x else reject "it needs a tensor"
-  | .tuple, args => .ok (.tuple args)
-  | .component, [.tuple parts, .py n] => match n.toInt? with
-      | none => reject "the index of a tuple must be a Python integer"
-      | some n => parts.zipIdx.foldr (init := reject "the tuple has no such part") fun (t, i) others => do
-          let is (k : Int) : Rule Bool := liftM (n.within (some k) (some k) .both : Cases Reject Bool)
-          if ← is i then return t
-          if ← is (i - parts.length : Int) then return t
-          others
+  | .tuple _, args => .ok (.tuple args)
+  | .component, [.tuple parts, .py n] => Prod.fst <$> tuplePart parts n
   | .dtypeOf, [.tensor e] => .ok (.dtype e)
   | .elementOf, [.ptr e] | .elementOf, [.dtype e] => .ok (.dtype e)
   | .isDType element equal, [t, .dtype wanted] =>
@@ -157,9 +160,37 @@ inductive KStmt where
 structure Typed where
   type : TTy
   limit : Bool := false
-  castInteger : Option PyInt := none
+  folded : TensorConst := .runtime
 
 instance : HasType Typed := ⟨Typed.type⟩
+
+def Typed.constant (x : Typed) : TensorConst := .ofValue x.type x.folded
+
+/-- Keep the operands' values while applying the same rules as the source
+walk. Tuple selection and cdiv also need the intermediate typing result. -/
+private def Op.typed (o : Op) (args : List Typed) : Rule (TTy × TensorConst) := do
+  let types := args.map (·.type)
+  let types := if inIntegers o types then types else types.map symbolic
+  match o, args, types with
+  | .component, x :: _, [.tuple parts, .py n] =>
+    let (t, i) ← tuplePart parts n
+    return (t, x.folded.part i)
+  | .cdiv, [a, b], [x, d] =>
+    let p ← Types.cdiv x d
+    return (p.quotient.type, ← TensorConst.cdiv p a.constant b.constant)
+  | _, _, _ =>
+    let t ← o.ruleOf types
+    let folded ← match o, args, t with
+      | .binary op, [a, b], _ => TensorConst.binary op t a.constant b.constant
+      | .neg, [a], _ => pure (TensorConst.unary false t a.constant)
+      | .invert, [a], _ => pure (TensorConst.unary true t a.constant)
+      | .cast, x :: _, .tensor e | .castMethod, x :: _, .tensor e | .full, x :: _, .tensor e =>
+          pure (TensorConst.cast x.type e x.folded)
+      | .moved, [x], _ | .toTensor, [x], _ => pure x.constant
+      | .tuple true, _, _ => pure (.tuple (args.map (·.constant)))
+      | .compileTime, _, _ => pure ((args.getLast?.map (·.folded)).getD .runtime)
+      | _, _, _ => pure .runtime
+    return (t, folded)
 
 private def needs (limit : Bool) : W Unit :=
   if limit then rejected "the backend has no version of an operation whose result is used" else .ok ()
@@ -169,26 +200,14 @@ mutual
 def KExpr.type (m : Mode) : KExpr → W Typed
   | .value t => .ok { type := t }
   | .name x => .read x fun
-      | .held t _ _ l n => .ok { type := t, limit := l, castInteger := n }
+      | .held t _ _ l n => .ok { type := t, limit := l, folded := n }
       | .unbound => rejected "a name is not defined on every path to this place"
   | .op o args => do
       let args ← KExpr.types m args
-      let (t, l) ← limited m do
-        let t ← o.rule (args.map (·.type))
-        match o, args, t with
-        | .binary .floordiv, [a, b], .tensor e | .binary .mod, [a, b], .tensor e
-        | .cdiv, [a, b], .tensor e =>
-            if e.isInt then checkConstantDivision a.type b.type a.castInteger b.castInteger
-        | _, _, _ => pure ()
-        return t
-      let castInteger := match o, args, t with
-        | .cast, x :: _, .tensor e | .castMethod, x :: _, .tensor e | .full, x :: _, .tensor e =>
-            tensorInteger? x.type e x.castInteger
-        | .compileTime, _, _ => args.getLast?.bind (·.castInteger)
-        | _, _, _ => none
+      let ((t, folded), l) ← limited m (o.typed args)
       let l := l || args.any (·.limit)
       if o.isEffect then needs l
-      return { type := t, limit := l, castInteger }
+      return { type := t, limit := l, folded }
   | .boolOp isAnd args => do
       let state ← KExpr.bools m isAnd args {}
       match ← used m (boolEnd isAnd state) with
@@ -201,7 +220,7 @@ def KExpr.type (m : Mode) : KExpr → W Typed
       | .runtime _ => do
           let (a, b) := (← a.type m, ← b.type m)
           let (t, l) ← limited m (conditionalArms a.type b.type)
-          return { type := t.1, limit := l || a.limit || b.limit || c.limit }
+          return { type := t.1, limit := l || a.limit || b.limit || c.limit, folded := a.constant.join b.constant }
 def KExpr.types (m : Mode) : List KExpr → W (List Typed)
   | [] => .ok []
   | e :: es => do
@@ -224,7 +243,7 @@ private def perform (m : Mode) (args : List KExpr) (rule : List TTy → Rule Uni
 
 private def assignment (m : Mode) (e : Typed) : W Slot := do
   let t ← used m (assigned e.type)
-  return .held t false true e.limit (assignedInteger? e.type t e.castInteger)
+  return .held t false true e.limit e.constant
 
 private def test (m : Mode) (e : KExpr) : W Test := do
   let t ← e.type m
@@ -240,8 +259,8 @@ def KStmt.program (m : Mode) : KStmt → List P
   | .assign x e => [.set x do assignment m (← e.type m)]
   | .assignTuple whole xs e =>
       .set whole (do assignment m (← e.type m)) :: xs.zipIdx.map fun (x, i) => .set x <| .read whole fun
-        | .held (.tuple parts) _ _ l _ =>
-            if parts.length < xs.length then rejected "the tuple has too few parts" else assignment m { type := parts.getD i .none, limit := l }
+        | .held (.tuple parts) _ _ l k =>
+            if parts.length < xs.length then rejected "the tuple has too few parts" else assignment m { type := parts.getD i .none, limit := l, folded := k.part i }
         | _ => rejected "the value has no parts"
   | .constexpr x e => [.set x do
       let bound : Bool ← .read x fun | .unbound => .ok false | _ => .ok true

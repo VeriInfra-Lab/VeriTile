@@ -1137,11 +1137,16 @@ sizes as hypotheses, typically `B.isPowerOfTwo` and `B ≤ 1048576`.
   still divides tensors, even if the cast leaves the value unchanged.
   When both operands are constant, the backend can reject this division
   while compiling a runtime branch. The typing check tracks the integer
-  value through local assignments, `tl.full` and each successive cast.
-  For example, `tl.cast(tl.cast(n, tl.int8), tl.int64)` gives zero for
-  `n = 256`, −2 for `n = 254` and 2 for `n = 258`. A cast to `tl.int1`
-  tests whether the value at that step is nonzero. A used integer
-  quotient, remainder or `tl.cdiv` with these operands needs a nonzero
+  value through assignments (including tuple unpacking), `tl.full`, casts
+  and integer arithmetic. Each operation uses its own result width. For
+  example, `tl.cast(tl.cast(n, tl.int8), tl.int64)` gives zero for
+  `n = 256`, −2 for `n = 254` and 2 for `n = 258`. At `n = 255`,
+  `tl.cast(n, tl.int8) + 1` gives zero. A cast to `tl.int1` tests whether
+  the value at that step is nonzero. After a runtime branch the check
+  keeps a constant when both arms give the same value, even when the
+  values agree only after specializing a parameter. For example, the arms
+  `tl.cast(n, tl.int8)` and `tl.cast(0, tl.int8)` agree at `n = 256`.
+  A used integer quotient, remainder or `tl.cdiv` then needs a nonzero
   divisor even on programs that skip the branch. A constexpr branch that
   Triton skips needs no such check. Division of a program id, a load or
   a runtime argument keeps its check at the operation.
@@ -2711,6 +2716,7 @@ such an argument by its value at each call (int32, int64 or uint64), so that tex
 
 | Form | Why it is not modeled | Write instead |
 |---|---|---|
+| Constant integer tensor `//`, `%` or `tl.cdiv` with a divisor converted from a float, such as `7 // tl.cast(tl.cast(n, tl.float32), tl.int64)` | At `n = 0` Triton 3.7.1 fails during coalescing even in a runtime branch. At `n = 3` it compiles. The typing check cannot decide whether the rounded value converts to zero, so it rejects this form for both inputs. A scan of 581 JIT functions in VeriTileBench at `b5dd3b05` found no such use. Runtime operands keep the check at the division. | Keep the divisor in integer types when the conversion through a float is unnecessary. |
 | `can_reorder=True` on `tl.reshape`, `tl.cat`; `tl.view` | Triton does not keep the element order, so the result is not determined by the source. | `tl.reshape(x, shape)` |
 | `return_indices_tie_break_left=False`, `tl.argmax(x, 0, tie_break_left=False)` | Of two equal values Triton takes the one that stands second in whichever pair its reduction tree compares, so the index depends on the order of that tree and is neither the first nor the last. On an RTX 4090 the maximum 5 at indices 1, 2, 3, 5, 8, 11, 13, 14 of 16 values gives index 11, and 9 at indices 2, 3, 14 gives 3. | the default, which takes the first |
 | `tl.cumsum`, `tl.cumprod` of an fp16 tensor | Triton accumulates in fp16, one rounding for each step; the model accumulates in fp32. A bf16 tensor is widened to fp32 first and is accepted. | convert the operand with `.to(tl.float32)` |
@@ -2954,6 +2960,16 @@ so it need not have a term. `tests/lean/TypingRequired.lean` and
 `tests/lean/CheckedCondition.lean` have these kernels.
 
 ### Accepted, although Triton rejects them
+
+- **A zero divisor behind two identical runtime tests.** For example, set
+  `x = tl.cast(n, tl.int8)`, then set `x = tl.cast(0, tl.int8)` under
+  `if tl.program_id(0) > 0:`. Immediately repeat that test to store
+  `7 // x.to(tl.int64)`. At `n = 2` the two values of `x` differ. The
+  DSL checks the divisor at the operation, so program 0 can finish.
+  Triton 3.7.1 on sm_89 combines these tests and fails during coalescing.
+  Changing only the first condition to `tl.program_id(0) == 2` lets
+  Triton compile. The typing rules compare the values at the join and
+  do not infer which arm a later runtime test selects.
 
 - **Values the condition cannot check.**
   - An integer outside 64 bits, such as `x = n` for `n = 2 ** 64`, may be

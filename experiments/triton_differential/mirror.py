@@ -41,6 +41,9 @@ def num(x, args=None, *, real=False, in_condition=False):
     # The dump omits the type argument of HDiv.hDiv. An integer cast starts
     # an integer subexpression even when its result is used as a real.
     if h in ('Int.ofNat', 'Nat.cast', 'Int.cast', 'IntCast.intCast', 'NatCast.natCast'): return num(x[1], args, in_condition=in_condition)
+    # Launch conditions use numeric 0/1 comparisons to correct Python
+    # floor division to a signed tensor quotient truncated toward zero.
+    if in_condition and h == 'ite': return child(2 if condition(x[1], args) else 3)
     if h == 'Int.toNat': return max(0, child(1))
     if h == 'Int.negSucc': return -child(1) - 1
     if h in ('Neg.neg', 'Int.neg'): return -child(1)

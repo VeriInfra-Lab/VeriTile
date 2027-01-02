@@ -23,7 +23,7 @@ uses the value. `constexpr` as in `Types.Held`. `written`: the part of the kerne
 visited has assigned the name. -/
 inductive Slot where
   | unbound
-  | held (type : TTy) (constexpr written limit : Bool) (castInteger : Option PyInt := none)
+  | held (type : TTy) (constexpr written limit : Bool) (folded : TensorConst := .runtime)
 
 def Slot.isWritten : Slot → Bool
   | .unbound => false
@@ -71,17 +71,21 @@ def freeNum (i : Lean.Name) : PyNum → Bool
 /-- The index can occur in a Python number or in the source of a converted integer. -/
 def Slot.replace (i : Lean.Name) (e : PyExpr) : Slot → Slot
   | .held (.py n) c w l _ => .held (.py (replaceNum i e n)) c w l
-  | .held t c w l (some (.unknown n)) => .held t c w l (some (.unknown (Checked.replace i e n)))
+  | .held t c w l k => .held t c w l (k.mapExpr (Checked.replace i e))
   | s => s
 
 def Slot.free (i : Lean.Name) : Slot → Bool
   | .held (.py n) _ _ _ _ => freeNum i n
-  | .held _ _ _ _ (some (.unknown n)) => Checked.free i n
   | .held (.string (.unknown a)) _ _ _ _ => Checked.free i a
-  | .held (.tuple parts) _ _ _ _ => parts.all fun
+  | .held (.tuple parts) _ _ _ k => k.allExpr (Checked.free i) && parts.all fun
       | .tensor _ | .ptr _ => true
       | _ => false
+  | .held _ _ _ _ k => k.allExpr (Checked.free i)
   | _ => true
+
+def Slot.folded : Slot → TensorConst
+  | .held t _ _ _ k => .ofValue t k
+  | _ => .runtime
 
 /-! ### States -/
 
@@ -225,7 +229,7 @@ def joinIf (before a b : Slot) : Except Reject Slot :=
   | first, second => do
       match ← decided (joinBranches "a name" (held? before) first second) with
       | none => return .unbound
-      | some h => return .held h.type h.constexpr true (hasLimit a || hasLimit b)
+      | some h => return .held h.type h.constexpr true (hasLimit a || hasLimit b) (a.folded.join b.folded)
 
 /-- The index of a `static_range` in the body, where the name held a value of the program. -/
 private def becomesIndex : Slot → Slot → Bool

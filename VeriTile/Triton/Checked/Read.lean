@@ -21,6 +21,9 @@ structure Reading where
   terms : Std.HashMap String (Except String (Family VeriTile.Triton.DSL.Slot))
   constants : NameMap Expr
   statements : Array (TSyntax `tritonStmt)
+  /-- Use the same test as the source walk. A loop that permutes names
+  should not enumerate their values if only their types are needed. -/
+  trackIntegerLocals : Bool := statements.any (needsIntegerLocals ·.raw)
   /-- The parts of the kernel that Triton visits for the constants for which it does not reject the kernel. -/
   visited : Std.HashSet Visited := {}
 
@@ -186,7 +189,7 @@ private partial def view (v : ExprView) (e : Node) : ReadM KExpr := do
   | .number n => return .value (← type (.py n))
   | .string s => return .value (.string (.known s))
   | .none => return none_
-  | .tuple parts => op .tuple parts
+  | .tuple parts => op (.tuple reading.trackIntegerLocals) parts
   | .component t i => op .component [t, i]
   | .dtype t => dtype t
   | .name n => held n

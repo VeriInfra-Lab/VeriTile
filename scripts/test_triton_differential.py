@@ -61,6 +61,18 @@ class DifferentialConditionTests(unittest.TestCase):
         m.args["BK"] = 2
         self.assertEqual(m.ev(check).data, [1])
 
+    def test_folded_tensor_remainder(self):
+        # For a negative dividend the nonzero remainder has the dividend's sign.
+        # The divisor is the signed remainder plus one.
+        rem = "(Int.fmod $x 3)"
+        adjust = f"(HMul.hMul (ite (LT.lt $x 0) 1 0) (ite (Not (Eq {rem} 0)) 1 0))"
+        divisor = f"(HAdd.hAdd (HSub.hSub {rem} (HMul.hMul 3 {adjust})) 1)"
+        guard = mirror.parse(f"(Op.constBool (Decidable.decide (Not (Eq {divisor} 0))))")
+        for x, expected in ((-4, False), (-5, True), (-3, True), (4, True)):
+            with self.subTest(x=x):
+                m = mirror.Machine({}, 0, 1, {"M": 0, "x": x})
+                self.assertEqual(m.ev(guard).data, [expected])
+
     def test_unknown_condition_is_unsupported(self):
         m = mirror.Machine({}, 0, 1, {"M": 0})
         with self.assertRaises(mirror.Unsupported):

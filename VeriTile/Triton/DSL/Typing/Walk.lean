@@ -98,7 +98,7 @@ private def ofModule? (name : Name) : Option String :=
 private def readValue (ctx : Context) (s : TypeState) (name : Name) : Typing Typed := fun facts place =>
   (s.slot name).bindWith none facts fun facts slot =>
     match slot with
-    | .held held trace => .one (.ok ({ type := held.type, trace, castInteger := held.castInteger }, none))
+    | .held held trace => .one (.ok ({ type := held.type, trace, folded := held.folded }, none))
     | .finishedIndex _ =>
         fail "Triton leaves it undefined after the loop; give the last index a name in the loop"
           s!"`{shownName name}`, the index of a `range` loop that has ended," .unsupported facts place
@@ -190,6 +190,12 @@ private def python (n : Int) : TTy := .py (.int (.known n))
 private def pythonFloat (x : Float) : TTy := .py (.float (.known x))
 
 private def op (op : BinaryOp) (a b : TTy) : Rule TTy := Plan.type <$> binary op a b
+
+/-- Tensor arithmetic reads both operands, including their backend limits. -/
+private def arithmetic (o : BinaryOp) (a b : Typed) : Typing Typed := do
+  Typing.needs (a.trace.limit?.or b.trace.limit?)
+  let type ← op o a.type b.type
+  return { type, folded := ← (TensorConst.binary o type a.constant b.constant : Rule _) }
 
 private def tensorOf (what : String) (t : TTy) : Rule Elem :=
   match t with
@@ -321,8 +327,8 @@ private def component (x : Typed) (index : TTy) : Typing Typed := do
   let size : Int := parts.length
   for (_, i) in parts.zipIdx do
     let is (n : Int) : Typing Bool := liftM (m := Rule) (liftM (index.within (some n) (some n) .both : Cases Reject Bool))
-    if ← is i then return { type := parts[i]?.getD .none, trace := x.trace.part i }
-    if ← is (i - size) then return { type := parts[i]?.getD .none, trace := x.trace.part i }
+    if ← is i then return { type := parts[i]?.getD .none, trace := x.trace.part i, folded := x.folded.part i }
+    if ← is (i - size) then return { type := parts[i]?.getD .none, trace := x.trace.part i, folded := x.folded.part i }
   fail "the tuple has no such part" subject
 
 /-- So many Python numbers does an expression keep apart. -/
@@ -426,23 +432,23 @@ where
     run do
       let a ← .of a
       f a (← .of b)
-  division (a b : Node) (f : TTy → TTy → Rule TTy) : Result Typed :=
+  operands (a b : Node) (f : Typed → Typed → Typing Typed) : Result Typed :=
     let (a, b) := (sub a, sub b)
-    run do
-      let a ← Typing.typed a
-      let b ← Typing.typed b
-      Typing.needs (a.trace.limit?.or b.trace.limit?)
-      let t ← f a.type b.type
-      if let .tensor e := t then
-        if e.isInt then checkConstantDivision a.type b.type a.castInteger b.castInteger
-      return t
+    runTyped do f (← Typing.typed a) (← Typing.typed b)
+  unary (x : Node) (f : TTy → Typing TTy) (value : TTy → TensorConst → TensorConst) : Result Typed :=
+    let x := sub x
+    runTyped do
+      let x ← Typing.typed x
+      Typing.needs x.trace.limit?
+      let type ← f x.type
+      return { type, folded := value type x.constant }
   converted (x : Node) (f : TTy → Typing Elem) : Result Typed :=
     let x := sub x
     runTyped do
       let x ← Typing.typed x
       Typing.needs x.trace.limit?
       let e ← f x.type
-      return { type := .tensor e, castInteger := tensorInteger? x.type e x.castInteger }
+      return { type := .tensor e, folded := TensorConst.cast x.type e x.folded }
   all (xs : List Node) (f : List TTy → Typing TTy) : Result Typed :=
     let xs := xs.map sub
     run do f (← xs.mapM .of)
@@ -450,7 +456,9 @@ where
     all [a, b, c] fun | [a, b, c] => f a b c | _ => return .none
   /-- A missing argument is `None`. -/
   option (x : Option Node) : Result Typed := (x.map sub).getD (.one (.ok { type := .none }))
-  tuple (parts : List Typed) : Typed := { type := .tuple (parts.map (·.type)), trace := .parts (parts.map (·.trace)) }
+  tuple (parts : List Typed) : Typed :=
+    { type := .tuple (parts.map (·.type)), trace := .parts (parts.map (·.trace))
+      folded := if ctx.trackIntegerLocals then .tuple (parts.map (·.constant)) else .runtime }
   tensor (e : Rule Elem) : Typing TTy := return .tensor (← e)
   dtype (type : Option TypeRef) : Typing (Option Elem) := match type with
     | none => return none
@@ -530,8 +538,8 @@ where
             let t ← Typing.typed t
             component t (← .of index)
   | .binary o a b =>
-      if o matches .floordiv | .mod then division a b (op o)
-      else two a b fun a b => op o a b
+      if ctx.trackIntegerLocals then operands a b (arithmetic o)
+      else two a b (fun a b => op o a b)
   | .compare op a b => two a b fun a b => return (← compare op a b).type
   | .sameDType name equal type => run do
       let same (b : Bool) : TTy := .py (.bool (.known (b == equal)))
@@ -575,8 +583,8 @@ where
             for x in xs do Typing.needs x.trace.limit?
             return { type := .tensor .int1 }
   | .not x => one x fun x => return (← not_ x).type
-  | .neg x => one x fun x => neg x
-  | .invert x => one x fun x => invert x
+  | .neg x => unary x (fun t => neg t) (TensorConst.unary Bool.false)
+  | .invert x => unary x (fun t => invert t) (TensorConst.unary Bool.true)
   | .conditional test yes no =>
       let (test, yes, no) := (sub test, sub yes, sub no)
       runTyped do
@@ -585,7 +593,7 @@ where
         | .both _ ((a, _), (b, _), type) =>
             discard <| Typing.of test
             Typing.needs (a.trace.limit?.or b.trace.limit?)
-            return { type }
+            return { type, folded := a.constant.join b.constant }
   | .isNone x equal =>
       let x := sub x
       run do return .py (.bool (.known (((← Typing.typed x).type matches .none) == equal)))
@@ -598,7 +606,10 @@ where
   | .fdiv a b => two a b fun a b => return .tensor (← fdiv a b).result
   | .divRn a b => two a b fun a b => return .tensor (← divRn a b).result
   | .umulhi a b => two a b fun a b => return .tensor (← umulhi a b).result
-  | .cdiv a b => division a b fun a b => return (← cdiv a b).quotient.type
+  | .cdiv a b => operands a b fun a b => do
+      Typing.needs (a.trace.limit?.or b.trace.limit?)
+      let p ← (cdiv a.type b.type : Rule _)
+      return { type := p.quotient.type, folded := ← (TensorConst.cdiv p a.constant b.constant : Rule _) }
   | .hostCdiv a b => two a b fun a b => do
       require (a matches .py _ && b matches .py _) s!"triton.cdiv between {a} and {b}" "it needs two Python integers; use tl.cdiv"
       return (← cdiv a b).quotient.type
@@ -613,7 +624,7 @@ where
   | .libdevice f x => one x fun x => tensor (libdevice f x)
   | .sigmoid x => one x fun x => tensor (sigmoid x)
   | .abs x => one x fun x => tensor (abs x)
-  | .toTensor x => one x fun x => toTensorCall x
+  | .toTensor x => unary x (fun t => toTensorCall t) (fun _ k => k)
   | .wordOperand x => one x fun x => do
       let (e, _) ← (ownType x : Rule _)
       require (e.isInt && e.bits == 32) s!"the operand {x} of `add.u32`" "it needs an integer of 32 bits"
@@ -646,12 +657,12 @@ where
       discard <| full value e
       return e
   | .zerosLike x => one x fun x => tensor (tensorOf "tl.zeros_like" x)
-  | .moved f x => one x fun x => do
+  | .moved f x => unary x (fun x => do
       match x with
       | .tensor _ | .ptr _ => return x
       -- `expand_dims` makes a tensor of a number (S 706-713).
       | .py _ => if f == "tl.expand_dims" || f == "tl.unsqueeze" then tensor (Prod.fst <$> ownType x) else tensor (tensorOf f x)
-      | _ => tensor (tensorOf f x)
+      | _ => tensor (tensorOf f x)) (fun _ k => k)
   | .joined f a b => two a b fun a b => tensor (joinBlocks f a b)
   | .split x => one x fun x => do
       let e ← tensorOf "tl.split" x
@@ -881,8 +892,8 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
       unless name.isAtomic do fail "Triton does not assign attributes" s!"the assignment to `{shownName name}`"
       let x ← value
       let type ← assigned x.type
-      let castInteger := if ctx.trackIntegerLocals then assignedInteger? x.type type x.castInteger else none
-      return .held { type, castInteger } x.trace
+      let folded := if ctx.trackIntegerLocals then x.constant else .runtime
+      return .held { type, folded } x.trace
     s.assign facts place name (value.slot facts place)
   match view with
   | .nothing | .helper .. | .helperAlias .. => s
@@ -919,7 +930,7 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
             let value := expr value
             (names.zipIdx).foldl (init := s) fun s (name, i) => assign s name do
               let x ← Typing.typed value
-              return { type := (← unpack x.type names.length)[i]?.getD .none, trace := x.trace.part i }
+              return { type := (← unpack x.type names.length)[i]?.getD .none, trace := x.trace.part i, folded := x.folded.part i }
   | .assignConstexpr name value =>
       let value := expr value
       let state := s.assign facts place name <| Typing.slot (facts := facts) (place := place) do
@@ -936,8 +947,8 @@ partial def visit (ctx : Context) (facts : Facts) (s : TypeState) (st : TSyntax 
   | .update name o value =>
       let value := expr value
       assign s name do
-        let old ← readName ctx s name
-        return { type := ← op o old (← .of value) }
+        let old ← readValue ctx s name
+        arithmetic o old (← Typing.typed value)
   | .evaluate value => s.check facts (expr value)
   | .store pointer value mask =>
       let stored := (storedByte? value).map expr
@@ -1054,7 +1065,7 @@ end
 /-- Tracking different integer values of the same type can multiply the cases of a
 static loop that permutes local names. Skip it when all divisors are nonzero
 literals. Still look for divisions inside the numerator. -/
-private partial def needsIntegerLocals (raw : Syntax) : Bool :=
+partial def needsIntegerLocals (raw : Syntax) : Bool :=
   match (⟨raw⟩ : TSyntax `tritonExpr) with
   | `(tritonExpr| $a:tritonExpr // $n:num) | `(tritonExpr| $a:tritonExpr % $n:num)
   | `(tritonExpr| tl.cdiv($a:tritonExpr, $n:num)) =>
