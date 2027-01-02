@@ -36,7 +36,7 @@ private def program (swapped : Bool) (stop : Nat) : Program where
 theorem loop_add_commute (R : FP.ScalarArithmetic.Rules) (stop : Nat) :
     program false stop ≡[R] program true stop := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 /-- info: FP assumptions used by loop_add_commute:
 ---
@@ -62,7 +62,7 @@ private def paddedProgram (swapped : Bool) (stop : Nat) : Program :=
 theorem loop_with_inserted_statements (R : FP.ScalarArithmetic.Rules) (stop : Nat) :
     paddedProgram false stop ≡[R] paddedProgram true stop := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 private def nestedProgram (swapped : Bool) (outer innerStop : Nat) : Program where
   kernel := .mk [] [] [.forRangeDyn "j" (.constNat 0) (.constNat outer)
@@ -75,7 +75,7 @@ private def nestedProgram (swapped : Bool) (outer innerStop : Nat) : Program whe
 theorem nested_ranges (R : FP.ScalarArithmetic.Rules) (outer innerStop : Nat) :
     nestedProgram false outer innerStop ≡[R] nestedProgram true outer innerStop := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 /-- info: FP assumptions used by nested_ranges:
 ---
@@ -198,7 +198,7 @@ private def scaledProgram (fp64 keepCast swapped : Bool) : Program where
 theorem explicit_cast_preserved (R : FP.ScalarArithmetic.Rules) :
     scaledProgram false true false ≡[R] scaledProgram false true true := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 /-- info: FP assumptions used by explicit_cast_preserved:
 ---

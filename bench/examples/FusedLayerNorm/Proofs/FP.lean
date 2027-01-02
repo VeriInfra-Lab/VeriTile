@@ -181,7 +181,7 @@ theorem original_runs_under_count {α : Type} [Inhabited α] (R : Rules) (M : Al
   have hN : 0 < N := Nat.pos_of_isPowerOfTwo hBlock
   have hzero : N ≠ 0 := hN.ne'
   have hd' : (WelfordFPContract.requirements x N stride empty plans).Holds M D s := by
-    simpa only [requirements, if_neg hzero] using hd
+    simpa only [requirements, ite_eq_right hzero] using hd
   obtain ⟨hi, hs⟩ := (WelfordFPContract.requirements_holds M D s x N stride empty plans).mp hd'
   let xs := WelfordFPContract.rowValues M s x stride
   let gs : Fin N → α := fun i => M.fp32Load ((s.mem g i.val).read .real)

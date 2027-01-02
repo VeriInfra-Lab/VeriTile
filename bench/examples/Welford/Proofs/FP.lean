@@ -112,7 +112,7 @@ theorem fp32_recurrence_prefix {α : Type} (M : Algebra α) [M.ExactInt] (xs : N
   induction k with
   | zero => rfl
   | succ k ih =>
-    rw [recurrence, dif_pos (by omega), ih (by omega), fp32_update]
+    rw [recurrence, dite_eq_left (by omega), ih (by omega), fp32_update]
     rfl
 
 /-- All original loop iterations now inherit the scalar-derived statistics
@@ -249,8 +249,8 @@ theorem twopass_run {α : Type} [Inhabited α] (M : Algebra α) [M.ExactInt]
     sumValue, twopassMean, twopassVariance, integralMod, hmod, hBlock, hBlock']
   refine ⟨rfl, ?_⟩
   intro r o h₁ h₂
-  simp only [if_neg (by tauto : ¬ (r = varReg ∧ o = 0)),
-    if_neg (by tauto : ¬ (r = meanReg ∧ o = 0))]
+  simp only [ite_eq_right (by tauto : ¬ (r = varReg ∧ o = 0)),
+    ite_eq_right (by tauto : ¬ (r = meanReg ∧ o = 0))]
 
 theorem io_same_signature (x mean variance : RegionName) (N stride : Nat) :
     io₁ₓ₂Signature (onlineIO x mean variance N stride) =
@@ -368,7 +368,7 @@ theorem recurrence_value {α : Type} (M : Algebra α) [M.ExactInt] (plans : Sche
   induction k with
   | zero => rfl
   | succ k ih =>
-    rw [recurrence, dif_pos (by omega), ih (by omega)]
+    rw [recurrence, dite_eq_left (by omega), ih (by omega)]
     rfl
 
 theorem twopass_mean {α : Type} (M : Algebra α) [M.ExactInt] (plans : Schedules) (xs : Fin N → α) :

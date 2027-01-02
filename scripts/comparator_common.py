@@ -57,7 +57,6 @@ def write_config(directory, theorems, *, challenge="ComparatorChallenge",
         'solution_module': solution,
         'theorem_names': list(dict.fromkeys(theorems)),
         'permitted_axioms': AXIOMS,
-        'enable_nanoda': False,
     }
     path = directory / filename
     path.write_text(json.dumps(config, indent=2) + '\n')
@@ -65,8 +64,7 @@ def write_config(directory, theorems, *, challenge="ComparatorChallenge",
 
 
 def comparator_command(directory, comparator, config=None):
-    # Follow upstream's AF_UNIX restriction as well as comparator's landrun
-    # sandbox. Failure to start either is a failed check, never a fallback.
+    # Retain the AF_UNIX restriction around Lake's bubblewrap sandbox.
     return ['systemd-run', '--user', '--pipe', '--wait', '--collect',
             '--property=RestrictAddressFamilies=~AF_UNIX',
             '--setenv=PATH=' + os.environ['PATH'],
@@ -78,7 +76,7 @@ def require_tools():
     comparator = shutil.which(os.environ.get('COMPARATOR_BIN', 'comparator'))
     if not comparator:
         raise ValueError('Official comparator is required; run scripts/setup-comparator.sh and add its bin directory to PATH.')
-    for tool in ('lake', 'lean4export', 'landrun', 'systemd-run'):
+    for tool in ('lake', 'bwrap', 'systemd-run'):
         if not shutil.which(tool):
             raise ValueError(f'Missing {tool}; see scripts/README.md for setup.')
     # Check both isolation mechanisms before copying a large proof snapshot.
@@ -87,15 +85,9 @@ def require_tools():
         ('systemd AF_UNIX restriction',
          ['systemd-run', '--user', '--pipe', '--wait', '--collect',
           '--property=RestrictAddressFamilies=~AF_UNIX', 'true']),
-        # Comparator itself uses --best-effort: ABI v4 has its filesystem and
-        # TCP controls, while device-ioctl mediation arrives with ABI v5.
-        ('Landlock filesystem sandbox',
-         ['landrun', '--best-effort', '--rox', '/', shutil.which('true') or '/usr/bin/true']),
-        # Require TCP mediation strictly. A best-effort probe alone could also
-        # succeed on an older kernel without enforcing network restrictions.
-        ('Landlock TCP sandbox',
-         ['landrun', '--unrestricted-filesystem', '--rox', '/',
-          shutil.which('true') or '/usr/bin/true']),
+        ('bubblewrap filesystem and network isolation',
+         ['bwrap', '--ro-bind', '/', '/', '--unshare-all', '--die-with-parent',
+          '--new-session', '/usr/bin/true']),
     ]
     failures = []
     for label, command in probes:

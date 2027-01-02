@@ -84,8 +84,8 @@ theorem range_invariant {idx : RegName} {stop stride : Nat} {body : List Compute
   have key : ∀ k i s, stop - i = k → P i s →
       ∃ last t, range M idx i stop stride body s = some t ∧ stop ≤ last ∧ P last t := by
     intro k
-    induction k using Nat.strong_induction_on with
-    | h k ih =>
+    induction k using Nat.strongRecOn with
+    | ind k ih =>
       intro i s hk hs
       by_cases hdone : stop ≤ i
       · exact ⟨i, s, range_done M idx i stop stride body s hdone, hdone, hs⟩

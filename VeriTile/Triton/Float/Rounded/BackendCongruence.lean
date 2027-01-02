@@ -25,13 +25,13 @@ theorem rangeInt_backend_congruence (A B : Algebra α)
       have next := ih (cur+stride) less
       constructor
       · rw [rangeInt,rangeInt]
-        simp only [moves,and_false,if_false,inside,if_true,runs]
+        simp only [moves,and_false,ite_false,inside,ite_true,runs]
         cases h : run B code (initial.setReg idx .int [] (fun _=>cur)) with
         | none => rfl
         | some t => exact (next t).1
       · intro bounds
         rw [rangeIntSafe_unfold,rangeIntSafe_unfold]
-        simp only [moves,and_false,if_false,inside,if_true,runs,safe]
+        simp only [moves,and_false,ite_false,inside,ite_true,runs,safe]
         cases h : run B code (initial.setReg idx .int [] (fun _=>cur)) with
         | none => rfl
         | some t => exact and_congr Iff.rfl ((next t).2 bounds)
@@ -54,13 +54,13 @@ theorem range_backend_congruence (A B : Algebra α)
       have next := ih (cur+stride) less
       constructor
       · rw [range,range]
-        simp only [moves,and_false,if_false,inside,if_true,runs]
+        simp only [moves,and_false,ite_false,inside,ite_true,runs]
         cases h : run B code (initial.setReg idx .nat [] (fun _=>cur)) with
         | none => rfl
         | some t => exact (next t).1
       · intro bounds
         rw [rangeSafe_unfold,rangeSafe_unfold]
-        simp only [moves,and_false,if_false,inside,if_true,runs,safe]
+        simp only [moves,and_false,ite_false,inside,ite_true,runs,safe]
         cases h : run B code (initial.setReg idx .nat [] (fun _=>cur)) with
         | none => rfl
         | some t => exact and_congr Iff.rfl ((next t).2 bounds)

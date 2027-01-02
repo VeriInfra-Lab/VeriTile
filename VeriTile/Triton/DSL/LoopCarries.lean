@@ -360,7 +360,7 @@ private def promoted (operator : String) (a b : String) (number : Bool) : Known 
   let floating (type : String) := (type.splitOn "float").length > 1
   let half (type : String) := type == "tl.float16" || type == "tl.bfloat16"
   let unsigned (type : String) := type.startsWith "tl.uint"
-  let width (type : String) := ((type.toList.filter (·.isDigit)).asString.toNat?).getD 0
+  let width (type : String) := ((String.ofList (type.toList.filter (·.isDigit))).toNat?).getD 0
   let divides := ["/", "//", "%"].contains operator
   if ["where", "maximum"].contains operator && a == b && !number then .exactly a
   else if isBoolType a || isBoolType b then .unclear

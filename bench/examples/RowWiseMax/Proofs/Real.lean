@@ -41,12 +41,12 @@ theorem rowWiseMax_correct
   simp_rw [h_x]
   apply Exists.intro
   constructor
-  · unfold evalOp
+  ·
     simp [Tile.reduceMax, Tile.reduceMaxDrop,
       TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
     rfl
-  · simp [BlockState.writeMem_readMem]
-    rfl
+  · erw [BlockState.writeMem_readMem, ite_eq_left ⟨rfl, rfl⟩]
+    exact Ext.sup'_coe _ _ _
 
 /-- Frame half: the single-cell store at `y[pid]` leaves every other memory
 cell unchanged. Non-emptiness is needed here because `Tile.reduceMax`
@@ -67,7 +67,7 @@ private theorem rowWiseMax_frame (xReg yReg : RegionName)
     TileShape.eraseAxis, TileShape.insertAxisIndex] at hExec
   subst hExec
   rw [BlockState.writeMem_mem]
-  exact if_neg (fun hc => hmiss ⟨hc.1.symm, hc.2.symm⟩)
+  exact ite_eq_right (fun hc => hmiss ⟨hc.1.symm, hc.2.symm⟩)
 
 /-- **The region-model Hoare triple** — termination, the output-cell value,
 and frame, from any launch state whose input row window is loaded. This is
@@ -232,10 +232,10 @@ theorem inlined_region_run (nCol B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B
   refine ⟨?_, ?_⟩
   · simp only [BlockState.pid_eq] at hx
     simp [TiledReduction.tileMax, hx]
-    rfl
+    exact Ext.sup'_coe _ _ _
   · intro r o hmiss
     rw [BlockState.writeMem_mem]
-    apply if_neg
+    apply ite_eq_right
     rintro ⟨hr, ho⟩
     rcases hmiss with hr' | ho'
     · exact hr' hr

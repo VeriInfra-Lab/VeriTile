@@ -107,12 +107,12 @@ private theorem recurrence_value : recurrence M xs 4 = (.fin 2,.fin (e1*(e1+1)+1
     change (back.negInf,back.literal (some .fp32) .real 0)=_
     rw [Single.back_literal]; rfl
   have h1 : recurrence M xs 1 = (.fin 0,.fin 1) := by
-    rw [recurrence,dif_pos (by decide),h0]; simpa [xs] using step0
+    rw [recurrence,dite_eq_left (by decide),h0]; simpa [xs] using step0
   have h2 : recurrence M xs 2 = (.fin 1,.fin (e1+1)) := by
-    rw [recurrence,dif_pos (by decide),h1]; simpa [xs] using step1
+    rw [recurrence,dite_eq_left (by decide),h1]; simpa [xs] using step1
   have h3 : recurrence M xs 3 = (.fin 2,.fin (e1*(e1+1)+1)) := by
-    rw [recurrence,dif_pos (by decide),h2]; simpa [xs] using step2
-  rw [recurrence,dif_pos (by decide),h3];simpa [xs] using step3
+    rw [recurrence,dite_eq_left (by decide),h2]; simpa [xs] using step2
+  rw [recurrence,dite_eq_left (by decide),h3];simpa [xs] using step3
 
 private theorem batch_max : maximum M xs = .fin 2 := by
   change pickFold Ext.maxNum .negInf ((List.finRange 4).map xs)=_
@@ -126,8 +126,7 @@ private theorem shifted_vals : shifted M xs = fun i => .fin (if i.val=0 then e2 
   fin_cases i <;> simp only [xs,Fin.val_mk,id_eq,Fin.val_zero,Fin.val_one,Fin.reduceFinMk, Nat.cast_zero,Nat.cast_one,
     Single.back_sub]
   · simpa using exp_neg_two_nearest
-  · convert exp_neg_one_nearest using 3
-    norm_num
+  · convert exp_neg_one_nearest using 3 <;> norm_num
   · simpa using exp0_exact
   · simpa using exp0_exact
 
@@ -169,7 +168,7 @@ private theorem actual_right : ∃ t, exec back right start = some t ∧
   obtain ⟨t,ran,values,_⟩:=online_output_run back "x" "y" 4 ⟨2, rfl⟩ (by decide) xs start (fun i=>by simpa [start,initial,axis0] using loaded i)
   refine ⟨t,?_,?_⟩
   · simpa [right,onlineSoftmaxKernel,FP.Structural.exec,run,loop,step,evalExpr,evalComputeOp,evalOp_unfold,
-      ComputeDType.eraseDType,sourceEngine,Algebra.withDefaultPrecision,resolvePrecision,numeric,bop,store,Option.bind] using ran
+      ComputeDType.eraseDType,sourceEngine,Algebra.withDefaultPrecision,resolvePrecision,numeric,bop,store,floatMaximum,Option.bind] using ran
   · have h:=values (2:Fin 4)
     change t.mem "y" 2 = Cell.mk .real (normalizedValue M (xs 2) (recurrence M xs 4).1 (recurrence M xs 4).2) at h
     rwa [online_value] at h

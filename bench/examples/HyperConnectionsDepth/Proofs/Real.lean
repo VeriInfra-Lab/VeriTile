@@ -196,7 +196,7 @@ private theorem mhcDepth_frame (tau : ℝ) (s s1 : BlockState)
     ComputeKernel.toAlgKernel, stepStmts, stepStmt,
     NumericDType.add, NumericDType.mul, NumericDType.div] at hExec
   subst hExec
-  rw [BlockState.writeMem_mem, if_neg hmiss]
+  rw [BlockState.writeMem_mem, ite_eq_right hmiss]
   rfl
 
 /-- **The region-model Hoare triple** — termination, the output-cell value,

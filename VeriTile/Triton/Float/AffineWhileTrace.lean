@@ -55,8 +55,8 @@ theorem range_to_trace (M : Algebra α) (counter bound : RegName) (stride stop :
       range M counter current stop stride body s=some final →
       Trace M (guard counter bound) body s final := by
     intro distance
-    induction distance using Nat.strong_induction_on with
-    | h distance ih =>
+    induction distance using Nat.strongRecOn with
+    | ind distance ih =>
       intro current state final measure normalized boundValue ran
       have counterValue := normalized_read state counter current normalized
       by_cases active : current<stop
@@ -65,7 +65,7 @@ theorem range_to_trace (M : Algebra α) (counter bound : RegName) (stride stop :
           funext point
           change decide (current<stop)=Bool.true
           simp [active]
-        rw [range,if_neg (by omega),if_pos active,show state.setReg counter .nat [] (fun _ => current)=state from normalized] at ran
+        rw [range,ite_eq_right (by omega),ite_eq_left active,show state.setReg counter .nat [] (fun _ => current)=state from normalized] at ran
         cases bodyRan : run M body state with
         | none => simp [bodyRan] at ran
         | some middle =>
@@ -79,7 +79,7 @@ theorem range_to_trace (M : Algebra α) (counter bound : RegName) (stride stop :
           funext point
           change decide (current<stop)=Bool.false
           simp [active]
-        rw [range,if_neg (by omega),if_neg active] at ran
+        rw [range,ite_eq_right (by omega),ite_eq_right active] at ran
         have equal : state=final := Option.some.inj ran
         subst final
         exact Trace.stop falseGuard

@@ -428,7 +428,7 @@ private theorem online_softmax_step
     · simp [s'', s', BlockState.setReg, hpidReg]
     · simp [s'', s', BlockState.setReg, hpid]
     · intro j
-      simpa [s'', s', BlockState.setReg] using hX j
+      simpa [s'', s', BlockState.setReg] using! hX j
     · simpa [s'', s', BlockState.setReg] using hmem
 
 /-- **Math identity (paper centerpiece, h_lo-free version).** Online softmax's
@@ -470,7 +470,7 @@ theorem online_normalizer_run
     · simp [s0, BlockState.setReg]
     · intro j
       have := _h_x j
-      simpa [s0, BlockState.setReg] using this
+      simpa [s0, BlockState.setReg] using! this
     · rfl
   obtain ⟨sLoop, hLoop, hPloop⟩ :=
     forLoop_inv
@@ -593,7 +593,9 @@ private theorem batchSoftmax_correct
         TileShape.axisDim, TileShape.eraseAxis, TileShape.insertAxisIndex]
   rw [BlockState.scatter_readback_nd _ _ _ h_inj (i, PUnit.unit)]
   unfold InputLoadedAt at _h_x
-  simp [_h_x]
+  simp only [_h_x]
+  erw [Ext.sup'_coe]
+  simp
   rw [Ext.realDiv_fin_pos]
   swap
   · exact Finset.sum_pos (fun _ _ => Real.exp_pos _) Finset.univ_nonempty
@@ -614,7 +616,7 @@ private theorem foldl_store_preserve_cell {α : Type} {region : RegionName}
       rw [List.foldl_cons,
         ih _ (fun k hk => hnot k (List.mem_cons_of_mem hd hk)),
         BlockState.writeMem_mem]
-      exact if_neg (fun hc =>
+      exact ite_eq_right (fun hc =>
         hnot hd List.mem_cons_self ⟨hc.1.symm, hc.2.symm⟩)
 
 /-- Execute the source's second pass with a completed mathematical normalizer. -/

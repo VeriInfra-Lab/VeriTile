@@ -130,8 +130,8 @@ theorem foldl_writeMem_prop_masked_mem_preserve_other_region {α : Type}
       intro s
       rw [List.foldl_cons, ih]
       by_cases hP : P hd
-      · rw [if_pos hP, writeMem_mem, if_neg (fun hc => hr hc.1)]
-      · rw [if_neg hP]
+      · rw [ite_eq_left hP, writeMem_mem, ite_eq_right (fun hc => hr hc.1)]
+      · rw [ite_eq_right hP]
 
 end BlockState
 

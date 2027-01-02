@@ -144,11 +144,11 @@ theorem fold_memory {α ι : Type} (l : List ι) (r : RegionName)
   | nil => rfl
   | cons i l ih =>
     by_cases hi : active i
-    · simp only [List.foldl_cons, if_pos hi, ih]
+    · simp only [List.foldl_cons, ite_eq_left hi, ih]
       congr 1
       funext r' o
       simp [hi, State.write]
-    · simp only [List.foldl_cons, if_neg hi, ih]
+    · simp only [List.foldl_cons, ite_eq_right hi, ih]
       congr 1
       funext r' o
       simp [hi]

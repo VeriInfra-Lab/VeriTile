@@ -25,7 +25,7 @@ theorem round_dyadic_decode (n k : Nat) (hnmax : n < 2^55) (hk : k ≤ 55) :
   · have hn : 0 < n := by omega
     have hqpos : (0:Rat) < (n:Rat)/2^k := by positivity
     have hlog : n.log2 < 55 := (Nat.log2_lt hn0).mpr hnmax
-    rw [round_nonnegative _ hqpos.le, if_neg (ne_of_gt hqpos),
+    rw [round_nonnegative _ hqpos.le, ite_eq_right (ne_of_gt hqpos),
       dyadic_roundStep n k hn (by omega), dyadic_significand_argument n k]
     have hs := normalized_significand n hn
     dsimp only at hs

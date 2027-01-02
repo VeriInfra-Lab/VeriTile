@@ -25,12 +25,12 @@ private def program (selected swapped : Bool) : Program where
 theorem then_arm (R : FP.ScalarArithmetic.Rules) :
     program true false ≡[R] program true true := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 theorem else_arm (R : FP.ScalarArithmetic.Rules) :
     program false false ≡[R] program false true := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 /-- info: FP assumptions used by then_arm:
 ---
@@ -46,7 +46,7 @@ private def nestedProgram (swapped : Bool) : Program where
 theorem nested_arms (R : FP.ScalarArithmetic.Rules) :
     nestedProgram false ≡[R] nestedProgram true := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 -- An absent guard, the wrong arm, or a guard before a different prefix cannot
 -- justify the rewrite. Keep matching signatures so these test the proof path.
@@ -106,7 +106,7 @@ private def singleArmProgram (swapped : Bool) : Program where
 theorem one_arm (R : FP.ScalarArithmetic.Rules) :
     singleArmProgram false ≡[R] singleArmProgram true := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 private def loopedSingleArm (swapped : Bool) : Program where
   kernel := .mk [] [] [padding, .ifThen condition
@@ -117,7 +117,7 @@ private def loopedSingleArm (swapped : Bool) : Program where
 theorem one_arm_with_loop (R : FP.ScalarArithmetic.Rules) :
     loopedSingleArm false ≡[R] loopedSingleArm true := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 set_option linter.unusedVariables false in
 example (R : FP.ScalarArithmetic.Rules) : True := by

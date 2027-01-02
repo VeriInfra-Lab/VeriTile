@@ -262,12 +262,12 @@ example (C I : RegionName) (b : Bool) (n : Nat) : (triton (C : *i8, I : *i32) {
 /-! ### Python has no quotient by zero, and the kernel has no value there -/
 
 /-- The first statement: a required condition. -/
-def requires (c : Op .bool []) : ComputeStmt :=
+def requiresCond (c : Op .bool []) : ComputeStmt :=
   .ifThen (.lt .nat .nil (.natRequire c (.constNat 1)) (.constNat 0)) []
 
 example (X : RegionName) (b : Bool) : (triton (X : *fp32) {
     tl.store(X, 0.1 / (0 if b else 2))
-  }).surfaceBody = [requires (.boolNot (.constBool b)), .ifThenElse (.constBool b)
+  }).surfaceBody = [requiresCond (.boolNot (.constBool b)), .ifThenElse (.constBool b)
     [.store .real [] (.region X (.constNat 0))
       (.compute (.alg .fp32 (.castFloat .real .real
         (.intToReal (.intRequire (.constBool Bool.false) (.constInt 0)))))) .none]
@@ -432,7 +432,7 @@ example (X : RegionName) (b : Bool) : (triton (X : *fp32) {
     for j in range(3):
         v = v * f
     tl.store(X, v)
-  }).surfaceBody[0]? = some (requires (.constBool (decide (b = Bool.false)))) := rfl
+  }).surfaceBody[0]? = some (requiresCond (.constBool (decide (b = Bool.false)))) := rfl
 
 /-- The paths of an `if` on a tensor join for each value of the constexpr. -/
 example (G : RegionName) (b : Bool) : (triton (G : *fp64) {
@@ -442,13 +442,13 @@ example (G : RegionName) (b : Bool) : (triton (G : *fp64) {
     else:
         v = g
     tl.store(G, v * 0.7)
-  }).surfaceBody[0]? = some (requires (.constBool (decide (b = Bool.true)))) := rfl
+  }).surfaceBody[0]? = some (requiresCond (.constBool (decide (b = Bool.true)))) := rfl
 
 /-- A block pointer to fp64 takes no fp32 number. -/
 example (G : RegionName) (b : Bool) : (triton (G : *fp64) {
     p = tl.make_block_ptr(G, shape=[8], strides=[1], offsets=[0], block_shape=[4], order=[0])
     tl.store(p, tl.load(G + tl.arange(0, 4)) if b else 0.1)
-  }).surfaceBody[0]? = some (requires (.constBool b)) := rfl
+  }).surfaceBody[0]? = some (requiresCond (.constBool b)) := rfl
 
 /-- `tl.clamp` takes no integers, `tl.broadcast_to` no number, and int32 no 3000000000. -/
 example (I X : RegionName) (b : Bool) : ComputeKernel := triton (I : *i32, X : *fp32) {

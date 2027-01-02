@@ -26,6 +26,7 @@ theorem empty_source (s : BlockState) : realExec (chunks 0 2) s = some s := by
     VeriTile.Triton.evalOp, Tile.bop, Tile.scalar, NumericDType.sub,
     Broadcast.leftIndex, Broadcast.rightIndex]
   norm_num [NumericDType.nat, -Tile.scalar_eta]
+  erw [stepForRangeIntAux.step_ge (by decide)]
 
 theorem fp_empty_source {α : Type} [Inhabited α]
     (M : FP.Structural.Algebra α) [M.ExactInt] (s : FP.Structural.State α) :

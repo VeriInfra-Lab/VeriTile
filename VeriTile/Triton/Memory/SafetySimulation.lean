@@ -1160,6 +1160,7 @@ theorem Stmt.forLoopTraceSafeR_of_strict (md : IntMode) (idx : RegName) (start n
     (hs : Stmt.forLoopTraceSafeR (MachineModel.strict R) bounds idx start n body s) :
     Stmt.forLoopTraceSafeR ⟨R, md⟩ bounds idx start n body s := by
   rw [stepForLoopAuxR] at h
+  dsimp only at h
   rw [Stmt.forLoopTraceSafeR] at hs ⊢
   split_ifs at h hs ⊢
   · split at h
@@ -1178,6 +1179,7 @@ theorem Stmt.forRangeTraceSafeR_of_strict (md : IntMode) (idx : RegName) (cur st
     (hs : Stmt.forRangeTraceSafeR (MachineModel.strict R) bounds idx cur stop step body s) :
     Stmt.forRangeTraceSafeR ⟨R, md⟩ bounds idx cur stop step body s := by
   rw [stepForRangeAuxR] at h
+  dsimp only at h
   rw [Stmt.forRangeTraceSafeR] at hs ⊢
   split_ifs at h hs ⊢
   · split at h
@@ -1196,6 +1198,7 @@ theorem Stmt.forRangeIntTraceSafeR_of_strict (md : IntMode) (idx : RegName) (cur
     (hs : Stmt.forRangeIntTraceSafeR (MachineModel.strict R) bounds idx cur stop step body s) :
     Stmt.forRangeIntTraceSafeR ⟨R, md⟩ bounds idx cur stop step body s := by
   rw [stepForRangeIntAuxR] at h
+  dsimp only at h
   rw [Stmt.forRangeIntTraceSafeR] at hs ⊢
   split_ifs at h hs ⊢
   · split at h
@@ -1218,6 +1221,7 @@ theorem Stmt.whileTraceSafeR_of_strict (md : IntMode) (c : Op .bool []) (body : 
   | k + 1, 0 => rw [Stmt.whileTraceSafeR]; trivial
   | k + 1, n + 1 =>
       rw [stepWhileAuxR] at h
+      dsimp only at h
       rw [Stmt.whileTraceSafeR] at hs ⊢
       split at h
       · cases h

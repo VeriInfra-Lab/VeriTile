@@ -62,12 +62,12 @@ private theorem foldl_store_preserve_cell {α : Type} {region : RegionName}
   | cons hd tl ih =>
       rw [List.foldl_cons]
       by_cases hP : P hd
-      · rw [if_pos hP,
+      · rw [ite_eq_left hP,
           ih _ (fun k hk => hnot k (List.mem_cons_of_mem hd hk)),
           BlockState.writeMem_mem]
-        exact if_neg (fun hc =>
+        exact ite_eq_right (fun hc =>
           hnot hd List.mem_cons_self hP ⟨hc.1.symm, hc.2.symm⟩)
-      · rw [if_neg hP]
+      · rw [ite_eq_right hP]
         exact ih _ (fun k hk => hnot k (List.mem_cons_of_mem hd hk))
 
 theorem silu_region_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B ≤ 1048576) (s : BlockState) (xs : Fin B → ℝ)
@@ -180,7 +180,7 @@ theorem unfused_region_run (n B : Nat) (hBlock : B.isPowerOfTwo) (hBlock' : B �
     (fun i => xs i * Real.sigmoid (xs i)) ys hs' hy'
   refine ⟨s2, ?_, ?_, ?_⟩
   · rw [unfused_exec_split, he1, Option.bind_some, he2]
-  · simpa only [hp1] using hv
+  · simpa only [hp1] using! hv
   · intro r o ho hs
     exact (hf2 r o (by simpa only [hp1] using ho)).trans (hf1 r o hs)
 

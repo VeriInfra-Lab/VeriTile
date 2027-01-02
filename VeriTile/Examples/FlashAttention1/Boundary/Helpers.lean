@@ -233,7 +233,7 @@ theorem fa1_boundary_score_lane_eq
       =
     FA1MathBoundary.maskedScore Bk k Q K scale i j := by
   by_cases h : k * Bk + j.val < S_k
-  · rw [if_pos h]
+  · rw [ite_eq_left h]
     have hkLoaded : ∀ d : Fin D,
         kLoaded.data (j, d, PUnit.unit)
           = Ext.fin (K (⟨k * Bk + j.val, h⟩, d, PUnit.unit)) := by
@@ -257,7 +257,7 @@ theorem fa1_boundary_score_lane_eq
     unfold StreamingAccumulator.scaledScore
     congr 1
     ring
-  · rw [if_neg h]
+  · rw [ite_eq_right h]
     rw [FA1MathBoundary.maskedScore_of_not_lt Bk k Q K scale i j h]
 
 /-- Causal score lane helper for boundary/D-tail loop steps. It is the
@@ -287,9 +287,9 @@ theorem fa1_causal_boundary_score_lane_eq
       =
     FA1MathCausalBoundary.maskedScore Bk k qStart Q K scale i j := by
   by_cases hLt : k * Bk + j.val < S_k
-  · rw [if_pos hLt]
+  · rw [ite_eq_left hLt]
     by_cases hLe : k * Bk + j.val ≤ qStart + i.val
-    · rw [if_pos hLe]
+    · rw [ite_eq_left hLe]
       have hkLoaded : ∀ d : Fin D,
           kLoaded.data (j, d, PUnit.unit)
             = Ext.fin (K (⟨k * Bk + j.val, hLt⟩, d, PUnit.unit)) := by
@@ -313,9 +313,9 @@ theorem fa1_causal_boundary_score_lane_eq
       unfold StreamingAccumulator.scaledScore
       congr 1
       ring
-    · rw [if_neg hLe]
+    · rw [ite_eq_right hLe]
       rw [FA1MathCausalBoundary.maskedScore_of_lt_of_not_le Bk k qStart Q K scale i j hLt hLe]
-  · rw [if_neg hLt]
+  · rw [ite_eq_right hLt]
     rw [FA1MathCausalBoundary.maskedScore_of_not_lt Bk k qStart Q K scale i j hLt]
 
 

@@ -15,26 +15,34 @@ ROOT = Path(__file__).resolve().parents[1]
 class ComparatorGateTests(unittest.TestCase):
     def test_kernel_isolation_denies_writes_tcp_and_unix_sockets(self):
         filesystem = '''
+import errno
 from pathlib import Path
 import sys
 try:
     Path(sys.argv[1]).write_text("changed")
-except PermissionError:
+except OSError as error:
+    if error.errno not in (errno.EACCES, errno.EROFS):
+        raise
     print("filesystem denied")
 else:
     raise SystemExit("read-only filesystem allowed a write")
 '''
         tcp = '''
+import errno
+import os
 import socket
 import sys
-for operation, port in [("bind", 0), ("connect", int(sys.argv[1]))]:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as connection:
-        connection.settimeout(2)
-        try:
-            getattr(connection, operation)(("127.0.0.1", port))
-        except PermissionError:
-            continue
-        raise SystemExit("TCP " + operation + " was allowed")
+if os.readlink("/proc/self/ns/net") == sys.argv[2]:
+    raise SystemExit("shared host network namespace")
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as connection:
+    connection.settimeout(2)
+    try:
+        connection.connect(("127.0.0.1", int(sys.argv[1])))
+    except OSError as error:
+        if error.errno not in (errno.ECONNREFUSED, errno.ENETUNREACH):
+            raise
+    else:
+        raise SystemExit("TCP access to host was allowed")
 print("TCP denied")
 '''
         unix = '''
@@ -57,10 +65,12 @@ else:
             marker.write_text('original')
             listener.bind(('127.0.0.1', 0))
             listener.listen(1)
-            landlock = ['landrun', '--best-effort', '--rox', '/', sys.executable, '-c']
+            sandbox = ['bwrap', '--ro-bind', '/', '/', '--unshare-all', '--die-with-parent',
+                       '--new-session', sys.executable, '-c']
             probes = [
-                ('filesystem denied', landlock + [filesystem, str(marker)]),
-                ('TCP denied', landlock + [tcp, str(listener.getsockname()[1])]),
+                ('filesystem denied', sandbox + [filesystem, str(marker)]),
+                ('TCP denied', sandbox + [tcp, str(listener.getsockname()[1]),
+                                          os.readlink('/proc/self/ns/net')]),
                 ('AF_UNIX denied', ['systemd-run', '--user', '--pipe', '--wait', '--collect',
                                    '--property=RestrictAddressFamilies=~AF_UNIX',
                                    sys.executable, '-c', unix]),

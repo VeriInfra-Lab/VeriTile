@@ -83,7 +83,7 @@ theorem fp_empty_signed_interval {α : Type} [Inhabited α]
     FP.Structural.step M
       (.forRangeInt "i" (.constInt 0) (.constInt (-4)) (.constNat 2) body) s = some s := by
   rw [FP.Structural.step]
-  simp only [FP.Structural.evalOp, FP.Structural.Algebra.int_eq_exact, IntMode.loopEnds_exact, if_true, bind, Option.bind_some]
+  simp only [FP.Structural.evalOp, FP.Structural.Algebra.int_eq_exact, IntMode.loopEnds_exact, ite_true, bind, Option.bind_some]
   rw [FP.Structural.rangeInt]
   norm_num
 
@@ -118,7 +118,7 @@ theorem fp_body_failure_is_preserved {α : Type} [Inhabited α]
       (.forRangeInt "i" (.constInt (-2)) (.constInt 1) (.constNat 1)
         [.assign .nat [] "result" (.alg (.ref .nat [] "missing"))]) s = none := by
   rw [FP.Structural.step]
-  simp only [FP.Structural.evalOp, FP.Structural.Algebra.int_eq_exact, IntMode.loopEnds_exact, if_true, bind, Option.bind_some]
+  simp only [FP.Structural.evalOp, FP.Structural.Algebra.int_eq_exact, IntMode.loopEnds_exact, ite_true, bind, Option.bind_some]
   rw [FP.Structural.rangeInt]
   norm_num
   simp only [FP.Structural.run, FP.Structural.step,

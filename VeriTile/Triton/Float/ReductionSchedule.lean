@@ -103,10 +103,10 @@ def insertRewrite (x : Fin n) (xs : List (Fin n)) :
   | [] => .refl _
   | y :: ys =>
     if h : x ≤ y then by
-      simpa only [List.orderedInsert_cons, if_pos h] using
-        (Rewrite.refl (.add (.input x) (canonical (y :: ys))))
+      rw [List.orderedInsert_cons, ite_eq_left h]
+      exact .refl _
     else by
-      rw [List.orderedInsert_cons, if_neg h]
+      rw [List.orderedInsert_cons, ite_eq_right h]
       exact (Rewrite.associate (.input x) (.input y) (canonical ys)).symm.trans
         ((Rewrite.congr (.commute (.input x) (.input y)) (.refl (canonical ys))).trans
           ((Rewrite.associate (.input y) (.input x) (canonical ys)).trans

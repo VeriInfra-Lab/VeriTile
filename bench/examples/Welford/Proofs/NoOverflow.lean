@@ -24,7 +24,7 @@ theorem twopass_standard {N stride pid : Nat} (h : (twopassIO N stride).Standard
 theorem twopass_runsSafely (N stride : Nat) : (twopassIO N stride).RunsSafely := by
   refine .intro _ (twopass_flattenOk "x" "mean" "var" N stride)
     (fun b s _ h1 h2 h3 _ => twopass_traceSafe "x" "mean" "var" N stride s b h1
-      (by simpa using h2) (by simpa using h3)) fun _ s hP _ => ?_
+      (by simpa using! h2) (by simpa using! h3)) fun _ s hP _ => ?_
   obtain ⟨hB, hw⟩ := twopass_standard hP
   change (twopassMathKernel "x" "mean" "var" N stride).toAlgKernel.NoOverflow s
   rw [twopass_algorithm]
@@ -61,7 +61,7 @@ theorem welfordLoop_agree (stride N p : Nat) (hfit : p * stride + N ≤ 21474836
   | start, t, hpid => by
       rw [stepForLoopAuxR, stepForLoopAux]
       by_cases hlt : start < N
-      · simp only [if_pos hlt]
+      · simp only [ite_eq_left hlt]
         rw [welfordBody_agree stride p start t hpid (by omega)]
         cases h : stepStmts (onlineWelfordLoopBody "x" stride)
             (t.setReg "i" .nat [] (Tile.scalar start)) with
@@ -69,7 +69,7 @@ theorem welfordLoop_agree (stride N p : Nat) (hfit : p * stride + N ≤ 21474836
         | some s' =>
             exact welfordLoop_agree stride N p hfit (start + 1) s'
               (by rw [welfordBody_pid_preserved "x" stride h]; simp [BlockState.setReg, hpid])
-      · simp only [if_neg hlt]
+      · simp only [ite_eq_right hlt]
   termination_by start => N - start
 
 /-- The loop runs to its end in the strict integer mode. -/
@@ -89,7 +89,7 @@ theorem welfordLoop_strict (stride N : Nat) (s : BlockState)
 theorem online_runsSafely (N stride : Nat) : (onlineIO N stride).RunsSafely := by
   refine .intro _ (online_flattenOk "x" "mean" "var" N stride)
     (fun b s _ h1 h2 h3 _ => online_traceSafe "x" "mean" "var" N stride s b h1
-      (by simpa using h2) (by simpa using h3)) fun _ s hP _ => ?_
+      (by simpa using! h2) (by simpa using! h3)) fun _ s hP _ => ?_
   obtain ⟨t, m, v, he, hM, hS, -⟩ := welfordLoop_strict stride N s (online_standard hP)
   change (onlineMathKernel "x" "mean" "var" N stride).toAlgKernel.NoOverflow s
   rw [online_algorithm]

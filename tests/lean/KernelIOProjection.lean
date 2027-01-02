@@ -67,7 +67,10 @@ def supported : ComputeKernel := .fromKernelBody [] [] []
 
 theorem composition_rejects :
     (ComputeKernel.seq [] [] [supported, blocked, supported]).toAlgorithm? =
-      .error (.requiresEffectProjection "tl.async_copy") := rfl
+      .error (.requiresEffectProjection "tl.async_copy") := by
+  simp [ComputeKernel.seq, supported, blocked, ComputeKernel.surfaceBody,
+    ComputeKernel.fromKernelBody, ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?,
+    bind, Except.bind]
 
 theorem transformed_contract_rejects :
     ¬ ∃ io : KernelIO₁, io.kernel = blocked.eraseDType := by
@@ -103,7 +106,10 @@ theorem erased_store_projects : store42.eraseDType.toAlgorithm? = .ok store42.to
 
 theorem composed_store_projects :
     (ComputeKernel.seq [] ["victim"] [supported, store42, supported]).toAlgorithm? =
-      .ok store42.toAlgKernel := rfl
+      .ok store42.toAlgKernel := by
+  simp [ComputeKernel.seq, supported, store42, ComputeKernel.surfaceBody,
+    ComputeKernel.fromKernelBody, ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?,
+    bind, Except.bind]
 
 theorem chain_executes_store (s : BlockState) :
     ∃ s', execChain [store42] s = some s' ∧ s'.readMem "victim" 0 = Ext.fin 42 := by

@@ -90,13 +90,13 @@ theorem bounds_ok (v : Env R) (e : PyExpr) (l : List (Condition × Bool)) (h : �
       simp only at ih hc
       by_cases he : e' = e
       · subst he
-        simp only [ne_eq, not_true_eq_false, if_false]
+        simp only [ne_eq, not_true_eq_false, ite_false]
         cases b
         · have hn : ¬ ((∀ n, low = some n → n ≤ Eval.int v e') ∧ (∀ n, high = some n → Eval.int v e' ≤ n)) := by
             rw [← answer_between]; simp [hc]
           rcases low with _ | lo <;> rcases high with _ | hi <;> rcases x with _ | x <;> rcases y with _ | y <;>
             simp only [reduceCtorEq, false_implies, implies_true, true_and, and_true, Option.some.injEq, forall_eq', not_true_eq_false, not_and, not_le, forall_eq] at ih hn ⊢ <;>
-            simp only [Bool.false_eq_true, if_false] <;> (repeat' split) <;>
+            simp only [Bool.false_eq_true, ite_false] <;> (repeat' split) <;>
             simp_all <;> omega
         · have hn := (answer_between v e' low high).mp hc
           rcases low with _ | lo <;> rcases high with _ | hi <;> rcases x with _ | x <;> rcases y with _ | y <;> simp_all
@@ -123,7 +123,7 @@ theorem answer_ok {v : Env R} {known : Known} (h : known.Hold v) {c b} (hc : kno
       rcases low with _ | lo <;> rcases high with _ | hi <;> rcases x with _ | x <;> rcases y with _ | y <;>
         simp only [reduceCtorEq, false_implies, implies_true, true_and, and_true, Option.some.injEq, forall_eq', Bool.and_true, Bool.true_and,
           Bool.and_false, Bool.false_and, Bool.or_false, Bool.false_or, Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq,
-          Bool.false_eq_true, if_false, if_true] at key hc h1 h2 <;>
+          Bool.false_eq_true, ite_false, ite_true] at key hc h1 h2 <;>
         cases b <;> (try rw [Bool.eq_false_iff]) <;> (try rw [Ne]) <;> (try rw [key]) <;>
         (repeat' split at hc) <;> simp_all <;> omega
     · exact literal_ok v hc
@@ -319,7 +319,7 @@ theorem St.get_filter (s : St) (x y : Var) (h : y ≠ x) : St.get (s.filter (·.
   | cons p s ih =>
     obtain ⟨z, a⟩ := p
     by_cases hz : z = x
-    · subst hz; simp only [ne_eq, not_true_eq_false, decide_false, List.filter, St.get, h, if_false]; exact ih
+    · subst hz; simp only [ne_eq, not_true_eq_false, decide_false, List.filter, St.get, h, ite_false]; exact ih
     · simp only [ne_eq, hz, not_false_eq_true, decide_true, List.filter, St.get]; split
       · rfl
       · exact ih
@@ -341,7 +341,7 @@ theorem Tables.get_without (s : Tables) (x y : Var) (h : y ≠ x) : (s.without x
     obtain ⟨z, a⟩ := p
     unfold Tables.without
     split
-    · next hz => rw [ih, Tables.get_cons, if_neg (by rw [← Nat.eq_of_beq_eq_true hz]; exact h)]
+    · next hz => rw [ih, Tables.get_cons, ite_eq_right (by rw [← Nat.eq_of_beq_eq_true hz]; exact h)]
     · rw [Tables.get_cons, Tables.get_cons, ih]
 theorem Tables.get_set (s : Tables) (x y : Var) (a) : (s.set x a).get y = if y = x then a else s.get y := by
   simp only [Tables.set, Tables.get_cons]; split
@@ -371,11 +371,11 @@ theorem Tables.get_replace (S : Tables) (i e) (y : Var) : (S.replace i e).get y 
 theorem Tables.get_none (S : Tables) (y : Var) (h : y ∉ keys S) : S.get y = .ok .unbound := by
   induction S with
   | nil => rfl
-  | cons p s ih => obtain ⟨z, t⟩ := p; simp only [keys, List.map_cons, List.mem_cons, not_or] at h; simp only [Tables.get_cons, h.1, if_false]; exact ih h.2
+  | cons p s ih => obtain ⟨z, t⟩ := p; simp only [keys, List.map_cons, List.mem_cons, not_or] at h; simp only [Tables.get_cons, h.1, ite_false]; exact ih h.2
 theorem St.get_none (S : St) (y : Var) (h : y ∉ keys S) : S.get y = .unbound := by
   induction S with
   | nil => rfl
-  | cons p s ih => simp only [keys, List.map_cons, List.mem_cons, not_or] at h; simp only [St.get, h.1, if_false]; exact ih h.2
+  | cons p s ih => simp only [keys, List.map_cons, List.mem_cons, not_or] at h; simp only [St.get, h.1, ite_false]; exact ih h.2
 
 theorem mem_names (xs : List Var) (x : Var) : x ∈ names xs ↔ x ∈ xs := by
   induction xs with
@@ -471,7 +471,7 @@ theorem joinTables_ok {v : Env R} {known : Known} (h : known.Hold v) (join : Var
         · next e => exact h2 x (by simpa [e] using hx) a ha
       · intro x hx
         simp only [List.mem_cons, not_or] at hx
-        simp only [joinTables, Tables.get_cons, hx.1, if_false]; exact h3 x hx.2
+        simp only [joinTables, Tables.get_cons, hx.1, ite_false]; exact h3 x hx.2
 
 theorem joinAll_ok (f : Var → Except Reject Slot) (xs : List Var) : match (joinAll f xs).toOption with
     | some s => (∀ x ∈ xs, (f x).toOption = some (s.get x)) ∧ ∀ x ∉ xs, s.get x = .unbound
@@ -495,7 +495,7 @@ theorem joinAll_ok (f : Var → Except Reject Slot) (xs : List Var) : match (joi
                 · next e => exact h1 x (by simpa [e] using hx)
               · intro x hx
                 simp only [List.mem_cons, not_or] at hx
-                simp only [St.get, hx.1, if_false]; exact h2 x hx.2
+                simp only [St.get, hx.1, ite_false]; exact h2 x hx.2
 
 /-- `xs` and `ys` both have every name that is bound. -/
 theorem join_ok {v : Env R} {known : Known} (h : known.Hold v) (join : Var → Cases Reject Slot) (f : Var → Except Reject Slot)
@@ -555,7 +555,7 @@ theorem Tables.get_mk (f : Var → Cases Reject Slot) (xs : List Var) (x : Var) 
       simp only [List.map_cons, Tables.get_cons, List.mem_cons]
       by_cases h : x = y
       · subst h; simp
-      · simp only [h, if_false, false_or]; exact ih
+      · simp only [h, ite_false, false_or]; exact ih
 
 theorem after_ok {v : Env R} {known : Known} (h : known.Hold v) (r : StaticRange) (k : Nat) (more less : Tables) (s : St)
     (h1 : (k : Int) < Eval.int v r.count.expr → Rel v more s) (h2 : ¬ (k : Int) < Eval.int v r.count.expr → Rel v less s) :
@@ -820,7 +820,7 @@ theorem visited {v : Env R} {r : StaticRange} {j m : Nat} {A : Tables} {s : St} 
       Rel (v.iteration r j (m + 1 : Nat)) (A.replace (indexName (2 * j)) (indexExpr r (indexName (2 * j + 1)))) s' := by
   refine ⟨s.mapSlots (.replace (indexName (2 * j)) (indexExpr r (indexName (2 * j + 1)))), ?_, ?_⟩
   · unfold St.next
-    rw [if_pos]
+    rw [ite_eq_left]
     · rfl
     · rw [List.all_eq_true]
       intro y _
@@ -1075,7 +1075,7 @@ theorem P.sound (v : Env R) (known : Known) (hknown : known.Hold v) : ∀ (p : P
             obtain ⟨hA1, hA2⟩ := hrun
             have hj := join_ok hknown (fun y => if false = true then .ok .unbound else (S.get y).bind fun s => (A.get y).bind fun a => ofExcept (joinLoop s a))
               (fun x => joinLoop (s.get x) (a.get x)) (names (keys S ++ keys A)) (names (keys s ++ keys a))
-              (fun y => by simp only [Bool.false_eq_true, if_false, value_bind, hr y, hA2 y, Option.bind_some, value_ofExcept])
+              (fun y => by simp only [Bool.false_eq_true, ite_false, value_bind, hr y, hA2 y, Option.bind_some, value_ofExcept])
               (fun y hy => by
                 simp only [mem_names, List.mem_append, not_or] at hy
                 simp only [S.get_none y hy.1, A.get_none y hy.2]; rfl)
@@ -1118,8 +1118,8 @@ theorem P.sound (v : Env R) (known : Known) (hknown : known.Hold v) : ∀ (p : P
               (fun x => if x = i then .ok .unbound else joinLoop (s.get x) (a.get x)) (names (keys S ++ keys A)) (names (keys s ++ keys a))
               (fun y => by
                 by_cases hy : y = i
-                · simp only [hy, decide_true, if_true]; rfl
-                · simp only [hy, decide_false, Bool.false_eq_true, if_false, value_bind, hr y, hA2 y, Option.bind_some, value_ofExcept])
+                · simp only [hy, decide_true, ite_true]; rfl
+                · simp only [hy, decide_false, Bool.false_eq_true, ite_false, value_bind, hr y, hA2 y, Option.bind_some, value_ofExcept])
               (fun y hy => by
                 simp only [mem_names, List.mem_append, not_or] at hy
                 simp only [S.get_none y hy.1, A.get_none y hy.2]; split <;> rfl)

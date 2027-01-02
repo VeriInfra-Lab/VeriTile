@@ -1,8 +1,7 @@
 /-
 VeriTile.Math.Tanh
 
-Foundational quantitative bounds for `Real.tanh` that this snapshot of mathlib
-(v4.29.0) does not provide directly: derivative of `tanh`, continuity, the
+This file proves the derivative of `Real.tanh`, continuity, the
 linear bound `|tanh z| ≤ |z|`, and the cubic bound `|tanh z − z| ≤ |z|³/3`.
 
 These are entry points for Taylor-style arguments about the medium range of

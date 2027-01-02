@@ -23,7 +23,7 @@ private def program (swapped : Bool) (start stop : Int) (stride : Nat) : Program
 theorem signed_loop_equiv (R : FP.ScalarArithmetic.Rules) (start stop : Int) (stride : Nat) :
     program false start stop stride ≡[R] program true start stop stride := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 /-- info: FP assumptions used by signed_loop_equiv:
 ---
@@ -45,7 +45,7 @@ private def padded (swapped : Bool) : Program := ⟨.mk [] [] (code swapped), lo
 theorem insertions_keep_signed_context (R : FP.ScalarArithmetic.Rules) :
     padded false ≡[R] padded true := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 private def nested (swapped : Bool) (selected : Bool) : Program where
   kernel := .mk [] [] [.ifThen (.constBool selected)
@@ -58,7 +58,7 @@ private def nested (swapped : Bool) (selected : Bool) : Program where
 theorem nested_signed_loop (R : FP.ScalarArithmetic.Rules) (selected : Bool) :
     nested false selected ≡[R] nested true selected := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 set_option linter.unusedVariables false in
 example (R : FP.ScalarArithmetic.Rules) : True := by

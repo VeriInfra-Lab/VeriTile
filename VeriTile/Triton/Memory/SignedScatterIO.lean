@@ -226,7 +226,7 @@ theorem Implements.intro (io : SignedScatterIO)
           · apply miss j hj
             rw [hoeq,eq]
         · exact Or.inl same
-    · simp only [FlatAlloc.flattenState,if_neg hr]
+    · simp only [FlatAlloc.flattenState,ite_eq_right hr]
 
 #axiomsClean Implements.intro
 end SignedScatterIO

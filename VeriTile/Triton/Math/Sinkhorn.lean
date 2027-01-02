@@ -66,7 +66,6 @@ theorem loop_run (z : Tile .real [A, B]) (N : Nat) (s : BlockState)
     refine ⟨out, ?_, ?_⟩
     · simp [body, stepStmts, stepStmt, evalOp.eq_def, hz, hv, BlockState.setReg,
         out, u, v, rowUpdate, colUpdate]
-      simp [Option.bind, hz]
       rfl
     · simp [out, Invariant, iterates, BlockState.setReg, u, v, hz, hm, hp]
       intro d sh n hnu hnv hni
@@ -125,7 +124,6 @@ theorem rowUpdate_ofReal (hB : 0 < B) (z : Fin A → Fin B → ℝ) (v : Fin B �
     Tile.expandDim_data, TileShape.insertAxisIndex, TileShape.axisDim,
     Broadcast.leftIndex, Broadcast.rightIndex, -Tile.scalar_eta, ← Ext.coe_zero,
     RealDomain.sum_exp_pos hB]
-  exact neg_log_fin _ (RealDomain.sum_exp_pos hB _)
 
 theorem colUpdate_ofReal (hA : 0 < A) (z : Fin A → Fin B → ℝ) (u : Fin A → ℝ) :
     colUpdate (ofReal z) (vecOfReal u) = vecOfReal (realCol z u) := by
@@ -135,7 +133,6 @@ theorem colUpdate_ofReal (hA : 0 < A) (z : Fin A → Fin B → ℝ) (u : Fin A �
     Tile.expandDim_data, TileShape.insertAxisIndex, TileShape.axisDim,
     Broadcast.leftIndex, Broadcast.rightIndex, -Tile.scalar_eta, ← Ext.coe_zero,
     RealDomain.sum_exp_pos hA]
-  exact neg_log_fin _ (RealDomain.sum_exp_pos hA _)
 
 /-- On real input the tile recurrence is the real recurrence. -/
 theorem iterates_ofReal (hA : 0 < A) (hB : 0 < B) (z : Fin A → Fin B → ℝ) :

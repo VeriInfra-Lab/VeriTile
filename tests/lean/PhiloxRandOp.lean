@@ -42,7 +42,7 @@ theorem boundary_execution (s : BlockState) :
   have valid : zeroRoundProfile.inputsValid 0 (fun _ : TileIndex [] => boundary) = true :=
     by decide
   simp only [boundaryOp, evalOp, bind, Option.bind, Tile.scalar]
-  rw [if_pos valid]
+  rw [ite_eq_left valid]
   change some (Tile.scalar (dtype := .real)
     (Ext.fin (Random.randReal 0 boundary .bits32 0))) = _
   rw [boundary_real]
@@ -53,7 +53,7 @@ theorem boundary_rounding_model (R : RoundingModel) (s : BlockState) :
   have valid : zeroRoundProfile.inputsValid 0 (fun _ : TileIndex [] => boundary) = true :=
     by decide
   simp only [boundaryOp, evalOpR, bind, Option.bind, Tile.scalar]
-  rw [if_pos valid]
+  rw [ite_eq_left valid]
   change some (Tile.scalar (dtype := .real)
     (Ext.fin (Random.randReal 0 boundary .bits32 0))) = _
   rw [boundary_real]
@@ -109,7 +109,7 @@ theorem dropout_mask_fp32
   apply congrArg some
   funext i
   simpa only [FP.Structural.bop, Broadcast.leftIndex, Broadcast.rightIndex,
-    FP.Value.ofBits] using hsame
+    FP.Value.ofBits] using! hsame
 
 theorem invalid_seed_rejected (s : BlockState) :
     evalOp (.rand zeroRoundProfile (.constInt (2^31)) (.constInt 0)) s = none := by

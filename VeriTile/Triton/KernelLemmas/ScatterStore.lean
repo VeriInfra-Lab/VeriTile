@@ -31,9 +31,9 @@ theorem foldl_store_preserve {α : Type} {region : RegionName}
   | cons hd tl ih =>
     rw [List.foldl_cons]
     cases hm : mask hd
-    · simp only [hm, Bool.false_eq_true, if_false]
+    · simp only [hm, Bool.false_eq_true, ite_false]
       exact ih _ (fun k hk hmk => hnot k (List.mem_cons_of_mem hd hk) hmk)
-    · simp only [hm, if_true]
+    · simp only [hm, ite_true]
       rw [ih _ (fun k hk hmk => hnot k (List.mem_cons_of_mem hd hk) hmk)]
       exact BlockState.writeMem_readMem_of_ne_offset s region (offsetFn hd) (valueFn hd) region o
         (hnot hd (List.mem_cons_self) (by rw [hm])).symm
@@ -57,7 +57,7 @@ theorem foldl_store_at {α : Type} {region : RegionName}
     have : b = a := huniq b (by simp [List.mem_append, hb]) hmb heq
     exact ha_notin2 (this ▸ hb)
   rw [foldl_store_preserve ofn vfn mask O l₂ _ (fun b hb hmb => h2 b hb hmb)]
-  simp only [hma, if_true]
+  simp only [hma, ite_true]
   rw [hoa]
   rw [BlockState.writeMem_readMem]
   have h1 : ∀ b ∈ l₁, mask b → ofn b ≠ O := by
@@ -96,8 +96,8 @@ theorem foldl_store_other_region {α : Type} {region : RegionName}
   | nil => rfl
   | cons hd tl ih =>
     rw [List.foldl_cons]; cases mask hd
-    · simp only [Bool.false_eq_true, if_false]; exact ih _
-    · simp only [if_true]; rw [ih]; exact BlockState.writeMem_readMem_of_ne_region s region (ofn hd) (vfn hd) r ofs hr
+    · simp only [Bool.false_eq_true, ite_false]; exact ih _
+    · simp only [ite_true]; rw [ih]; exact BlockState.writeMem_readMem_of_ne_region s region (ofn hd) (vfn hd) r ofs hr
 
 /-- A `Finset.univ` sum of `some (g k)` over `Ext` equals `some` of the
 real sum — the readback bridge for `reduceSum` of an all-`some` tile. -/
@@ -136,7 +136,7 @@ theorem foldl_writeMemTyped_fp16_preserve {α : Type} {region : RegionName}
         (if region = region ∧ o = offsetFn hd then
           MemCell.of .fp16 (FloatDType.fp16.ofExt (FloatDType.fp16.storeValue (valueFn hd)))
         else s.mem region o) = s.mem region o
-      rw [if_neg (by intro hsame; exact hhd hsame.2.symm)]
+      rw [ite_eq_right (by intro hsame; exact hhd hsame.2.symm)]
 
 /-- `P`-masked fp16 scatter `foldl` preserves an offset not hit by any *active* lane. -/
 theorem foldl_writeMemTyped_fp16_preserve_masked {α : Type} {region : RegionName}
@@ -157,19 +157,19 @@ theorem foldl_writeMemTyped_fp16_preserve_masked {α : Type} {region : RegionNam
         fun k hk hmk => h k (List.mem_cons_of_mem hd hk) hmk
       by_cases hmaskhd : mask hd = Bool.true
       · have hhd : offsetFn hd ≠ o := h hd (List.mem_cons_self) hmaskhd
-        simp only [hmaskhd, if_true]
+        simp only [hmaskhd, ite_true]
         rw [ih _ htl]
         unfold BlockState.writeMemTyped BlockState.writeMemAs
         change
           (if region = region ∧ o = offsetFn hd then
             MemCell.of .fp16 (FloatDType.fp16.ofExt (FloatDType.fp16.storeValue (valueFn hd)))
           else s.mem region o) = s.mem region o
-        rw [if_neg (by intro hsame; exact hhd hsame.2.symm)]
+        rw [ite_eq_right (by intro hsame; exact hhd hsame.2.symm)]
       · have hmaskhd' : mask hd = Bool.false := by
           cases hm : mask hd
           · rfl
           · exact False.elim (hmaskhd hm)
-        simp only [hmaskhd', if_false, Bool.false_eq_true]
+        simp only [hmaskhd', ite_false, Bool.false_eq_true]
         exact ih _ htl
 
 /-- Readback of an unconditional fp16 scatter store at an output lane `i`'s offset:
@@ -211,7 +211,7 @@ theorem scatter_memcell_fp16_nd {region : RegionName} {shape : TileShape}
         (fun acc k => acc.writeMemTyped .fp16 region (offsetFn k) (valueFn k))
         s l₁).mem region (offsetFn i))
       = MemCell.of .fp16 (FloatDType.fp16.ofExt (FloatDType.fp16.storeValue (valueFn i)))
-  rw [if_pos ⟨rfl, rfl⟩]
+  rw [ite_eq_left ⟨rfl, rfl⟩]
 
 /-- Readback of a `P`-masked fp16 scatter store at lane `i`'s offset: the stored
 fp16 value if `P i`, else the prior contents, given injective offsets. -/
@@ -267,10 +267,10 @@ theorem scatter_memcell_fp16_prop_masked_nd {region : RegionName} {shape : TileS
   rw [foldl_writeMemTyped_fp16_preserve_masked offsetFn valueFn (fun k => decide (P k))
     (offsetFn i) l₂ _ h_l2_not_in]
   by_cases hPi : P i
-  · simp only [hPi, if_true]
+  · simp only [hPi, ite_true]
     unfold BlockState.writeMemTyped BlockState.writeMemAs
     simp
-  · simp only [hPi, if_false]
+  · simp only [hPi, ite_false]
     rw [foldl_writeMemTyped_fp16_preserve_masked offsetFn valueFn (fun k => decide (P k))
       (offsetFn i) l₁]
     exact h_l1_not_in
@@ -290,12 +290,12 @@ theorem foldl_store_preserve_cell {α : Type} {region : RegionName}
   | cons hd tl ih =>
       rw [List.foldl_cons]
       by_cases hP : P hd
-      · rw [if_pos hP,
+      · rw [ite_eq_left hP,
           ih _ (fun k hk => hnot k (List.mem_cons_of_mem hd hk)),
           BlockState.writeMem_mem]
-        exact if_neg (fun hc =>
+        exact ite_eq_right (fun hc =>
           hnot hd List.mem_cons_self hP ⟨hc.1.symm, hc.2.symm⟩)
-      · rw [if_neg hP]
+      · rw [ite_eq_right hP]
         exact ih _ (fun k hk => hnot k (List.mem_cons_of_mem hd hk))
 
 /-- Full-cell frame for a proposition-masked scatter store: either the
@@ -319,11 +319,11 @@ theorem foldl_writeMem_frame {α : Type} {region : RegionName}
         · exact Or.inr fun k hk => h k (List.mem_cons_of_mem hd hk)
       rw [List.foldl_cons, ih htl]
       by_cases hP : P hd
-      · rw [if_pos hP, BlockState.writeMem_mem, if_neg ?_]
+      · rw [ite_eq_left hP, BlockState.writeMem_mem, ite_eq_right ?_]
         rintro ⟨h1, h2⟩
         rcases hc with h | h
         · exact h h1
         · exact h hd List.mem_cons_self hP h2.symm
-      · rw [if_neg hP]
+      · rw [ite_eq_right hP]
 
 end VeriTile.Triton

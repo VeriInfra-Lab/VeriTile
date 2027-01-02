@@ -174,13 +174,13 @@ open Classical in
 theorem evalOp_accessOffset {shape : TileShape} {off : Op .int shape} {s : BlockState}
     {v : Tile .int shape} (h : evalOp off s = some v) (hv : ∀ i, 0 ≤ v.data i) :
     evalOp (Op.accessOffset off) s = some ⟨fun i => (v.data i).toNat⟩ := by
-  rw [evalOp_accessOffset_eq, h, Option.bind_some, if_pos hv]
+  rw [evalOp_accessOffset_eq, h, Option.bind_some, ite_eq_left hv]
 
 /-- A checked offset below zero somewhere has no value. -/
 theorem evalOp_accessOffset_neg {shape : TileShape} {off : Op .int shape} {s : BlockState}
     {v : Tile .int shape} (h : evalOp off s = some v) {i : TileIndex shape} (hi : v.data i < 0) :
     evalOp (Op.accessOffset off) s = none := by
-  rw [evalOp_accessOffset_eq, h, Option.bind_some, if_neg]
+  rw [evalOp_accessOffset_eq, h, Option.bind_some, ite_eq_right]
   exact fun hall => absurd (hall i) (not_le.mpr hi)
 
 /-- Under a mask, only the lanes it keeps are accesses. -/
@@ -189,7 +189,7 @@ theorem evalOp_maskedAccessOffset {shape : TileShape} {mask : Op .bool shape}
     (hm : evalOp mask s = some m) (h : evalOp off s = some v)
     (hv : ∀ i, m.data i = true → 0 ≤ v.data i) :
     evalOp (Op.maskedAccessOffset mask off) s = some ⟨fun i => (v.data i).toNat⟩ := by
-  rw [evalOp_maskedAccessOffset_eq, hm, Option.bind_some, h, Option.bind_some, if_pos hv]
+  rw [evalOp_maskedAccessOffset_eq, hm, Option.bind_some, h, Option.bind_some, ite_eq_left hv]
 
 /-- A checked address whose signed offset holds natural offsets. -/
 theorem evalOp_accessOffset_natImage {shape : TileShape} {off : Op .int shape} {s : BlockState}

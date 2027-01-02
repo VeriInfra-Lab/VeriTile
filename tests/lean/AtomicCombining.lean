@@ -119,9 +119,11 @@ example (I : RegionName) :
 
 example : RMWOp.update .max (MemCell.of .int 3) (MemCell.of .int 5) = some (MemCell.of .int 5) := by
   simp [RMWOp.update, RMWOp.combine, MemCell.readAs, MemCell.of]
+  decide
 
 example : RMWOp.update .min (MemCell.of .nat 3) (MemCell.of .nat 5) = some (MemCell.of .nat 3) := by
   simp [RMWOp.update, RMWOp.combine, MemCell.readAs, MemCell.of]
+  rfl
 
 /-- A NaN is placed by its sign bit in Triton, which the model does not have:
 the update has no value. -/
@@ -133,6 +135,9 @@ example : RMWOp.update .max (MemCell.of .fp32 (Ext.fin 1)) (MemCell.of .fp32 (Ex
     = some (MemCell.of .fp32 (Ext.fin 2)) := by
   simp [RMWOp.update, RMWOp.combine, RMWOp.combineFloat, MemCell.readAs, MemCell.of,
     Ext.max_eq_maxNum, Ext.maxNum]
+  refine ⟨by decide, ?_⟩
+  change (if (Ext.fin 1).lt (.fin 2) then Ext.fin 2 else Ext.fin 1) = Ext.fin 2
+  norm_num [Ext.lt]
 
 /-- A cell of another type has no update. -/
 example : RMWOp.update .max (MemCell.of .nat 3) (MemCell.of .int 5) = none := by

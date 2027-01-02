@@ -877,12 +877,12 @@ inductive ComputeDType where
 
 namespace ComputeDType
 
-def eraseDType : ComputeDType → AlgDType
+@[implicit_reducible] def eraseDType : ComputeDType → AlgDType
   | .uint32 => .nat
   | .int32 => .int
   | .fp32 | .fp64 => .real
 
-def width : ComputeDType → Nat
+@[implicit_reducible] def width : ComputeDType → Nat
   | .uint32 => 32
   | .int32 => 32
   | .fp32 => 32
@@ -890,7 +890,7 @@ def width : ComputeDType → Nat
 
 end ComputeDType
 
-def ComputeCarrier : ComputeDType → Type
+@[implicit_reducible] def ComputeCarrier : ComputeDType → Type
   | .uint32 => UInt32Bits
   | .int32 => Int32Bits
   | .fp32 => Float32Bits
@@ -1086,8 +1086,6 @@ theorem minusOneBitcast_toAlgorithm :
     Int32Bits.toInt_negOne
   simp [constOpToAlgorithm?, minusOneBitcast, minusOneBits, constPayload?, bitcastPayload,
     constToAlgorithm?]
-  change Except.ok (Op.constInt (Int32Bits.toInt ({ bits := 0xffffffff#32 } : Int32Bits))) =
-    Except.ok (Op.constInt (-1))
   rw [hsigned]
 
 end ComputeOp

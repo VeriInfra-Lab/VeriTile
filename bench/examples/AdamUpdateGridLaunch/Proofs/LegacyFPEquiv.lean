@@ -36,7 +36,7 @@ including all registers and memory; failed surrounding executions also agree. -/
 specification adam_update_equiv (lr wd beta1 beta2 : ℝ) (n B : Nat) (R : FP.ScalarArithmetic.Rules) :
     original lr wd beta1 beta2 n B ≡[R] optimized lr wd beta1 beta2 n B := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 #print_fp_assumptions adam_update_equiv
 #guard_msgs (drop info) in

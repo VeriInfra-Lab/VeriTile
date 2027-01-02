@@ -122,7 +122,7 @@ theorem round_scaled (f : Format) (negative : Bool) (n : Nat) (e : Int)
     unfold roundStep
     rw [scaled_exponent_estimate n e h.1]
     dsimp only
-    rw [if_neg (not_lt_of_ge (scaled_lower n e h.1))]
+    rw [ite_eq_right (not_lt_of_ge (scaled_lower n e h.1))]
     exact exact_scale_step f n e h
   have hs : roundRat (((n : Rat)*FP.pow2 e)/FP.pow2 e) = n := by
     rw [mul_div_cancel_right₀ _ (pow2_ne_zero e), roundRat_nat]
@@ -166,7 +166,7 @@ theorem round_of_decode_finite {f : Format} (x : Value f) (negative : Bool) (m :
         cases f <;> norm_num [Format.fractionBits] at hfrac ⊢ <;> omega
       rw [round_scaled f x.sign x.fraction _ hs]
       unfold packed
-      rw [if_pos hfrac]
+      rw [ite_eq_left hfrac]
       simpa only [he, Nat.zero_mul, Nat.add_zero] using CastExact.ofBits_fields x
   · have hd : Decoded.finite x.sign
         (((2^f.fractionBits+x.fraction : Nat) : Rat)*
@@ -180,7 +180,7 @@ theorem round_of_decode_finite {f : Format} (x : Value f) (negative : Bool) (m :
       cases f <;> norm_num [Format.fractionBits] at hfrac ⊢ <;> omega
     rw [round_scaled f x.sign _ _ hs]
     unfold packed
-    rw [if_neg (by omega)]
+    rw [ite_eq_right (by omega)]
     have hexact : (x.exponent : Int)-127-f.fractionBits+f.fractionBits+127 =
         (x.exponent : Int) := by omega
     rw [hexact, Int.toNat_natCast]

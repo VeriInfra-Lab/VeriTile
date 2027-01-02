@@ -73,6 +73,7 @@ theorem alias_gather_runs {α : Type} [Inhabited α] (M : Algebra α) (s : State
   simp [io,job,overwrite,gather,runSchedule,Invocation.run,Invocation.initial,bindRegisters,
     exec,ComputeKernel.surfaceBody,run,step,evalExpr,evalOp_unfold,store,Option.bind,
     State.setReg,State.write,Cell.read,defaultValue]
+  rfl
 
 /-- Safety uses the changed metadata in the actual predecessor memory. -/
 theorem alias_gather_safe {α : Type} [Inhabited α] (M : Algebra α) (s : State α)

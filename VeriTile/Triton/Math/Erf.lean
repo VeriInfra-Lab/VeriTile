@@ -19,7 +19,7 @@ and are referenced throughout `bench/` and `VeriTile.Examples.ApproxGeLU`;
 keeping the constant names unchanged keeps every downstream proof intact.
 -/
 
-import Mathlib.Data.Real.Sqrt
+import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Analysis.SpecialFunctions.Exp
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.Basic
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic

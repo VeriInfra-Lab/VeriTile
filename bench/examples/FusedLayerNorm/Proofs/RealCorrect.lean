@@ -44,7 +44,7 @@ theorem two_pass_layernorm_correct (N stride : Nat) (hBlock : BlockSize N) (ε :
     simp only [twoPassIO, Nat.zero_add] at hg hb
     obtain ⟨t, he, hv, hf⟩ := twoPass_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) (hε := hε) N stride hBlock.lt_word ε s xs gs bs hx hg hb
     refine ⟨t, he, ?_, ?_⟩
-    · simpa [twoPassMean, twoPassS] using hv
+    · simpa [twoPassMean, twoPassS] using! hv
     · intro r o hmiss _; exact hf r o hmiss
 
 /-- LayerNorm of each row. An output index makes the row nonempty, so the
@@ -74,7 +74,7 @@ theorem fused_layernorm_correct (N stride : Nat) (hBlock : BlockSize N) (ε : �
     simp only [fusedIO, Nat.zero_add] at hg hb
     obtain ⟨t, he, hv, hf⟩ := fused_region_run (hBlock := hBlock.pow) (hBlock' := hBlock.le) (hε := hε) N stride hBlock.lt_word ε s xs gs bs hx hg hb
     refine ⟨t, he, ?_, ?_⟩
-    · simpa [twoPassMean, twoPassS] using hv
+    · simpa [twoPassMean, twoPassS] using! hv
     · intro r o hmiss _; exact hf r o hmiss
 
 #guard_msgs (drop info) in

@@ -13,11 +13,11 @@ inductive Format where
   | bf16 | fp32
   deriving Repr, BEq, DecidableEq
 
-def Format.fractionBits : Format → Nat
+@[implicit_reducible] def Format.fractionBits : Format → Nat
   | .bf16 => 7
   | .fp32 => 23
 
-def Format.width (f : Format) : Nat := f.fractionBits + 9
+@[implicit_reducible] def Format.width (f : Format) : Nat := f.fractionBits + 9
 
 /-- A format-indexed bit pattern, including every NaN payload and signed zero. -/
 structure Value (f : Format) where

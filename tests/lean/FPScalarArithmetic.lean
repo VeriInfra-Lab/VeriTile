@@ -53,7 +53,6 @@ private def pair : ReductionTree 2 := .add (.input 0) (.input 1)
 example : (∀ i : Fin 2, D .finite ((fun _ => 4) i)) ∧
     ¬ FP.ScalarReduction.FiniteTree M D (fun _ => 4) 0 pair := by
   norm_num [D, pair, FP.ScalarReduction.FiniteTree, FP.ScalarReduction.value, add, M]
-  decide
 
 -- Arbitrary numerical operations do not get distribution or padding removal
 -- merely because they have the same types as fp32 arithmetic.

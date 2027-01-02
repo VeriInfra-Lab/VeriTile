@@ -152,7 +152,7 @@ theorem mPartial_succ_of_lt {M S_k D : Nat} (Bk : Nat)
         ((Finset.univ : Finset (Fin Bk)).sup fun jLocal =>
           maskedScore Bk k Q K scale i jLocal)
     else mPartial Bk Q numKVBlocks K scale k i) = _
-  rw [dif_pos (Nat.succ_le_iff.mpr hk)]
+  rw [dite_eq_left (Nat.succ_le_iff.mpr hk)]
 
 theorem lPartial_succ_of_lt {M S_k D : Nat} (Bk : Nat)
     (Q : TileIndex [M, D] → ℝ) (numKVBlocks : Nat)
@@ -175,7 +175,7 @@ theorem lPartial_succ_of_lt {M S_k D : Nat} (Bk : Nat)
               (Ext.realSub
                 (maskedScore Bk k Q K scale i jLocal) mNew)).unbotD 0))
     else lPartial Bk Q numKVBlocks K scale k i) = _
-  rw [dif_pos (Nat.succ_le_iff.mpr hk)]
+  rw [dite_eq_left (Nat.succ_le_iff.mpr hk)]
 
 theorem oPartial_succ_of_lt {M S_k D : Nat} (Bk : Nat)
     (Q : TileIndex [M, D] → ℝ) (numKVBlocks : Nat)
@@ -210,7 +210,7 @@ theorem oPartial_succ_of_lt {M S_k D : Nat} (Bk : Nat)
                   V (j, d, PUnit.unit)
             | none => 0))
     else oPartial Bk Q numKVBlocks K V scale k idx) = _
-  rw [dif_pos (Nat.succ_le_iff.mpr hk)]
+  rw [dite_eq_left (Nat.succ_le_iff.mpr hk)]
 
 theorem maskedScore_negInfOrFin {M S_k D : Nat} (Bk k : Nat)
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S_k, D] → ℝ) (scale : ℝ)
@@ -229,10 +229,10 @@ theorem mPartial_negInfOrFin {M S_k D : Nat} (Bk : Nat)
   | zero => exact Ext.negInfOrFin_negInf
   | succ k ih =>
       by_cases hk : k + 1 ≤ numKVBlocks
-      · simp only [mPartial, dif_pos hk]
+      · simp only [mPartial, dite_eq_left hk]
         exact ih.max (Ext.sup_nan_or_negInfOrFin _ _
           (fun j => maskedScore_negInfOrFin Bk k Q K scale i j))
-      · simp only [mPartial, dif_neg hk]
+      · simp only [mPartial, dite_eq_right hk]
         exact ih
 
 /-- With a key in range, the running max after the first block is above `-∞`. -/
@@ -244,7 +244,7 @@ theorem negInf_lt_mPartial_succ {M S_k D : Nat} {Bk : Nat}
     Ext.negInf < mPartial Bk Q numKVBlocks K scale (k + 1) i := by
   induction k with
   | zero =>
-      simp only [mPartial, dif_pos hk]
+      simp only [mPartial, dite_eq_left hk]
       have hVis : 0 * Bk + (⟨0, hBk⟩ : Fin Bk).val < S_k := by simpa using hSk
       have hSup := Finset.le_sup (f := fun jLocal : Fin Bk => maskedScore Bk 0 Q K scale i jLocal)
         (Finset.mem_univ (⟨0, hBk⟩ : Fin Bk))
@@ -252,7 +252,7 @@ theorem negInf_lt_mPartial_succ {M S_k D : Nat} {Bk : Nat}
       rw [maskedScore_of_lt Bk 0 Q K scale i _ hVis] at hSup
       exact lt_of_lt_of_le (Ext.negInf_lt_fin _) (le_max_of_le_right hSup)
   | succ k' ih =>
-      simp only [mPartial, dif_pos hk]
+      simp only [mPartial, dite_eq_left hk]
       exact lt_of_lt_of_le (ih (by omega)) (le_max_left _ _)
 
 /-- With a key in range, the running max after the first block is a real number. -/
@@ -421,9 +421,9 @@ theorem block_scores_tile_eq {M S_k D Bk : Nat}
   cases u
   simp only [Tile.select_data, Tile.ofReal_data]
   by_cases h : k * Bk + j.val < S_k
-  · rw [decide_eq_true h]
+  · erw [ite_eq_left (decide_eq_true h)]
     simp [h, maskedScore_of_lt, blockIndex?_of_lt]
-  · rw [decide_eq_false h]
+  · erw [ite_eq_right (mt of_decide_eq_true h)]
     simp [h, maskedScore_of_not_lt]
 
 /-- Row-max of the boundary-masked scores tile. -/
@@ -440,8 +440,7 @@ theorem block_mBlock_tile_eq {M S_k D Bk : Nat} (hBk : 0 < Bk)
   simp [Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
     TileShape.insertAxisIndex, hBk]
   funext idx
-  rw [Finset.sup'_eq_sup]
-  rfl
+  exact Finset.sup'_eq_sup _ _
 
 /-- Boundary loop-local `l_new` expression realizes the masked streaming
 `lPartial` recurrence. -/
@@ -817,13 +816,13 @@ theorem lFreeBoundary_eq_flat {M S_k D : Nat} (Bk : Nat)
     by_cases hLt : p.1.val * Bk + p.2.val < S_k
     · rw [blockIndex?_of_lt S_k Bk p.1.val p.2 hLt]
       have hLt' : j'.val < S_k := hValEq ▸ hLt
-      rw [dif_pos hLt']
+      rw [dite_eq_left hLt']
       congr 2
       apply Fin.ext
       exact hValEq.symm
     · rw [blockIndex?_of_not_lt S_k Bk p.1.val p.2 hLt]
       have hLt' : ¬ j'.val < S_k := hValEq ▸ hLt
-      rw [dif_neg hLt']
+      rw [dite_eq_right hLt']
 
 /-- Flat-index form of `oFreeBoundary numKVBlocks idx`. Companion to
 `lFreeBoundary_eq_flat`. -/
@@ -861,13 +860,13 @@ theorem oFreeBoundary_eq_flat {M S_k D : Nat} (Bk : Nat)
     by_cases hLt : p.1.val * Bk + p.2.val < S_k
     · rw [blockIndex?_of_lt S_k Bk p.1.val p.2 hLt]
       have hLt' : j'.val < S_k := hValEq ▸ hLt
-      rw [dif_pos hLt']
+      rw [dite_eq_left hLt']
       have hFinEq : (⟨p.1.val * Bk + p.2.val, hLt⟩ : Fin S_k) =
           ⟨j'.val, hLt'⟩ := Fin.ext hValEq
       rw [hFinEq]
     · rw [blockIndex?_of_not_lt S_k Bk p.1.val p.2 hLt]
       have hLt' : ¬ j'.val < S_k := hValEq ▸ hLt
-      rw [dif_neg hLt']
+      rw [dite_eq_right hLt']
 
 /-- Reindex the flat-form `lFreeBoundary` from `Fin (Bk * numKVBlocks)` to
 `Fin S_k`: padded indices `j ≥ S_k` contribute 0, so the embedding
@@ -917,14 +916,14 @@ theorem lFreeBoundary_final_eq_finSk_sum {M S_k D : Nat} (Bk : Nat)
       intro j _
       have hLt : (Fin.castLE hSkLe j).val < S_k := by
         rw [Fin.val_castLE]; exact j.isLt
-      rw [dif_pos hLt]
+      rw [dite_eq_left hLt]
       congr 1
   · -- Auxiliary: sum-over-univ with 0-on-failed-dite equals filtered sum.
     refine (Finset.sum_filter_of_ne ?_).symm
     intro j' _ hNe
     by_contra hLt
     apply hNe
-    rw [dif_neg hLt]
+    rw [dite_eq_right hLt]
 
 /-- Companion of `lFreeBoundary_final_eq_finSk_sum` for `oFreeBoundary`. -/
 theorem oFreeBoundary_final_eq_finSk_sum {M S_k D : Nat} (Bk : Nat)
@@ -967,13 +966,13 @@ theorem oFreeBoundary_final_eq_finSk_sum {M S_k D : Nat} (Bk : Nat)
     · intro j _
       have hLt : (Fin.castLE hSkLe j).val < S_k := by
         rw [Fin.val_castLE]; exact j.isLt
-      rw [dif_pos hLt]
+      rw [dite_eq_left hLt]
       congr 1
   · refine (Finset.sum_filter_of_ne ?_).symm
     intro j' _ hNe
     by_contra hLt
     apply hNe
-    rw [dif_neg hLt]
+    rw [dite_eq_right hLt]
 
 /-- Boundary spec-side identity: the m-free reference ratio (over `Fin S_k`)
 equals `attentionReal` directly. Mirrors `StreamingAccumulator.oFree_div_lFree_eq_attentionReal`,
@@ -1051,7 +1050,7 @@ theorem lPartial_eq_zero_of_S_k_zero {M D : Nat} {Bk : Nat}
       · -- Out-of-loop branch: lPartial (k+1) = lPartial k = 0.
         change (if h : k + 1 ≤ numKVBlocks then _ else
             lPartial Bk Q numKVBlocks K scale k i) = 0
-        rw [dif_neg hk]
+        rw [dite_eq_right hk]
         exact ih
 
 /-- **Math identity (boundary).** After all `numKVBlocks` iterations,

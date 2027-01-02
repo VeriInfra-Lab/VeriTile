@@ -12,7 +12,7 @@ analytic primitives and big-operators; they do not touch `BlockState`,
 these operators rather than re-deriving the same formula.
 -/
 
-import Mathlib.Data.Real.Basic
+import Mathlib.Basic.Real.Basic
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 

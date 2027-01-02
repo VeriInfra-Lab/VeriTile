@@ -52,8 +52,8 @@ theorem loop_complete (M : Algebra Triton.Ext) [M.ExactInt] (p stride idx remain
     have eq : idx+rem.succ=idx+1+rem := by omega
     have lt' : idx < idx+1+rem := by omega
     refine ⟨t,?_,?_,ht⟩
-    · rw [loop];simp only [lt,lt',if_true,ru,bind,Option.bind_some,eq];exact rt
-    · rw [Safety.loopSafe_unfold];simp only [lt,lt',if_true,ru,eq]
+    · rw [loop];simp only [lt,lt',ite_true,ru,bind,Option.bind_some,eq];exact rt
+    · rw [Safety.loopSafe_unfold];simp only [lt,lt',ite_true,ru,eq]
       exact ⟨safe,st⟩
 
 theorem prefix_complete (M : Algebra Triton.Ext) [M.ExactInt] (stride n : Nat) (s : State Triton.Ext)

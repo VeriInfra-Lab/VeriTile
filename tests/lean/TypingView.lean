@@ -46,7 +46,7 @@ def parsersOf (env : Environment) (category : Name) : Array Name := Id.run do
   for module in [0:env.header.moduleNames.size] do
     for entry in parserExtension.ext.getModuleEntries env module do
       let entry := match entry with | .global e => e | .scoped _ e => e
-      if let .parser c name _ := entry then
+      if let .parser c name .. := entry then
         if c == category then found := found.push name
   return found
 

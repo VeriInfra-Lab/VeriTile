@@ -67,7 +67,7 @@ theorem complete_execution :
     ComputeKernel.fromKernelBody, ComputeKernel.surfaceBody,
     ComputeStmt.listToAlgorithm?, ComputeStmt.toAlgorithm?, ComputeExpr.toAlgorithm?,
     stepStmts, stepStmt, evalOp.eq_def, bind, Option.bind, Except.bind, initial, result,
-    BlockState.readMemValue, BlockState.readMemTyped, MemCell.readAs, MemCell.of,
+    BlockState.readMemValue, BlockState.readMemTyped,
     NumericDType.add, NumericDType.sub, NumericDType.mul, Tile.bop, Tile.scalar, Tile.vec,
     Tile.ptrLanesValid_iff, Region.cast, -Tile.scalar_eta]
   congr 2

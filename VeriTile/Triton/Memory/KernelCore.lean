@@ -402,7 +402,7 @@ theorem ImplementsAtWhere.intro (io : UKernelIO) (s₀ : BlockState) (vals : io.
               · exact hflat rfl
               · exact hn.2 t j hj (by rw [hoeq, hoj])
             · exact Or.inl hrs
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 /-- Shared flattening assembly at a fixed initial state. The existing undef
 pin is available to both safety and execution proofs. -/

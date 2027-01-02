@@ -56,10 +56,10 @@ def gridRun (A : Algebra α) (s : State α) :
   · intro i r off miss
     fin_cases i
     · change (if r="shared" ∧ off=0 then Cell.mk .int (9 : Int) else s.mem r off) = s.mem r off
-      exact if_neg (by simpa [writes] using miss)
+      exact ite_eq_right (by simpa [writes] using miss)
     · change (if r="out" ∧ off=0 then Cell.mk .int ((s.mem "shared" 0).read .int)
           else s.mem r off) = s.mem r off
-      exact if_neg (by simpa [writes] using miss)
+      exact ite_eq_right (by simpa [writes] using miss)
   · intro i j r off hi hj
     fin_cases i <;> fin_cases j <;> simp_all [writes]
 

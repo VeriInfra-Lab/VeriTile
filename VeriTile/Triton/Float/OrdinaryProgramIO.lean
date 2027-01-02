@@ -40,14 +40,14 @@ theorem merge_read {β : Type} {n : Nat} (writes : Fin n → RegionName → Nat 
     (merge writes initial rows).mem r offset=(rows i).mem r offset := by
   have present : ∃ j, writes j r offset := ⟨i,hit⟩
   dsimp only [merge]
-  rw [dif_pos present,disjoint present.choose i r offset present.choose_spec hit]
+  rw [dite_eq_left present,disjoint present.choose i r offset present.choose_spec hit]
 
 theorem merge_frame {β : Type} {n : Nat} (writes : Fin n → RegionName → Nat → Prop)
     (initial : State β) (rows : Fin n → State β) (r : RegionName) (offset : Nat)
     (outside : ∀ i, ¬ writes i r offset) :
     (merge writes initial rows).mem r offset=initial.mem r offset := by
   dsimp only [merge]
-  rw [dif_neg (by simpa only [not_exists] using outside)]
+  rw [dite_eq_right (by simpa only [not_exists] using outside)]
 
 /-- Assemble the original grid proof without reproving row execution. -/
 def of_rows {β : Type} [Inhabited β] (jobs : List (Invocation β))

@@ -10,8 +10,8 @@ namespace VeriTile.Triton
 theorem IntegerExpr.fdiv_formula (x y : Int) :
     (if y < 0 then (0 - x) / (0 - y) else x / y) = x.fdiv y := by
   by_cases h : y < 0
-  · rw [if_pos h, zero_sub, zero_sub, ← Int.fdiv_eq_ediv_of_nonneg _ (by omega), Int.neg_fdiv_neg]
-  · rw [if_neg h, Int.fdiv_eq_ediv_of_nonneg _ (by omega)]
+  · rw [ite_eq_left h, zero_sub, zero_sub, ← Int.fdiv_eq_ediv_of_nonneg _ (by omega), Int.neg_fdiv_neg]
+  · rw [ite_eq_right h, Int.fdiv_eq_ediv_of_nonneg _ (by omega)]
 
 theorem eval_pythonDiv (a b : Op .int []) (s : BlockState) (x y : Int)
     (ha : evalOp a s = some (Tile.scalar x)) (hb : evalOp b s = some (Tile.scalar y)) :
@@ -19,8 +19,8 @@ theorem eval_pythonDiv (a b : Op .int []) (s : BlockState) (x y : Int)
   rw [← IntegerExpr.fdiv_formula x y]
   by_cases h : y < 0 <;>
     simp only [Op.pythonDiv, evalOp, ha, hb, h, bind, pure, Option.bind_some, Tile.scalar, Tile.bop, Tile.cop,
-      NumericDType.sub, IntegralDType.floorDiv, ComparableDType.lt, decide_true, decide_false, if_true,
-      if_false, Bool.false_eq_true]
+      NumericDType.sub, IntegralDType.floorDiv, ComparableDType.lt, decide_true, decide_false, ite_true,
+      ite_false, Bool.false_eq_true]
 
 theorem eval_pythonMod (a b : Op .int []) (s : BlockState) (x y : Int)
     (ha : evalOp a s = some (Tile.scalar x)) (hb : evalOp b s = some (Tile.scalar y)) :
@@ -34,8 +34,8 @@ theorem evalOpR_pythonDiv (R : MachineModel) (a b : Op .int []) (s : BlockState)
   rw [← IntegerExpr.fdiv_formula x y]
   by_cases h : y < 0 <;>
     simp only [Op.pythonDiv, evalOpR, ha, hb, h, bind, pure, Option.bind_some, Tile.scalar, Tile.bop, Tile.cop,
-      NumericDType.sub, IntegralDType.floorDiv, ComparableDType.lt, decide_true, decide_false, if_true,
-      if_false, Bool.false_eq_true]
+      NumericDType.sub, IntegralDType.floorDiv, ComparableDType.lt, decide_true, decide_false, ite_true,
+      ite_false, Bool.false_eq_true]
 
 theorem evalOpR_pythonMod (R : MachineModel) (a b : Op .int []) (s : BlockState) (x y : Int)
     (ha : evalOpR R a s = some (Tile.scalar x)) (hb : evalOpR R b s = some (Tile.scalar y)) :

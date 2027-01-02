@@ -17,7 +17,7 @@ theorem pow2_eq_zpow (e : Int) : FP.pow2 e = (2:Rat)^e := by
       change (((2:Nat)^n : Nat) : Rat) = _
       norm_cast
   | negSucc n =>
-      rw [FP.pow2, if_pos (by omega)]
+      rw [FP.pow2, ite_eq_left (by omega)]
       change mkRat 1 (2^(n+1)) = (2:Rat)^(-((n+1:Nat):Int))
       rw [zpow_neg, zpow_natCast, Rat.mkRat_eq_divInt, Rat.divInt_eq_div]
       simp only [Int.cast_one, Nat.cast_pow, Nat.cast_ofNat, one_div]
@@ -28,7 +28,7 @@ theorem scale_formula (q : Rat) (e : Int) :
   cases e with
   | ofNat n => simp
   | negSucc n =>
-      rw [if_neg (by omega)]
+      rw [ite_eq_right (by omega)]
       change q / (2:Rat)^(n+1) = q * (2:Rat)^(-((n+1:Nat):Int))
       rw [zpow_neg, zpow_natCast, div_eq_mul_inv]
 
@@ -83,28 +83,28 @@ theorem value_decode_formula (v : FP.Value .fp32) :
   · have hbi : (v.exponent == 255) = true := by simp only [hi, beq_self_eq_true]
     unfold FP.Value.toRat? FP.Value.decode
     try dsimp only
-    erw [hbi, if_pos hi]
-    erw [if_pos (rfl : true = true)]
+    erw [hbi, ite_eq_left hi]
+    erw [ite_eq_left (rfl : true = true)]
     by_cases hf : (v.fraction == 0) = true
-    · erw [if_pos hf]
-    · erw [if_neg hf]
+    · erw [ite_eq_left hf]
+    · erw [ite_eq_right hf]
   · have hbi : (v.exponent == 255) = false := by exact beq_eq_false_iff_ne.mpr hi
     unfold FP.Value.toRat? FP.Value.decode
     try dsimp only
-    erw [hbi, if_neg hi]
+    erw [hbi, ite_eq_right hi]
     try dsimp only
     by_cases hz : v.exponent = 0
     · have hbz : (v.exponent == 0) = true := by simp only [hz, beq_self_eq_true]
-      erw [hbz, if_pos hz]
+      erw [hbz, ite_eq_left hz]
       try dsimp only
       change some (if v.sign then -(Rat.ofInt (v.fraction: Int) * FP.pow2 (-149))
         else Rat.ofInt (v.fraction:Int) * FP.pow2 (-149)) = _
       rw [pow2_eq_zpow]
       cases v.sign <;> simp only [Bool.false_eq_true, ↓reduceIte]
-      · erw [if_pos hz]; rfl
-      · erw [if_pos hz]; exact congrArg some (neg_mul _ _).symm
+      · erw [ite_eq_left hz]; rfl
+      · erw [ite_eq_left hz]; exact congrArg some (neg_mul _ _).symm
     · have hbz : (v.exponent == 0) = false := by exact beq_eq_false_iff_ne.mpr hz
-      erw [hbz, if_neg hz]
+      erw [hbz, ite_eq_right hz]
       try dsimp only
       have heq : (v.exponent:Int)-127-23 = (v.exponent:Int)-150 := by omega
       change some (if v.sign then -(Rat.ofInt ((2^23 + v.fraction:Nat):Int) *
@@ -112,8 +112,8 @@ theorem value_decode_formula (v : FP.Value .fp32) :
         Rat.ofInt ((2^23 + v.fraction:Nat):Int) * FP.pow2 ((v.exponent:Int)-127-23)) = _
       rw [pow2_eq_zpow, heq]
       cases v.sign <;> simp only [Bool.false_eq_true, ↓reduceIte]
-      · erw [if_neg hz]; rfl
-      · erw [if_neg hz]; exact congrArg some (neg_mul _ _).symm
+      · erw [ite_eq_right hz]; rfl
+      · erw [ite_eq_right hz]; exact congrArg some (neg_mul _ _).symm
 
 theorem software_decode_formula (x : Float32Bits) :
     (FP.Value.mk x.bits : FP.Value .fp32).toRat? =
@@ -127,7 +127,6 @@ theorem software_decode_formula (x : Float32Bits) :
   unfold FP.Value.exponent FP.Value.fraction FP.Value.sign FP.Value.raw FP.Format.fractionBits
   dsimp only
   simp only [show 23+8=31 from rfl, bne_iff_ne, ite_not]
-  rfl
 
 /-- Universal agreement for every payload, including signed zeros, subnormals,
 normals, infinities and every NaN payload. -/

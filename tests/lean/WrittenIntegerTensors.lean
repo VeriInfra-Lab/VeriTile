@@ -197,7 +197,7 @@ example (H X : RegionName) :
     } : ComputeKernel).surfaceBody := rfl
 
 /-- The first statement: a required condition. -/
-abbrev requires (c : Op .bool []) : ComputeStmt :=
+abbrev requiresCond (c : Op .bool []) : ComputeStmt :=
   .ifThen (.lt .nat .nil (.natRequire c (.constNat 1)) (.constNat 0)) []
 
 /-- `tl.fdiv` takes no fp32 tensor beside an fp64 one, and a Python float is an
@@ -209,7 +209,7 @@ def quotientOfChoice (G X : RegionName) (b : Bool) : ComputeKernel := triton (G 
 }
 
 example (G X : RegionName) (b : Bool) : (quotientOfChoice G X b).surfaceBody =
-    requires (.constBool (decide (b = Bool.true))) :: ((lowered_triton (G : *fp64, X : *fp32) {
+    requiresCond (.constBool (decide (b = Bool.true))) :: ((lowered_triton (G : *fp64, X : *fp32) {
       g = tl.load(G)
       x = tl.load(X)
       q = g / (g if b else tl.cast(tl.__python_integer(-1, tl.uint32), tl.float64))
@@ -222,7 +222,7 @@ def choiceOfDividend (G X : RegionName) (b : Bool) : ComputeKernel := triton (G 
 }
 
 example (G X : RegionName) (b : Bool) : (choiceOfDividend G X b).surfaceBody =
-    requires (.constBool (decide (b = Bool.false))) :: ((lowered_triton (G : *fp64, X : *fp32) {
+    requiresCond (.constBool (decide (b = Bool.false))) :: ((lowered_triton (G : *fp64, X : *fp32) {
       g = tl.load(G)
       x = tl.load(X)
       r = (tl.cast(tl.__python_integer(-1, tl.uint32), tl.float64) if b else g) / g

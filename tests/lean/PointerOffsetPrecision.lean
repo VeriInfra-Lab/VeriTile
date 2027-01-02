@@ -7,18 +7,18 @@ current program point, including nested control flow and pointer rebinding. -/
 namespace PointerOffsetPrecisionTests
 open VeriTile.Triton
 
-private def assignments := triton (A : *fp16, B : *bf16, C : *fp32) {
-  p = A + tl.arange(0, 4)
-  a = tl.load(p + 1)
-  p = B + tl.arange(0, 4)
-  b = tl.load((p + 2) + 3)
-  p = C + tl.arange(0, 4)
-  c = tl.load(p + 4)
-}
-where
-  A : RegionName := "A"
-  B : RegionName := "B"
-  C : RegionName := "C"
+private def assignments : ComputeKernel :=
+  let A : RegionName := "A"
+  let B : RegionName := "B"
+  let C : RegionName := "C"
+  triton (A : *fp16, B : *bf16, C : *fp32) {
+    p = A + tl.arange(0, 4)
+    a = tl.load(p + 1)
+    p = B + tl.arange(0, 4)
+    b = tl.load((p + 2) + 3)
+    p = C + tl.arange(0, 4)
+    c = tl.load(p + 4)
+  }
 
 private def assignment (code : List ComputeStmt) (name : RegName) :=
   (code.drop (Source.prefixBefore code name).length).head?

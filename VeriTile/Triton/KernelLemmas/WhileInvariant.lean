@@ -32,13 +32,13 @@ theorem stepWhile_inv {c : Op .bool []} {body : List Stmt} (Inv : BlockState →
       | some v =>
           simp only [hc] at h
           by_cases hv : v.data PUnit.unit = true
-          · rw [if_pos hv] at h
+          · rw [ite_eq_left hv] at h
             cases hr : stepStmts body s with
             | none => simp [hr] at h
             | some u =>
                 simp only [hr] at h
                 exact ih (hbody s v u hs hc hv hr) h
-          · rw [if_neg hv] at h
+          · rw [ite_eq_right hv] at h
             obtain rfl := Option.some_inj.mp h
             exact ⟨hs, v, hc, by simpa using hv⟩
 
@@ -61,10 +61,10 @@ theorem stepWhile_ends {c : Op .bool []} {body : List Stmt} (Inv : BlockState �
         simp only [hc]
         by_cases hv : v.data PUnit.unit = true
         · obtain ⟨u, hr, hu, hlt⟩ := hb hv
-          rw [if_pos hv]
+          rw [ite_eq_left hv]
           simp only [hr]
           exact ih u hu (by omega)
-        · rw [if_neg hv]
+        · rw [ite_eq_right hv]
           exact ⟨s, rfl⟩
   obtain ⟨t, ht⟩ := ends (measure s + 1) s hs (Nat.lt_succ_self _)
   have h := stepStmt_whileLoop.mpr ⟨_, ht⟩
@@ -97,12 +97,12 @@ theorem Stmt.whileTraceSafe_inv (bounds : RegionBounds)
       | some v =>
           by_cases ht : v.data PUnit.unit = true
           · obtain ⟨hl, hn⟩ := hb v hv ht
-            simp only [if_pos ht]
+            simp only [ite_eq_left ht]
             refine ⟨hl, ?_⟩
             cases hr : stepStmts body s with
             | none => trivial
             | some t => exact ih (hn t hr)
-          · simp only [if_neg ht]
+          · simp only [ite_eq_right ht]
 
 /-! ## A machine model -/
 
@@ -125,13 +125,13 @@ theorem stepWhileR_inv (R : MachineModel) {c : Op .bool []} {body : List Stmt} (
       | some v =>
           simp only [hc] at h
           by_cases hv : v.data PUnit.unit = true
-          · rw [if_pos hv] at h
+          · rw [ite_eq_left hv] at h
             cases hr : stepStmtsR R body s with
             | none => simp [hr] at h
             | some u =>
                 simp only [hr] at h
                 exact ih (hbody s v u hs hc hv hr) h
-          · rw [if_neg hv] at h
+          · rw [ite_eq_right hv] at h
             obtain rfl := Option.some_inj.mp h
             exact ⟨hs, v, hc, by simpa using hv⟩
 
@@ -154,10 +154,10 @@ theorem stepWhileR_ends (R : MachineModel) {c : Op .bool []} {body : List Stmt} 
         simp only [hc]
         by_cases hv : v.data PUnit.unit = true
         · obtain ⟨u, hr, hu, hlt⟩ := hb hv
-          rw [if_pos hv]
+          rw [ite_eq_left hv]
           simp only [hr]
           exact ih u hu (by omega)
-        · rw [if_neg hv]
+        · rw [ite_eq_right hv]
           exact ⟨s, rfl⟩
   obtain ⟨t, ht⟩ := ends (measure s + 1) s hs (Nat.lt_succ_self _)
   have h := stepStmtR_whileLoop.mpr ⟨_, ht⟩
@@ -190,12 +190,12 @@ theorem Stmt.whileTraceSafeR_inv (R : MachineModel) (bounds : RegionBounds)
       | some v =>
           by_cases ht : v.data PUnit.unit = true
           · obtain ⟨hl, hn⟩ := hb v hv ht
-            simp only [if_pos ht]
+            simp only [ite_eq_left ht]
             refine ⟨hl, ?_⟩
             cases hr : stepStmtsR R body s with
             | none => trivial
             | some t => exact ih (hn t hr)
-          · simp only [if_neg ht]
+          · simp only [ite_eq_right ht]
 
 end VeriTile.Triton
 
@@ -224,13 +224,13 @@ theorem while_inv (M : Algebra α) {c : Op .bool []} {body : List ComputeStmt} (
       | some v =>
           simp only [hc, Option.bind_eq_bind, Option.bind_some] at h
           by_cases hv : v PUnit.unit = true
-          · rw [if_pos hv] at h
+          · rw [ite_eq_left hv] at h
             cases hr : run M body s with
             | none => simp [hr] at h
             | some u =>
                 simp only [hr, Option.bind_some] at h
                 exact ih (hbody s v u hs hc hv hr) h
-          · rw [if_neg hv] at h
+          · rw [ite_eq_right hv] at h
             obtain rfl := Option.some_inj.mp h
             exact ⟨hs, v, hc, by simpa using hv⟩
 
@@ -253,10 +253,10 @@ theorem while_ends (M : Algebra α) {c : Op .bool []} {body : List ComputeStmt} 
         simp only [hc, Option.bind_eq_bind, Option.bind_some]
         by_cases hv : v PUnit.unit = true
         · obtain ⟨u, hr, hu, hlt⟩ := hb hv
-          rw [if_pos hv]
+          rw [ite_eq_left hv]
           simp only [hr, Option.bind_some]
           exact ih u hu (by omega)
-        · rw [if_neg hv]
+        · rw [ite_eq_right hv]
           exact ⟨s, rfl⟩
   obtain ⟨t, ht⟩ := ends (measure s + 1) s hs (Nat.lt_succ_self _)
   have h := step_whileLoop.mpr ⟨_, ht⟩
@@ -291,12 +291,12 @@ theorem whileSafe_of_invariant (M : Algebra α) (bounds : RegionName → Nat)
       | some v =>
           by_cases ht : v PUnit.unit = true
           · obtain ⟨hl, hn⟩ := hb v hv ht
-            simp only [if_pos ht]
+            simp only [ite_eq_left ht]
             refine ⟨hl, ?_⟩
             cases hr : run M body s with
             | none => trivial
             | some t => exact ih (hn t hr)
-          · simp only [if_neg ht]
+          · simp only [ite_eq_right ht]
 
 end Safety
 

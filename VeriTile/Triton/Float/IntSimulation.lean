@@ -533,11 +533,10 @@ theorem stepStmtR_of_strict (R : RoundingModel) (md : IntMode) :
               strict_bind_loop (evalOpR_of_strict R md), hv
             all_goals try
               (obtain ⟨hvalid, hv⟩ := Option.ite_none_right_eq_some.mp hv
-               rw [if_pos hvalid])
+               rw [ite_eq_left hvalid])
             all_goals
               refine congrArg some (List.foldl_of_foldlM_option _ ?_ _ _ hv)
               intro acc i r h
-              simp only at h ⊢
               split_ifs at h ⊢
               · obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp h
                 rw [hf _ _ hx]
@@ -548,11 +547,10 @@ theorem stepStmtR_of_strict (R : RoundingModel) (md : IntMode) :
               strict_bind_loop (evalOpR_of_strict R md), hv
             all_goals try
               (obtain ⟨hvalid, hv⟩ := Option.ite_none_right_eq_some.mp hv
-               rw [if_pos hvalid])
+               rw [ite_eq_left hvalid])
             all_goals
               refine List.foldlM_option_of_imp _ ?_ _ _ hv
               intro acc i r h
-              simp only at h ⊢
               split_ifs at h ⊢
               · obtain ⟨x, hx, rfl⟩ := Option.map_eq_some_iff.mp h
                 rw [hf _ _ hx]
@@ -570,7 +568,7 @@ theorem stepStmtR_of_strict (R : RoundingModel) (md : IntMode) :
       simp only [stepStmtR] at hv ⊢
       split at hv
       · rename_i hl
-        rw [if_pos (MachineModel.loopEnds_of_strict hl md)]
+        rw [ite_eq_left (MachineModel.loopEnds_of_strict hl md)]
         exact stepForRangeAuxR_of_strict R md idx start stop step body s s' hv
       · cases hv
   | .forRangeDyn idx start stop step body, s => by
@@ -584,7 +582,7 @@ theorem stepStmtR_of_strict (R : RoundingModel) (md : IntMode) :
         evalOpR_of_strict R md step s c hc, Option.bind_some]
       split at hv
       · rename_i hl
-        rw [if_pos (MachineModel.loopEnds_of_strict hl md)]
+        rw [ite_eq_left (MachineModel.loopEnds_of_strict hl md)]
         exact stepForRangeAuxR_of_strict R md idx _ _ _ body s s' hv
       · cases hv
   | .forRangeInt idx start stop step body, s => by
@@ -598,7 +596,7 @@ theorem stepStmtR_of_strict (R : RoundingModel) (md : IntMode) :
         evalOpR_of_strict R md step s c hc, Option.bind_some]
       split at hv
       · rename_i hl
-        rw [if_pos (MachineModel.loopEnds_of_strict hl md)]
+        rw [ite_eq_left (MachineModel.loopEnds_of_strict hl md)]
         exact stepForRangeIntAuxR_of_strict R md idx _ _ _ body s s' hv
       · cases hv
   | .whileLoop cond body, s => by
@@ -639,7 +637,8 @@ theorem stepForLoopAuxR_of_strict (R : RoundingModel) (md : IntMode)
   | s, s', h => by
       rw [stepForLoopAuxR] at h ⊢
       split_ifs at h ⊢
-      · split at h
+      · dsimp only at h ⊢
+        split at h
         · rename_i t ht
           rw [stepStmtsR_of_strict R md body _ t ht]
           exact stepForLoopAuxR_of_strict R md idx (start + 1) n body t s' h
@@ -656,7 +655,8 @@ theorem stepForRangeAuxR_of_strict (R : RoundingModel) (md : IntMode)
   | s, s', h => by
       rw [stepForRangeAuxR] at h ⊢
       split_ifs at h ⊢
-      · split at h
+      · dsimp only at h ⊢
+        split at h
         · rename_i t ht
           rw [stepStmtsR_of_strict R md body _ t ht]
           exact stepForRangeAuxR_of_strict R md idx (cur + step) stop step body t s' h
@@ -673,7 +673,8 @@ theorem stepForRangeIntAuxR_of_strict (R : RoundingModel) (md : IntMode)
   | s, s', h => by
       rw [stepForRangeIntAuxR] at h ⊢
       split_ifs at h ⊢
-      · split at h
+      · dsimp only at h ⊢
+        split at h
         · rename_i t ht
           rw [stepStmtsR_of_strict R md body _ t ht]
           exact stepForRangeIntAuxR_of_strict R md idx (cur + step) stop step body t s' h
@@ -690,6 +691,7 @@ theorem stepWhileAuxR_of_strict (R : RoundingModel) (md : IntMode)
   | 0 => simp [stepWhileAuxR] at h
   | n + 1 =>
       rw [stepWhileAuxR] at h ⊢
+      dsimp only at h ⊢
       split at h
       · cases h
       · rename_i c hc

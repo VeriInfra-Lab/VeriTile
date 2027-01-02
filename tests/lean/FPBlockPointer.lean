@@ -25,8 +25,8 @@ theorem dynamic_transposed_load (M : Algebra α) (s : State α)
     intro i
     simp [TileShape.indexToList, BlockPtr.address_2d_offsets]
   simp only [FP.Structural.evalOp, evalOffsets, bind, pure, Option.bind_some,
-    BlockPtr.inBounds_nil_checkedAxes, if_true, haddr, Int.toNat_natCast]
-  rw [if_pos (by simpa using fun a b c _ => by positivity)]
+    BlockPtr.inBounds_nil_checkedAxes, ite_true, haddr, Int.toNat_natCast]
+  rw [ite_eq_left (by simpa using fun a b c _ => by positivity)]
   rfl
 
 private def ptr (offset : Nat) : Op .blockPtr [2] :=

@@ -113,7 +113,6 @@ failure remains a failure in the other operand order. -/
       simp only [bop,reverseBroadcast_left,reverseBroadcast_right]
       exact ScalarArithmetic.mul_comm R M D hM t _ _ (hva (bc.leftIndex i)) (hvb (bc.rightIndex i))
     erw [he]
-    rfl
 /-- Lift the admitted mul_commute atom through arbitrary broadcasting. Both
 operand tiles are checked after the actual common prefix; either evaluation
 failure remains a failure in the other operand order. -/

@@ -169,12 +169,12 @@ theorem foldl_writeMem_prop_writeWithin {α : Type} {P : WriteFootprint}
   | cons hd tl ih =>
       rw [List.foldl_cons]
       by_cases hact : active hd
-      · simp only [hact, if_true]
+      · simp only [hact, ite_true]
         exact writeWithin_trans
           (writeMem_writeWithin region (offFn hd) (vFn hd)
             (hmem hd List.mem_cons_self hact))
           (ih _ (fun i hi hai => hmem i (List.mem_cons_of_mem hd hi) hai))
-      · simp only [hact, if_false]
+      · simp only [hact, ite_false]
         exact ih s (fun i hi hai => hmem i (List.mem_cons_of_mem hd hi) hai)
 
 theorem foldl_writeMemTypedAt_masked_writeWithin {α : Type} {P : WriteFootprint}
@@ -193,7 +193,7 @@ theorem foldl_writeMemTypedAt_masked_writeWithin {α : Type} {P : WriteFootprint
   | cons hd tl ih =>
       rw [List.foldl_cons]
       by_cases hmask : mask hd = true
-      · simp only [hmask, if_true]
+      · simp only [hmask, ite_true]
         have hfirst :
             WriteWithin P s
               (s.writeMemTyped dtype (regionFn hd) (offsetFn hd) (valueFn hd)) :=
@@ -232,7 +232,7 @@ theorem foldl_writeMemTypedAt_prop_writeWithin {α : Type} {P : WriteFootprint}
   | cons hd tl ih =>
       rw [List.foldl_cons]
       by_cases hactive : active hd
-      · simp only [hactive, if_true]
+      · simp only [hactive, ite_true]
         have hfirst :
             WriteWithin P s
               (s.writeMemTyped dtype (regionFn hd) (offsetFn hd) (valueFn hd)) :=
@@ -248,7 +248,7 @@ theorem foldl_writeMemTypedAt_prop_writeWithin {α : Type} {P : WriteFootprint}
                 (s.writeMemTyped dtype (regionFn hd) (offsetFn hd) (valueFn hd))) :=
           ih _ (fun i hi hai => hmem i (List.mem_cons_of_mem hd hi) hai)
         exact writeWithin_trans hfirst htail
-      · simp only [hactive, if_false]
+      · simp only [hactive, ite_false]
         exact ih s (fun i hi hai => hmem i (List.mem_cons_of_mem hd hi) hai)
 
 theorem foldl_atomicAddAt_masked_writeWithin {α : Type} {P : WriteFootprint}
@@ -270,7 +270,7 @@ theorem foldl_atomicAddAt_masked_writeWithin {α : Type} {P : WriteFootprint}
   | cons hd tl ih =>
       rw [List.foldl_cons]
       by_cases hmask : mask hd = true
-      · simp only [hmask, if_true]
+      · simp only [hmask, ite_true]
         have hfirst :
             WriteWithin P s
               (s.writeMemTyped dtype (regionFn hd) (offsetFn hd)
@@ -318,7 +318,7 @@ theorem foldl_atomicAddAt_prop_writeWithin {α : Type} {P : WriteFootprint}
   | cons hd tl ih =>
       rw [List.foldl_cons]
       by_cases hactive : active hd
-      · simp only [hactive, if_true]
+      · simp only [hactive, ite_true]
         have hfirst :
             WriteWithin P s
               (s.writeMemTyped dtype (regionFn hd) (offsetFn hd)
@@ -339,7 +339,7 @@ theorem foldl_atomicAddAt_prop_writeWithin {α : Type} {P : WriteFootprint}
                   (h.add (s.readMemValue dtype (regionFn hd) (offsetFn hd)) (valueFn s hd)))) :=
           ih _ (fun i hi hai => hmem i (List.mem_cons_of_mem hd hi) hai)
         exact writeWithin_trans hfirst htail
-      · simp only [hactive, if_false]
+      · simp only [hactive, ite_false]
         exact ih s (fun i hi hai => hmem i (List.mem_cons_of_mem hd hi) hai)
 
 /-- Readback congruence for masked real `writeMem` scatters: if the base states
@@ -362,7 +362,7 @@ theorem foldl_step_readMem_congr {α : Type} {region : RegionName}
   | cons hd tl ih =>
       rw [List.foldl_cons, List.foldl_cons]
       by_cases hP : P hd
-      · simp only [hP, if_true]
+      · simp only [hP, ite_true]
         obtain ⟨hoff, hval⟩ := hstep hd List.mem_cons_self hP
         apply ih
         · intro r oo
@@ -372,7 +372,7 @@ theorem foldl_step_readMem_congr {α : Type} {region : RegionName}
           · simp [h, hmem]
         · intro a ha hPa
           exact hstep a (List.mem_cons_of_mem hd ha) hPa
-      · simp only [hP, if_false]
+      · simp only [hP, ite_false]
         exact ih s t hmem (fun a ha hPa => hstep a (List.mem_cons_of_mem hd ha) hPa)
 
 end BlockState

@@ -53,7 +53,7 @@ theorem of_range (M : Algebra A) (counter : RegName) (finish : Int)
     exact State.setReg_same _ _ _ _ _
   by_cases active : current<finish
   · rw [rangeInt] at ran
-    simp only [show (1 : Nat)≠0 by decide,if_false,active,if_true,canonical] at ran
+    simp only [show (1 : Nat)≠0 by decide,ite_false,active,ite_true,canonical] at ran
     cases step : run M body s with
     | none => simp [step] at ran
     | some u =>
@@ -62,7 +62,7 @@ theorem of_range (M : Algebra A) (counter : RegName) (finish : Int)
         (of_range M counter finish body progress (current+1) u t
           (progress current s u canonical step) ran)
   · rw [rangeInt] at ran
-    simp only [show (1 : Nat)≠0 by decide,if_false,active,if_false] at ran
+    simp only [show (1 : Nat)≠0 by decide,ite_false,active] at ran
     cases Option.some.inj ran
     exact .stop read (Int.le_of_not_gt active)
 termination_by (finish-current).toNat

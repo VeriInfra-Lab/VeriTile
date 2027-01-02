@@ -36,7 +36,7 @@ def narrowWord (x : FP.Value .fp32) : FP.Value .bf16 :=
 /-- Widening is injective on all BF16 words: `narrowWord` recovers the source. -/
 @[simp] theorem narrowWord_widenBits (x : FP.Value .bf16) : narrowWord (widenBits x) = x := by
   unfold narrowWord
-  rw [widenBits_raw, if_pos (Nat.mul_mod_left _ _),
+  rw [widenBits_raw, ite_eq_left (Nat.mul_mod_left _ _),
     Nat.mul_div_cancel _ (by decide : 0 < 65536)]
   cases x with
   | mk bits =>

@@ -33,7 +33,10 @@ theorem captures_initial_value {α : Type} [Inhabited α] (M : Algebra α) [M.Ex
     bop,numeric,store,State.setReg,State.write,TileShape.allIndices,Region.cast,
     ofFloat,toFloat,natLt,integralMod,IntegerExpr.sameShape,
     IntegerExpr.same_left,IntegerExpr.same_right]
-  simpa [IntegerExpr.signedBits] using
+  have h (p : Prop) [Decidable p] (x y : Int) :
+      (if decide p then x else y) = (if p then x else y) := by simp
+  erw [h]
+  simpa [IntegerExpr.signedBits] using!
     congrArg (M.fromInt (some .fp32)) (signedBits_int_mod 32 value)
 
 /-- As in Python, the assignment makes `n` a variable that starts at `value`. -/

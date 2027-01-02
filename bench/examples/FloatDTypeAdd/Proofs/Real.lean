@@ -17,35 +17,23 @@ open scoped VeriTile.Triton.KernelIO₂
 theorem real_projection (xReg yReg outReg : RegionName) (B : Nat) :
     (float_addKernel xReg yReg outReg B).eraseDType.toAlgorithm? =
       Except.ok (VectorAdd.Kernels.add_kernel xReg yReg outReg B).toAlgKernel := by
-  have hcast : (Op.castFloat .real .real (Op.ref .real [B] "output")).eraseDType =
-      Op.ref .real [B] "output" := by
-    rw [Op.eraseDType_castFloat .real .real (Op.ref .real [B] "output")]
-    change (Op.ref .real [B] "output").eraseDType = Op.ref .real [B] "output"
-    rw [Op.eraseDType_ref]
-    rfl
   simp [float_addKernel, VectorAdd.Kernels.add_kernel, ComputeKernel.eraseDType,
     ComputeStmt.toAlgorithm?, ComputeStmt.listToAlgorithm?,
     ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?, ComputeDType.eraseDType,
     Kernel.eraseDType, Stmt.eraseDTypeList, Stmt.eraseDType,
     Op.eraseDType, VeriTile.Triton.eraseDType, NumericDType.eraseDType,
     MemAccess.eraseDType.eq_def, MaskOpt.eraseDType.eq_def]
-  exact ⟨rfl, hcast⟩
+  rfl
 
 theorem optimized_projection (B : Nat) :
     (optimizedKernel B).eraseDType.toAlgorithm? =
       Except.ok (VectorAdd.Kernels.optimizedKernel B).toAlgKernel := by
-  have hcast : (Op.castFloat .real .real (Op.ref .real [B] "output")).eraseDType =
-      Op.ref .real [B] "output" := by
-    rw [Op.eraseDType_castFloat .real .real (Op.ref .real [B] "output")]
-    change (Op.ref .real [B] "output").eraseDType = Op.ref .real [B] "output"
-    rw [Op.eraseDType_ref]
-    rfl
   simp [optimizedKernel,float_add_commutedKernel, VectorAdd.Kernels.optimizedKernel,VectorAdd.Kernels.add_commuted_kernel, ComputeKernel.eraseDType,
     ComputeStmt.toAlgorithm?, ComputeStmt.listToAlgorithm?,
     ComputeExpr.toAlgorithm?, ComputeOp.toAlgorithm?, ComputeDType.eraseDType,
     Kernel.eraseDType, Stmt.eraseDTypeList, Stmt.eraseDType,
     Op.eraseDType, VeriTile.Triton.eraseDType, NumericDType.eraseDType,
     MemAccess.eraseDType.eq_def, MaskOpt.eraseDType.eq_def]
-  exact ⟨rfl, hcast⟩
+  rfl
 
 end VeriTile.Bench.Examples.FloatDTypeAddCorrect

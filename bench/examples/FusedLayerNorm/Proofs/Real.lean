@@ -147,7 +147,6 @@ theorem twoPass_region_run (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock' :
     rw [Ext.realDiv_fin_pos]; swap
     · exact Real.sqrt_pos.2 (hnn _ (Finset.sum_nonneg fun _ _ => mul_self_nonneg _))
     simp [twoPassMean, twoPassS, pow_two, div_eq_mul_inv]
-    exact Or.inl rfl
   · rcases hmiss with hr | ho
     · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans rfl
     · by_cases hr : r = "y"
@@ -413,6 +412,7 @@ private theorem welfordLoop_pid_preserved (xReg : RegionName) (rowStride : Nat)
       t'.regs .nat [] "pid" = t.regs .nat [] "pid"
   | fuel, k, n, t, t', hf, h => by
       rw [stepForLoopAux] at h
+      dsimp only at h
       split at h
       next hlt =>
         cases fuel with

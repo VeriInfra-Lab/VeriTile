@@ -792,7 +792,7 @@ theorem evalOpR_load_region_mask {dtype : TileDType} {shape : TileShape}
           s.readMemValue dtype (Region.cast region) (offsets.data i)
         else s.unspecifiedValue dtype (Region.cast region) (address i) padding.intType?⟩) := by
   cases hz : off.signedOffset? <;>
-    simp only [evalOpR, Op.signedLanesR, hz, Option.bind_eq_bind, Option.bind_assoc, Option.bind_some, if_true]
+    simp only [evalOpR, Op.signedLanesR, hz, Option.bind_eq_bind, Option.bind_assoc, Option.bind_some, ite_true]
 
 @[simp] theorem Op.signedLanesR_triv (offset : Op .nat shape) (s : BlockState)
     (offsets : Tile .nat shape) :

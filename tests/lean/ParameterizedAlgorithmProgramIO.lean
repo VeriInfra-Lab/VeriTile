@@ -54,6 +54,7 @@ theorem swap_runs (s : BlockState) (bump : Nat)
   simp [swapSource,ComputeKernel.toAlgKernel_fromKernelBody,exec,stepStmts,stepStmt,evalOp,
     bound,Tile.bop,Tile.scalar,TileShape.allIndices,next,BlockState.readMemValue,
     BlockState.readMemTyped,BlockState.writeMemTyped,NumericDType.add,NumericDType.sub,Region.cast,-Tile.scalar_eta]
+  rfl
 
 def frames (s : BlockState) (bump : Nat)
     (bound : s.regs .nat [] "bump"=some (Tile.scalar bump)) :
@@ -62,7 +63,7 @@ def frames (s : BlockState) (bump : Nat)
     swap_runs _ bump bound,by
       intro r off outside
       change s.mem r off=(if r="x" ∧ off=idx.toPids 0 then _ else s.mem r off)
-      rw [if_neg outside]⟩
+      rw [ite_eq_right outside]⟩
 
 theorem frames_disjoint (s : BlockState) (bump : Nat)
     (bound : s.regs .nat [] "bump"=some (Tile.scalar bump)) :
@@ -102,17 +103,17 @@ theorem ordinary_grid_keeps_common_initial :
     rw [cell]
     simp [frames,next,prepared,natArgument,input,index,two,GridIndex.toPids,Grid.rank,
       BlockState.withGridIndex,BlockState.withPids,BlockState.withNumPids,
-      BlockState.readMemValue,BlockState.readMemTyped,BlockState.writeMemTyped,MemCell.of,MemCell.readAs]
+      BlockState.readMemValue,BlockState.readMemTyped,BlockState.writeMemTyped]
   · have cell := Kernel.mergeFrames_mem_written (frames_disjoint prepared 2 bump_bound)
       (index 1) "x" 1 (by exact ⟨rfl,rfl⟩)
     change merged.mem "x" 1=_ at cell
     rw [cell]
     simp [frames,next,prepared,natArgument,input,index,two,GridIndex.toPids,Grid.rank,
       BlockState.withGridIndex,BlockState.withPids,BlockState.withNumPids,
-      BlockState.readMemValue,BlockState.readMemTyped,BlockState.writeMemTyped,MemCell.of,MemCell.readAs]
+      BlockState.readMemValue,BlockState.readMemTyped,BlockState.writeMemTyped]
   · simp [serial,next,prepared,natArgument,input,index,two,GridIndex.toPids,Grid.rank,
       BlockState.withGridIndex,BlockState.withPids,BlockState.withNumPids,
-      BlockState.readMemValue,BlockState.readMemTyped,BlockState.writeMemTyped,MemCell.of,MemCell.readAs]
+      BlockState.readMemValue,BlockState.readMemTyped,BlockState.writeMemTyped]
 
 def indirectSource : AlgorithmSource where
   kernel := .fromKernelBody ["x"] [] [

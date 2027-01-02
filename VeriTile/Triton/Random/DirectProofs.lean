@@ -23,7 +23,7 @@ theorem philox_succ (n : Nat) (counter : Counter) (key : Key) :
 @[simp] theorem zero_rounds {s : Shapes} (v : Words s) (key : Key) :
     run (.done : Plan s 0 s) v key = v := rfl
 
-def sameShapes (shape : TileShape) : Shapes := ⟨shape, shape, shape, shape⟩
+@[implicit_reducible] def sameShapes (shape : TileShape) : Shapes := ⟨shape, shape, shape, shape⟩
 
 def selfBroadcast : (shape : TileShape) → Broadcast shape shape shape
   | [] => .nil
@@ -91,14 +91,14 @@ theorem samePlan_pointwise {shape : TileShape} (n : Nat)
   induction n generalizing f key with
   | zero => rfl
   | succ n ih =>
-      rw [samePlan_succ, run_step, round_pointwise]
+      erw [samePlan_succ, run_step (s := sameShapes shape), round_pointwise f key]
       exact (ih (fun i => Random.step (f i) key) (bumpKey key)).trans
         (congrArg ofPointwise (funext fun i => (philox_succ n (f i) key).symm))
 
 /-- The actual uniform source has a scalar high counter and three tiles.
 Its first round broadcasts the high counter; subsequent rounds keep the tile
 shape. The zero-round source profile still has a scalar second result. -/
-def uniformInputShapes (shape : TileShape) : Shapes := ⟨shape, [], shape, shape⟩
+@[implicit_reducible] def uniformInputShapes (shape : TileShape) : Shapes := ⟨shape, [], shape, shape⟩
 
 def uniformInput {shape : TileShape} (c0 c2 c3 : TileIndex shape → Word) (c1 : Word) :
     Words (uniformInputShapes shape) :=
@@ -121,7 +121,7 @@ theorem uniformPlan_pointwise {shape : TileShape} (remaining : Nat)
     (c0 c2 c3 : TileIndex shape → Word) (c1 : Word) (key : Key) :
     run (uniformPlan shape remaining) (uniformInput c0 c2 c3 c1) key =
       ofPointwise (fun i => philox (remaining+1) ⟨c0 i, c1, c2 i, c3 i⟩ key) := by
-  rw [uniformPlan, run_step, uniform_first_round]
+  erw [uniformPlan, run_step (s := uniformInputShapes shape), uniform_first_round c0 c2 c3 c1 key]
   exact (samePlan_pointwise remaining
     (fun i => Random.step ⟨c0 i, c1, c2 i, c3 i⟩ key) (bumpKey key)).trans
     (congrArg ofPointwise

@@ -65,7 +65,7 @@ private def declarations (helper parameter : Ident) (source : String)
     let value ← elabTermEnsuringType value (mkConst ``String)
     imports := imports ++ [(name.getId.eraseMacroScopes.toString,← stringValue value)]
   let _ ← declarations (mkIdent `__veritile_imported_helper) parameter source imports
-  let importValue ← mkListLit (mkApp2 (mkConst ``Prod [levelZero,levelZero]) (mkConst ``String) (mkConst ``String))
+  let importValue ← mkListLit (mkApp2 (mkConst ``Prod [Level.zero,Level.zero]) (mkConst ``String) (mkConst ``String))
     (← imports.mapM fun (name,target) => mkAppM ``Prod.mk #[mkStrLit name,mkStrLit target])
   ensureHasType expected (mkApp3 (mkConst ``ImportedFiniteJitFunction.mk)
     (mkStrLit parameter.getId.eraseMacroScopes.toString) (mkStrLit source) importValue)

@@ -566,7 +566,7 @@ theorem shapeGuard_eq_some {β : Type u} {p : Prop} {x : Option β} {y : β} :
 
 /-- `Nat.isPowerOfTwo` on a numeral, by evaluation. -/
 simproc [simp, shapes] reduceIsPowerOfTwo (Nat.isPowerOfTwo _) := fun e => do
-  let some n ← Nat.fromExpr? e.appArg! | return .continue
+  let some n ← Lean.Nat.fromExpr? e.appArg! | return .continue
   let d ← Lean.Meta.mkDecide e
   let r ← Lean.Meta.whnfD d
   if r.isConstOf ``true then

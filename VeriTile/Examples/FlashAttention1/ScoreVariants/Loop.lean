@@ -1658,7 +1658,7 @@ theorem fa1_score_loop_scoreAlibiSlidingSoftcap_correct
       repeat unfold evalOp
       simp [sVis, sCapped, sBiased, sDist, sDelta, sRaw, BlockState.setReg,
         capped, vis, Option.bind]
-      simpa [capped, biased, vis] using
+      simpa [capped, biased, vis] using!
         congrArg some
           (alibiSlidingSoftcapScoreBlock_numeric_tile_eq
             (origPid * M) window slope softcap Q K scale k hk)
@@ -2180,8 +2180,6 @@ theorem fa1_score_loop_tail_correct
         VeriTile.Triton.evalOp_ref, evalOp_expandDim_one_real,
         s4, s3, s2, s1, pExec, scoresTile, mNewExec, Tile.bop, Tile.uop,
         Tile.expandDim, NumericDType.sub, hscores]
-      change some (s3.setReg "p" .real [M, Bk] pExec) = some s4
-      rfl
     have h5 :
         stepStmt
           (Stmt.assign .real [M] "l_new"
@@ -2194,11 +2192,6 @@ theorem fa1_score_loop_tail_correct
                 (Op.ref .real [M, Bk] "p")))) s4 = some s5 := by
       simp [stepStmt, evalOp_add, evalOp_mul, evalOp_reduceSum, s5, s4, s3,
         s2, s1, lNewExec, alphaExec, pExec, lOld, Tile.bop, NumericDType.add,
-        NumericDType.mul, hl]
-      unfold evalOp
-      simp [s5, s4, s3, s2, s1, lNewExec, alphaExec, pExec, lOld, Tile.bop,
-        Tile.reduceSum, Tile.reduceSumDrop, TileShape.axisDim,
-        TileShape.eraseAxis, TileShape.insertAxisIndex, NumericDType.add,
         NumericDType.mul, hl]
     have h6 :
         stepStmt
@@ -2213,12 +2206,6 @@ theorem fa1_score_loop_tail_correct
       simp [stepStmt, evalOp_add, evalOp_mul, evalOp_dot, s6, s5, s4, s3,
         s2, s1, oNewExec, alphaExec, pExec, oOld, Tile.bop, Tile.dot,
         Tile.expandDim, NumericDType.add, NumericDType.mul, ho, hvReg]
-      unfold evalOp
-      simp [VeriTile.Triton.evalOp_expandDim, VeriTile.Triton.evalOp_expandDim_ref,
-        VeriTile.Triton.evalOp_ref, evalOp_expandDim_one_real,
-        s6, s5, s4, s3, s2, s1, oNewExec, alphaExec, pExec, oOld,
-        Tile.bop, Tile.uop, Tile.dot, Tile.expandDim, NumericDType.add,
-        NumericDType.mul, Option.bind, ho, hvReg]
     have h7 :
         stepStmt
           (Stmt.assign .real [M] "m_i"
@@ -2577,9 +2564,6 @@ theorem fa1_score_preLoop_correct
   refine ⟨s0, ?_, ?_⟩
   · simp [fa1ScorePreLoop, stepStmts, stepStmt, evalOp, Tile.bop, Tile.expandDim,
       NumericDType.add, NumericDType.mul, Option.bind, TileShape.dropInsertedIndex, Tile.vec, Tile.ofReal, qPtrs, qLoaded, s0]
-    unfold evalOp
-    simp [fa1ScorePreLoop, stepStmts, stepStmt, Tile.bop, NumericDType.add,
-      NumericDType.mul, Option.bind, Tile.vec, Tile.ofReal, qPtrs, qLoaded, s0]
   · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · simp [s0]
     · simp [s0]

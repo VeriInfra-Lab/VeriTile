@@ -143,7 +143,7 @@ theorem source_cell_left (M : Algebra Nat) (s : State Nat) (initial : (io M).Raw
   subst t
   have bound := (io M).toMemoryIO.patchOutputs_read (vals M) (unique M)
     ((io M).toMemoryIO.updateOutput initial (key M 0) n) s (key M 0) trivial
-  rw [MemoryIO.updateOutput_same] at bound
+  erw [MemoryIO.updateOutput_same] at bound
   change (final M event _).mem "left" 0 = _
   rw [final_left]
   change ((io M).currentState (vals M) s initial (key M 0) n).mem "left" 0 = _ at bound
@@ -161,7 +161,7 @@ theorem source_cell_right (M : Algebra Nat) (s : State Nat) (initial : (io M).Ra
   subst t
   have bound := (io M).toMemoryIO.patchOutputs_read (vals M) (unique M)
     ((io M).toMemoryIO.updateOutput initial (key M 1) n) s (key M 1) trivial
-  rw [MemoryIO.updateOutput_same] at bound
+  erw [MemoryIO.updateOutput_same] at bound
   change (final M event _).mem "right" 0 = _
   rw [final_right]
   change ((io M).currentState (vals M) s initial (key M 1) n).mem "right" 0 = _ at bound

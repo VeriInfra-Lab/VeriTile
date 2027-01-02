@@ -31,7 +31,7 @@ and statement-surface checks pass. Existing linter warnings may still appear.
 
 ### Build targets
 
-- **Lean toolchain**: `v4.29.0`. Pinned in
+- **Lean toolchain**: `v4.37.1`. Pinned in
   [`lean-toolchain`](https://github.com/VeriInfra-Lab/VeriTile/blob/main/lean-toolchain).
 - **Routine build**: `lake build` from the repo root (the default `VeriTile` target).
 - **Full build**: `lake build VeriTile VeriTileFull`, including the GeLU analysis and library trust report.

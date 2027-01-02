@@ -155,7 +155,7 @@ theorem kind_string (op a b) : (PyExpr.binary op a b).kind = .string ↔ a.kind 
   · have : (a.kind == .string || b.kind == .string) = true := by simpa using h
     simp [this, h]
   · have : (a.kind == .string || b.kind == .string) = false := by simpa using h
-    rw [this]; simp only [h, iff_false, Bool.false_eq_true, if_false]; split_ifs <;> simp
+    rw [this]; simp only [h, iff_false, Bool.false_eq_true, ite_false]; split_ifs <;> simp
 
 theorem kind_float (op a b) : (PyExpr.binary op a b).kind = .float ↔
     ¬ (a.kind = .string ∨ b.kind = .string) ∧ (op = .truediv ∨ a.kind = .float ∨ b.kind = .float) := by
@@ -164,12 +164,12 @@ theorem kind_float (op a b) : (PyExpr.binary op a b).kind = .float ↔
   · have : (a.kind == .string || b.kind == .string) = true := by simpa using h
     simp [this, h]
   · have : (a.kind == .string || b.kind == .string) = false := by simpa using h
-    rw [this]; simp only [h, not_false_eq_true, true_and, Bool.false_eq_true, if_false]
+    rw [this]; simp only [h, not_false_eq_true, true_and, Bool.false_eq_true, ite_false]
     by_cases h' : op = .truediv ∨ a.kind = .float ∨ b.kind = .float
     · have : (op == .truediv || a.kind == .float || b.kind == .float) = true := by simpa [or_assoc] using h'
       simp [this, h']
     · have : (op == .truediv || a.kind == .float || b.kind == .float) = false := by simpa [or_assoc, and_assoc] using h'
-      rw [this]; simp only [h', iff_false, Bool.false_eq_true, if_false]; split_ifs <;> simp
+      rw [this]; simp only [h', iff_false, Bool.false_eq_true, ite_false]; split_ifs <;> simp
 
 /-- An integer has the same value as a float. -/
 theorem real_int (v : Env R) (e : PyExpr) (h : e.kind ≠ .float) (h' : e.kind ≠ .string) : Eval.real v e = (Eval.int v e : R) := by
@@ -179,13 +179,13 @@ theorem real_int (v : Env R) (e : PyExpr) (h : e.kind ≠ .float) (h' : e.kind �
   | neg a =>
       have : a.kind ≠ .float := fun h' => h (by simp [PyExpr.kind, h'])
       simp [Eval.real, Eval.int, this]
-  | extremum l a b => simp only [PyExpr.kind] at h; simp only [Eval.real, Eval.int, h, if_false]
+  | extremum l a b => simp only [PyExpr.kind] at h; simp only [Eval.real, Eval.int, h, ite_false]
   | binary op a b =>
       rw [Ne, kind_string] at h'
       rw [Ne, kind_float] at h
       have h := fun q => h ⟨h', q⟩
       simp only [Eval.real, Eval.int]
-      rw [if_neg fun q => h q]
+      rw [ite_eq_right fun q => h q]
   | _ => simp [Eval.real, Eval.int]
 
 /-- The number `n` stands for `i` in `e'`. -/
@@ -204,7 +204,7 @@ theorem replace_eval (v : Env R) (i : Lean.Name) (e : PyExpr) (he : e.kind ≠ .
         refine ⟨?_, ?_, ?_, ?_, ?_⟩
         · cases k <;> simp [replace, Eval.int, Env.bind, Eval.constInt]
         · cases k <;> simp [replace, Eval.real, Env.bind, Eval.constInt, Eval.constReal, hr]
-        · cases k <;> simp only [replace, if_true] <;> first | exact hs' | rfl | simp [Eval.string, Env.bind]
+        · cases k <;> simp only [replace, ite_true] <;> first | exact hs' | rfl | simp [Eval.string, Env.bind]
         · cases k <;> simp [replace, PyExpr.kind, he]
         · cases k <;> simp [replace, PyExpr.kind, hs]
       · cases k <;> simp [replace, h, Eval.int, Eval.real, Eval.string, Env.bind]

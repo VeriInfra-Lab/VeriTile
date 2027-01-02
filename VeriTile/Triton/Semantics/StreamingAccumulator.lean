@@ -285,7 +285,7 @@ theorem mPartial_negInf_or_fin {M D : Nat} {Bk : Nat}
   | zero => exact Or.inl rfl
   | succ k ih =>
       by_cases hk : k + 1 ≤ numKVBlocks
-      · simp only [mPartial, dif_pos hk]
+      · simp only [mPartial, dite_eq_left hk]
         by_cases hBk : (Finset.univ : Finset (Fin Bk)).Nonempty
         · rw [← Finset.sup'_eq_sup hBk, Ext.sup'_coe]
           rcases ih with h | ⟨r, h⟩
@@ -294,7 +294,7 @@ theorem mPartial_negInf_or_fin {M D : Nat} {Bk : Nat}
         · rw [Finset.not_nonempty_iff_eq_empty.mp hBk, Finset.sup_empty, Ext.bot_eq,
             Ext.max_nan_right]
           exact ih
-      · simp only [mPartial, dif_neg hk]
+      · simp only [mPartial, dite_eq_right hk]
         exact ih
 
 /-- A running max that is not the `-∞` seed is a real number. -/
@@ -688,6 +688,7 @@ theorem scaled_data_eq {M D Bk N : Nat}
   congr 1
   ring
 
+set_option maxHeartbeats 800000 in
 /-- `softmaxRow` of `scaled` evaluates per-cell as
 `some(exp(scaledScore) / Σ_j' exp(scaledScore))`. -/
 theorem softmaxRow_scaled_data_eq {M D Bk N : Nat}
@@ -765,6 +766,7 @@ theorem scaled_data_eq' {M D S : Nat}
   congr 1
   ring
 
+set_option maxHeartbeats 800000 in
 /-- Shape-polymorphic version of `softmaxRow_scaled_data_eq`. -/
 theorem softmaxRow_scaled_data_eq' {M D S : Nat}
     (Q : TileIndex [M, D] → ℝ) (K : TileIndex [S, D] → ℝ)
@@ -875,15 +877,7 @@ theorem block_mBlock_data_eq {M D Bk N : Nat} (hBk : 0 < Bk)
   simp [Tile.reduceMaxDrop, TileShape.axisDim, TileShape.eraseAxis,
     TileShape.insertAxisIndex, hBk, Tile.ofReal]
   funext idx
-  change (((Finset.univ : Finset (Fin Bk)).sup'
-      (by exact ⟨⟨0, hBk⟩, Finset.mem_univ _⟩)
-      (fun j => scaledScore Q K scale idx.1
-        (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j)) : ℝ) : Ext) =
-    (Finset.univ : Finset (Fin Bk)).sup
-      (fun j => ((scaledScore Q K scale idx.1
-        (blockIndex Bk N n (Nat.succ_le_iff.mpr hn) j) : ℝ) : Ext))
-  rw [← Ext.sup'_coe]
-  rw [Finset.sup'_eq_sup]
+  exact Finset.sup'_eq_sup _ _
 
 /-- Data form of the loop-local unnormalized probabilities
 `p = exp(scores - m_new[:, None])`. -/
@@ -944,7 +938,6 @@ theorem block_p_rowSum_eq {M D Bk N : Nat}
   unfold Tile.reduceSum
   simp [Tile.reduceSumDrop, TileShape.axisDim, TileShape.eraseAxis,
     TileShape.insertAxisIndex, Tile.ofReal]
-  rfl
 
 /-- Dotting the current probability block with the current V block gives the
 block contribution used by `oPartial_succ_of_lt`. -/

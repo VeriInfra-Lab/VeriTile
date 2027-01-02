@@ -343,14 +343,14 @@ theorem stepWhileAux_succ (cond : Op .bool []) (body : List Stmt) :
           simp only [hc] at h ⊢
           split at h
           · rename_i hb
-            rw [if_pos hb]
+            rw [ite_eq_left hb]
             cases hs : stepStmts body s with
             | none => simp [hs] at h
             | some mid =>
                 simp only [hs] at h ⊢
                 exact stepWhileAux_succ cond body n mid s' h
           · rename_i hb
-            rw [if_neg hb]
+            rw [ite_eq_right hb]
             exact h
 
 /-- A `while` loop ends in `s'` exactly when it does so within some number of

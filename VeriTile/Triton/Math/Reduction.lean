@@ -13,7 +13,7 @@ below — pure ℝ math, shared (via `open TiledReduction.WelfordRec`) by the
 `bench/examples` Welford/LayerNorm showcases.
 -/
 
-import Mathlib.Data.Real.Basic
+import Mathlib.Basic.Real.Basic
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import Mathlib.Algebra.BigOperators.Field
 import Mathlib.Algebra.BigOperators.Fin

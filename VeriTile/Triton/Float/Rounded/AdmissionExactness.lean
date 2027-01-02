@@ -92,7 +92,7 @@ private theorem inverse_rounded (r : Rounding) (h : Admits r) (plans : Plans)
   change r.apply none (some .fp32) .real ((.fin a : Ext).mul
     (r.apply (some .divFull) (some .fp32) .real ((q32 r 1).div (.fin a)))) = q32 r 1 at law
   rw [he] at law
-  simp only [Ext.div, ha', if_false, Rounding.apply] at law
+  simp only [Ext.div, ha', ite_false, Rounding.apply] at law
   cases eq : d32 r (e/a) with
   | fin b => exact ⟨b,rfl,by simpa [eq, Ext.mul,Rounding.apply] using law⟩
   | posInf | negInf =>
@@ -302,6 +302,7 @@ private def witnessPlans : Plans where
   dots := fun k => .fusedChain (List.finRange k) (List.Perm.refl _)
   scans := fun n => FP.Equational.ReductionPlan.withSeed n
 
+set_option maxRecDepth 4096 in
 /-- The admitted table in this model forces the entire tagged fp32 real
 arithmetic grid to contain every real, not just machine-representable values.
 The proof uses no bound on the input of the conclusion. -/

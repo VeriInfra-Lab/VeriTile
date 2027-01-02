@@ -19,13 +19,13 @@ theorem loop_backend_congruence (A B : Algebra α)
       have next := ih (cur+1) less
       constructor
       · rw [loop,loop]
-        simp only [inside,if_true,runs]
+        simp only [inside,ite_true,runs]
         cases h : run B code (initial.setReg idx .nat [] (fun _=>cur)) with
         | none => rfl
         | some t => exact (next t).1
       · intro bounds
         rw [loopSafe_unfold,loopSafe_unfold]
-        simp only [inside,if_true,runs,safe]
+        simp only [inside,ite_true,runs,safe]
         cases h : run B code (initial.setReg idx .nat [] (fun _=>cur)) with
         | none => rfl
         | some t => exact and_congr Iff.rfl ((next t).2 bounds)

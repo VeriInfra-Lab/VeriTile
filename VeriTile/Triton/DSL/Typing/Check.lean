@@ -295,11 +295,11 @@ private structure Accepted extends Checked where
   /-- What the constants must satisfy. It stays an expression, as its syntax belongs to one elaboration. -/
   condition : Option Checked.KernelTest := none
 
-private def Accepted.write (accepted : Accepted) (given : Array (TSyntax `tritonStmt)) : TermElabM Checked := do
+private def Accepted.write (accepted : Accepted) (original : Array (TSyntax `tritonStmt)) : TermElabM Checked := do
   let some condition := accepted.condition | return accepted.toChecked
   let test ← exprToSyntax (← condition.term)
   let required ← `(tritonStmt| tl.__required($(($test : Bool))))
-  return { accepted.toChecked with statements := some (#[required] ++ accepted.statements.getD given) }
+  return { accepted.toChecked with statements := some (#[required] ++ accepted.statements.getD original) }
 
 /-- All that `checkKernel` knows of a kernel. -/
 private structure Given where

@@ -963,7 +963,7 @@ private def toU (io : MetaMasked2DKernelIO₂ₓ₃) : UKernelIO where
     | ⟨0, _⟩ => io.out1
     | ⟨1, _⟩ => io.out2
     | _ => io.out3
-  obuf_mem := fun o => by fin_cases o <;> simp
+  obuf_mem := fun o => by split <;> simp
   sarity := fun t => t.elim0
   sbuf := fun t => t.elim0
   iwin := fun i vals p₀ p₁ _ => match i with
@@ -1979,7 +1979,7 @@ theorem ImplementsR.intro (io : MetaMasked2DKernelIO₁ₓ₂) {R : MachineModel
               · intro hoj
                 exact hn2 j hj (by rw [hoeq, hoj])
             · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end MetaMasked2DKernelIO₁ₓ₂
 

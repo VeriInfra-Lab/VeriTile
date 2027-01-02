@@ -95,10 +95,6 @@ theorem fa1_preLoop_correct_strided_boundary
   · simp [fa1PreLoopStridedBoundary, stepStmts, stepStmt, evalOp,
       Tile.bop, Tile.cop, Tile.expandDim, NumericDType.add, NumericDType.mul,
       ComparableDType.lt, Option.bind, TileShape.dropInsertedIndex, Tile.vec, Tile.ofReal, qPtrs, qMask, qLoaded, qBase, s0]
-    unfold evalOp
-    simp [Tile.bop, Tile.cop, Tile.expandDim, NumericDType.add, NumericDType.mul,
-      ComparableDType.lt, Option.bind, TileShape.dropInsertedIndex, Tile.vec, Tile.ofReal,
-      qPtrs, qMask, qLoaded, qBase, s0]
   · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · simp [s0]
     · simp [s0]
@@ -222,10 +218,6 @@ theorem fa1_preLoop_correct_strided_boundaryD
   refine ⟨s0, ?_, ?_⟩
   · simp [fa1PreLoopStridedBoundaryD, stepStmts, stepStmt, evalOp,
       Tile.bop, Tile.cop, Tile.expandDim, NumericDType.add, NumericDType.mul,
-      ComparableDType.lt, Option.bind, TileShape.dropInsertedIndex, Tile.vec, Tile.ofReal,
-      qPtrs, qSeqMask, qDMask, qMask, qLoaded, qBase, s0]
-    unfold evalOp
-    simp [Tile.bop, Tile.cop, Tile.expandDim, NumericDType.add, NumericDType.mul,
       ComparableDType.lt, Option.bind, TileShape.dropInsertedIndex, Tile.vec, Tile.ofReal,
       qPtrs, qSeqMask, qDMask, qMask, qLoaded, qBase, s0]
   · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -408,10 +400,6 @@ theorem fa1_postLoop_correct_strided_boundary_raw
         Tile.bop, Tile.cop, Tile.expandDim, NumericDType.add, NumericDType.mul,
         NumericDType.div, ComparableDType.lt, Option.bind,
         TileShape.dropInsertedIndex]
-  unfold evalOp
-  simp [hL, hoffs_m, hoffs_d, hl, ho, ho_base, Tile.bop, Tile.cop, Tile.expandDim,
-    NumericDType.add, NumericDType.mul, NumericDType.div, ComparableDType.lt, Option.bind,
-    TileShape.dropInsertedIndex]
   rw [show batch * sOB + headIdx * sOH + qb * M * sOM
         + idx.1.val * sOM + idx.2.1.val * sOD =
       batch * sOB + headIdx * sOH
@@ -473,10 +461,6 @@ theorem fa1_postLoop_correct_strided_causal_boundary_raw
         Tile.bop, Tile.cop, Tile.expandDim, NumericDType.add, NumericDType.mul,
         NumericDType.div, ComparableDType.lt, Option.bind,
         TileShape.dropInsertedIndex]
-  unfold evalOp
-  simp [hL, hoffs_m, hoffs_d, hl, ho, ho_base, Tile.bop, Tile.cop, Tile.expandDim,
-    NumericDType.add, NumericDType.mul, NumericDType.div, ComparableDType.lt, Option.bind,
-    TileShape.dropInsertedIndex]
   rw [show batch * sOB + headIdx * sOH + qb * M * sOM
         + idx.1.val * sOM + idx.2.1.val * sOD =
       batch * sOB + headIdx * sOH
@@ -559,10 +543,6 @@ theorem fa1_postLoop_correct_strided_boundaryD_raw
         Tile.bop, Tile.cop, Tile.expandDim, NumericDType.add, NumericDType.mul,
         NumericDType.div, ComparableDType.lt, Option.bind,
         TileShape.dropInsertedIndex]
-  unfold evalOp
-  simp [hL, hoffs_m, hoffs_d, hl, ho, ho_base, Tile.bop, Tile.cop, Tile.expandDim,
-    NumericDType.add, NumericDType.mul, NumericDType.div, ComparableDType.lt, Option.bind,
-    TileShape.dropInsertedIndex]
   rw [show batch * sOB + headIdx * sOH + qb * M * sOM
         + idx.1.val * sOM + idx.2.1.val * sOD =
       batch * sOB + headIdx * sOH
@@ -644,10 +624,6 @@ theorem fa1_postLoop_correct_strided_causal_boundaryD_raw
         Tile.bop, Tile.cop, Tile.expandDim, NumericDType.add, NumericDType.mul,
         NumericDType.div, ComparableDType.lt, Option.bind,
         TileShape.dropInsertedIndex]
-  unfold evalOp
-  simp [hL, hoffs_m, hoffs_d, hl, ho, ho_base, Tile.bop, Tile.cop, Tile.expandDim,
-    NumericDType.add, NumericDType.mul, NumericDType.div, ComparableDType.lt, Option.bind,
-    TileShape.dropInsertedIndex]
   rw [show batch * sOB + headIdx * sOH + qb * M * sOM
         + idx.1.val * sOM + idx.2.1.val * sOD =
       batch * sOB + headIdx * sOH

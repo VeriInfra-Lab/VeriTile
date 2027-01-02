@@ -247,7 +247,7 @@ theorem causalBlockDS_option_eq {M D Bk numKVBlocks : Nat}
         Q K V dO LSE scale i
         (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
           (by have := block.isLt; omega) jLocal)) := by
-  simpa [StreamingAccumulator.blockIndex] using
+  simpa only [decide_eq_true_eq] using!
     maskedDS_option_eq (M := M) (S := Bk * numKVBlocks) (D := D)
       (fun (i : Fin M) (j : Fin (Bk * numKVBlocks)) => decide (j.val ≤ i.val))
       Q K V dO LSE scale i
@@ -1359,7 +1359,7 @@ theorem dV_block_kernel_prop_sum_some_eq_attentionBackwardRealCausal_unscaled
             Q K LSE scale i
             (StreamingAccumulator.blockIndex Bk numKVBlocks block.val
               (by have := block.isLt; omega) idx.1)) := by
-      simpa [StreamingAccumulator.blockIndex] using
+      simpa only [decide_eq_true_eq] using!
         maskedProbability_exp_eq
           (fun (i : Fin M) (j : Fin (Bk * numKVBlocks)) => decide (j.val ≤ i.val))
           Q K LSE scale i

@@ -4,7 +4,7 @@ VeriTile.Triton.Core.FloatValue
 The floating value of the core semantics: a real number, an infinity or NaN.
 -/
 
-import Mathlib.Data.Real.Basic
+import Mathlib.Basic.Real.Basic
 import Mathlib.Order.WithBot
 import Mathlib.Data.Finset.Lattice.Fold
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic

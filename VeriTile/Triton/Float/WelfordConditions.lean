@@ -349,7 +349,7 @@ def iterations (M : Algebra α) (xs : Nat → α) (empty : ReductionTree 0)
   constructor
   · rintro ⟨hi, hs⟩
     refine ⟨hi, fun i hpos hn => ?_⟩
-    simpa only [if_pos hpos, varianceAppend_holds] using hs ⟨i, hn⟩
+    simpa only [ite_eq_left hpos, varianceAppend_holds] using hs ⟨i, hn⟩
   · intro h
     refine ⟨h.initial, fun i => ?_⟩
     split

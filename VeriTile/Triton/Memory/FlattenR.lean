@@ -1468,13 +1468,13 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           by_contra hnr
                           rw [hcov _ hnr] at hbound
                           exact absurd hbound (Nat.not_lt_zero _)
-                        simp only [hact, if_true]
+                        simp only [hact, ite_true]
                         rw [show A.base (Region.cast r) + offs.data i
                             = A.addr (Region.cast r) (offs.data i) from rfl]
                         rw [A.flattenState_readMemValue hd s hreg hbound d hdt,
                           A.trCarrier_data hdt.1 hdt.2]
                       · simp only [Bool.not_eq_true] at hact
-                        simp only [hact, Bool.false_eq_true, if_false]
+                        simp only [hact, Bool.false_eq_true, ite_false]
                         exact A.flattenState_unspecifiedValue hu hdt (Region.cast r) rfl
           | maskOther m other =>
               simp only [Op.SafeAtR] at hms
@@ -1528,14 +1528,14 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                               by_contra hnr
                               rw [hcov _ hnr] at hbound
                               exact absurd hbound (Nat.not_lt_zero _)
-                            simp only [hact, if_true]
+                            simp only [hact, ite_true]
                             rw [show A.base (Region.cast r) + offs.data i
                                 = A.addr (Region.cast r) (offs.data i) from rfl]
                             rw [A.flattenState_readMemValue hd s hreg hbound
                                 d hdt,
                               A.trCarrier_data hdt.1 hdt.2]
                           · simp only [Bool.not_eq_true] at hact
-                            simp only [hact, Bool.false_eq_true, if_false]
+                            simp only [hact, Bool.false_eq_true, ite_false]
                             rw [A.trCarrier_data hdt.1 hdt.2]
       | ptr p =>
           cases mask with
@@ -1558,7 +1558,7 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                   have hv : ps.ptrLanesValid (fun _ => true) = true :=
                     (Tile.ptrLanesValid_iff _ _).2 fun i _ => (haddr ps hps i trivial).1
                   simp only [Option.bind_eq_bind, Option.bind_some, hv,
-                    A.ptrLanesValid_trTile ps _ hv, if_true, Option.map_some]
+                    A.ptrLanesValid_trTile ps _ hv, ite_true, Option.map_some]
                   refine congrArg some (Tile.ext fun i => ?_)
                   simp only [reduceIte, FlatAlloc.trTile, Region.cast_cast, Region.cast_self]
                   have hbound : (ps.data i).2.toNat < A.extent (ps.data i).1 :=
@@ -1604,7 +1604,7 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                         (Tile.ptrLanesValid_iff _ _).2 fun i hi =>
                           (haddr ps hps i ⟨ms, hm, hi⟩).1
                       simp only [Option.bind_eq_bind, Option.bind_some, hv,
-                        A.ptrLanesValid_trTile ps _ hv, if_true, Option.map_some]
+                        A.ptrLanesValid_trTile ps _ hv, ite_true, Option.map_some]
                       refine congrArg some (Tile.ext fun i => ?_)
                       simp only [reduceIte, FlatAlloc.trTile, Region.cast_cast, Region.cast_self]
                       by_cases hact : ms.data i = true
@@ -1614,7 +1614,7 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           by_contra hnr
                           rw [hcov _ hnr] at hbound
                           exact absurd hbound (Nat.not_lt_zero _)
-                        simp only [hact, if_true]
+                        simp only [hact, ite_true]
                         show (A.flattenState s).readMemValue d ((A.trTile ps).data i).1
                             ((A.trTile ps).data i).2.toNat
                           = A.trCarrier d (s.readMemValue d (ps.data i).1 (ps.data i).2.toNat)
@@ -1623,7 +1623,7 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           A.flattenState_readMemValue hd s hreg hbound d hdt,
                           A.trCarrier_data hdt.1 hdt.2]
                       · simp only [Bool.not_eq_true] at hact
-                        simp only [hact, Bool.false_eq_true, if_false]
+                        simp only [hact, Bool.false_eq_true, ite_false]
                         exact A.flattenState_unspecifiedValue hu hdt (ps.data i).1 rfl
           | maskOther m other =>
               simp only [Op.SafeAtR] at hms
@@ -1665,7 +1665,7 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                             (Tile.ptrLanesValid_iff _ _).2 fun i hi =>
                               (haddr ps hps i ⟨ms, hm, hi⟩).1
                           simp only [Option.bind_eq_bind, Option.bind_some, hv,
-                            A.ptrLanesValid_trTile ps _ hv, if_true, Option.map_some]
+                            A.ptrLanesValid_trTile ps _ hv, ite_true, Option.map_some]
                           refine congrArg some (Tile.ext fun i => ?_)
                           simp only [reduceIte, FlatAlloc.trTile, Region.cast_cast, Region.cast_self]
                           by_cases hact : ms.data i = true
@@ -1676,7 +1676,7 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                               by_contra hnr
                               rw [hcov _ hnr] at hbound
                               exact absurd hbound (Nat.not_lt_zero _)
-                            simp only [hact, if_true]
+                            simp only [hact, ite_true]
                             show (A.flattenState s).readMemValue d ((A.trTile ps).data i).1
                                 ((A.trTile ps).data i).2.toNat
                               = A.trCarrier d (s.readMemValue d (ps.data i).1 (ps.data i).2.toNat)
@@ -1686,7 +1686,7 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                                 d hdt,
                               A.trCarrier_data hdt.1 hdt.2]
                           · simp only [Bool.not_eq_true] at hact
-                            simp only [hact, Bool.false_eq_true, if_false]
+                            simp only [hact, Bool.false_eq_true, ite_false]
                             rw [A.trCarrier_data hdt.1 hdt.2]
       | blockPtr p bc =>
           cases mask with
@@ -1708,10 +1708,10 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                     (Tile.blockLanesValid_iff _ _ _).2 fun i hi hb => (haddr ps hps i trivial hb).1
                   simp only [FlatAlloc.flattenAccess, FlatAlloc.flattenMask,
                     evalOpR, IHp, hps, Option.map_some, hv,
-                    A.blockLanesValid_trTile ps _ _ hv, if_true, Option.bind_some, Option.bind_eq_bind]
+                    A.blockLanesValid_trTile ps _ _ hv, ite_true, Option.bind_some, Option.bind_eq_bind]
                   refine congrArg some (Tile.ext fun i => ?_)
                   simp only [reduceIte, FlatAlloc.trTile, Region.cast_cast, Region.cast_self]
-                  rw [A.trCarrier_blockPtr_region, A.trCarrier_blockPtr_inBounds]
+                  simp only [A.trCarrier_blockPtr_region, A.trCarrier_blockPtr_inBounds]
                   by_cases hib : (ps.data i).inBounds
                       (TileShape.indexToList _ i) bc = true
                   · have hbound := haddr ps hps i trivial hib
@@ -1720,12 +1720,12 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                       have hb2 := hbound.2
                       rw [hcov _ hnr] at hb2
                       exact absurd hb2 (Nat.not_lt_zero _)
-                    simp only [hib, if_true]
+                    simp only [hib, ite_true]
                     rw [A.trCarrier_blockPtr_address_toNat _ _ hbound.1]
                     rw [A.flattenState_readMemValue hd s hreg hbound.2 d hdt,
                       A.trCarrier_data hdt.1 hdt.2]
                   · simp only [Bool.not_eq_true] at hib
-                    simp only [hib, Bool.false_eq_true, if_false]
+                    simp only [hib, Bool.false_eq_true, ite_false]
                     exact A.flattenState_paddingValue hu hdt padding _
                       (A.trCarrier_blockPtr_address _ _)
           | mask m =>
@@ -1756,12 +1756,12 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                         (Tile.blockLanesValid_iff _ _ _).2 fun i hi hb => (haddr ps hps i ⟨ms, hm, hi⟩ hb).1
                       simp only [FlatAlloc.flattenAccess, FlatAlloc.flattenMask,
                         evalOpR, IHp, hps, IHm, hm, Option.map_some, hv,
-                        A.blockLanesValid_trTile ps _ _ hv, if_true, Option.bind_some, Option.bind_eq_bind]
+                        A.blockLanesValid_trTile ps _ _ hv, ite_true, Option.bind_some, Option.bind_eq_bind]
                       refine congrArg some (Tile.ext fun i => ?_)
                       simp only [reduceIte, FlatAlloc.trTile, Region.cast_cast, Region.cast_self]
-                      rw [A.trCarrier_blockPtr_region, A.trCarrier_blockPtr_inBounds]
+                      simp only [A.trCarrier_blockPtr_region, A.trCarrier_blockPtr_inBounds]
                       by_cases hact : ms.data i = true
-                      · simp only [hact, if_true]
+                      · simp only [hact, ite_true]
                         by_cases hib : (ps.data i).inBounds
                             (TileShape.indexToList _ i) bc = true
                         · have hbound := haddr ps hps i ⟨ms, hm, hact⟩ hib
@@ -1770,20 +1770,22 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                             have hb2 := hbound.2
                             rw [hcov _ hnr] at hb2
                             exact absurd hb2 (Nat.not_lt_zero _)
-                          simp only [hib, if_true]
+                          simp only [hib, ite_true]
                           rw [A.trCarrier_blockPtr_address_toNat _ _ hbound.1]
                           rw [A.flattenState_readMemValue hd s hreg hbound.2 d hdt,
                             A.trCarrier_data hdt.1 hdt.2]
                         · simp only [Bool.not_eq_true] at hib
-                          simp only [hib, Bool.false_eq_true, if_false]
+                          simp only [hib, Bool.false_eq_true, ite_false]
                           exact A.flattenState_paddingValue hu hdt padding _
                             (A.trCarrier_blockPtr_address _ _)
                       · simp only [Bool.not_eq_true] at hact
-                        simp only [hact, Bool.false_eq_true, if_false]
-                        split_ifs
-                        · exact A.flattenState_unspecifiedValue hu hdt _
+                        simp only [hact, Bool.false_eq_true, ite_false]
+                        split_ifs with hb
+                        · erw [ite_eq_left hb]
+                          exact A.flattenState_unspecifiedValue hu hdt _
                             (A.trCarrier_blockPtr_address _ _)
-                        · exact A.flattenState_paddingValue hu hdt padding _
+                        · erw [ite_eq_right hb]
+                          exact A.flattenState_paddingValue hu hdt padding _
                             (A.trCarrier_blockPtr_address _ _)
           | maskOther m other =>
               simp only [Op.SafeAtR] at hms
@@ -1823,12 +1825,12 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           simp only [FlatAlloc.flattenAccess,
                             FlatAlloc.flattenMask, evalOpR, IHp, hps, IHm, hm,
                             IHo, ho, Option.map_some, hv,
-                            A.blockLanesValid_trTile ps _ _ hv, if_true, Option.bind_some, Option.bind_eq_bind]
+                            A.blockLanesValid_trTile ps _ _ hv, ite_true, Option.bind_some, Option.bind_eq_bind]
                           refine congrArg some (Tile.ext fun i => ?_)
                           simp only [reduceIte, FlatAlloc.trTile, Region.cast_cast, Region.cast_self]
-                          rw [A.trCarrier_blockPtr_region, A.trCarrier_blockPtr_inBounds]
+                          simp only [A.trCarrier_blockPtr_region, A.trCarrier_blockPtr_inBounds]
                           by_cases hact : ms.data i = true
-                          · simp only [hact, if_true]
+                          · simp only [hact, ite_true]
                             by_cases hib : (ps.data i).inBounds
                                 (TileShape.indexToList _ i) bc = true
                             · have hbound := haddr ps hps i ⟨ms, hm, hact⟩ hib
@@ -1837,17 +1839,17 @@ theorem FlatAlloc.evalOpR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                                 have hb2 := hbound.2
                                 rw [hcov _ hnr] at hb2
                                 exact absurd hb2 (Nat.not_lt_zero _)
-                              simp only [hib, if_true]
+                              simp only [hib, ite_true]
                               rw [A.trCarrier_blockPtr_address_toNat _ _ hbound.1]
                               rw [A.flattenState_readMemValue hd s hreg hbound.2
                                   d hdt,
                                 A.trCarrier_data hdt.1 hdt.2]
                             · simp only [Bool.not_eq_true] at hib
-                              simp only [hib, Bool.false_eq_true, if_false]
+                              simp only [hib, Bool.false_eq_true, ite_false]
                               exact A.flattenState_paddingValue hu hdt padding _
                                 (A.trCarrier_blockPtr_address _ _)
                           · simp only [Bool.not_eq_true] at hact
-                            simp only [hact, Bool.false_eq_true, if_false]
+                            simp only [hact, Bool.false_eq_true, ite_false]
                             rw [A.trCarrier_data hdt.1 hdt.2]
 termination_by _ _ op => sizeOf op
 decreasing_by all_goals first | decreasing_tactic | (subst_eqs; simp; omega)
@@ -2132,19 +2134,19 @@ theorem flattenState_writeMemAsR (hd : A.Disjoint) (R : MachineModel)
     simp only [BlockState.writeMemAsR]
     by_cases hrf : r' = A.flat
     · subst hrf
-      rw [if_pos rfl, A.readFlat_update hd s hr ho]
+      rw [ite_eq_left rfl, A.readFlat_update hd s hr ho]
       by_cases heq : o' = A.addr r o
       · subst heq
-        rw [if_pos rfl, if_pos ⟨rfl, rfl⟩]
+        rw [ite_eq_left rfl, ite_eq_left ⟨rfl, rfl⟩]
         rfl
-      · rw [if_neg heq, if_neg (fun h => heq h.2)]
+      · rw [ite_eq_right heq, ite_eq_right (fun h => heq h.2)]
         show A.readFlat s o'
             = if A.flat = A.flat then A.readFlat s o' else MemCell.real 0
-        rw [if_pos rfl]
-    · rw [if_neg hrf, if_neg (fun h => hrf h.1)]
+        rw [ite_eq_left rfl]
+    · rw [ite_eq_right hrf, ite_eq_right (fun h => hrf h.1)]
       show MemCell.real 0
           = if r' = A.flat then A.readFlat s o' else MemCell.real 0
-      rw [if_neg hrf]
+      rw [ite_eq_right hrf]
 
 /-- Flattening commutes with a single in-bounds `writeMemTypedR`: narrowing
 float channels route through `flattenState_writeMemAsR`, every other channel
@@ -2197,10 +2199,10 @@ theorem flattenState_foldl_storeR (hd : A.Disjoint)
           by_contra hnr
           rw [hcov _ hnr] at hb
           exact absurd hb (Nat.not_lt_zero _)
-        rw [if_pos hj, if_pos hj,
+        rw [ite_eq_left hj, ite_eq_left hj,
           ← A.flattenState_writeMemTypedR hd R s hrj hb d (v j)]
         exact ih _ fun i hi hact => hbound i (List.mem_cons_of_mem _ hi) hact
-      · rw [if_neg hj, if_neg hj]
+      · rw [ite_eq_right hj, ite_eq_right hj]
         exact ih _ fun i hi hact => hbound i (List.mem_cons_of_mem _ hi) hact
 
 /-- The store bridge for an access through pointer values: on the lanes that
@@ -2223,9 +2225,9 @@ theorem flattenState_foldl_storeR_ptr (hd : A.Disjoint)
   refine congrArg (fun f => List.foldl f (A.flattenState s) l)
     (funext fun acc => funext fun i => ?_)
   by_cases hi : act i = true
-  · simp only [hi, if_true]
+  · simp only [hi, ite_true]
     rw [A.trTile_ptr_region, A.trTile_ptr_toNat ps i (hvalid i hi)]
-  · simp only [hi, Bool.false_eq_true, if_false]
+  · simp only [hi, Bool.false_eq_true, ite_false]
 
 /-- The rounded store bridge for an access through a block pointer. -/
 theorem flattenState_foldl_storeR_block (hd : A.Disjoint)
@@ -2258,10 +2260,10 @@ theorem flattenState_foldl_storeR_block (hd : A.Disjoint)
     (funext fun acc => funext fun i => ?_)
   rw [A.trTile_block_region, A.trTile_block_inBounds]
   by_cases hi : (act i && (ps.data i).inBounds (TileShape.indexToList sh i) bc) = true
-  · simp only [hi, if_true]
+  · simp only [hi, ite_true]
     simp only [Bool.and_eq_true] at hi
     rw [A.trTile_block_toNat ps i _ (hvalid i hi.1 hi.2)]
-  · simp only [hi, Bool.false_eq_true, if_false]
+  · simp only [hi, Bool.false_eq_true, ite_false]
 
 
 /-- Read-modify-write variant of `flattenState_foldl_store`: the written
@@ -2293,11 +2295,11 @@ theorem flattenState_foldl_rmwR (hd : A.Disjoint)
           by_contra hnr
           rw [hcov _ hnr] at hb
           exact absurd hb (Nat.not_lt_zero _)
-        rw [if_pos hj, if_pos hj, hv s j (List.mem_cons_self ..) hj,
+        rw [ite_eq_left hj, ite_eq_left hj, hv s j (List.mem_cons_self ..) hj,
           ← A.flattenState_writeMemTypedR hd R s hrj hb d (v s j)]
         exact ih _ (fun i hi hact => hbound i (List.mem_cons_of_mem _ hi) hact)
           (fun acc i hi hact => hv acc i (List.mem_cons_of_mem _ hi) hact)
-      · rw [if_neg hj, if_neg hj]
+      · rw [ite_eq_right hj, ite_eq_right hj]
         exact ih _ (fun i hi hact => hbound i (List.mem_cons_of_mem _ hi) hact)
           (fun acc i hi hact => hv acc i (List.mem_cons_of_mem _ hi) hact)
 
@@ -2338,13 +2340,13 @@ theorem flattenState_foldlM_rmwR (hd : A.Disjoint)
           by_contra hnr
           rw [hcov _ hnr] at hb
           exact absurd hb (Nat.not_lt_zero _)
-        rw [if_pos hj, if_pos hj, hv s j (List.mem_cons_self ..) hj, htr]
+        rw [ite_eq_left hj, ite_eq_left hj, hv s j (List.mem_cons_self ..) hj, htr]
         cases hfj : f (v s j) with
         | none => rfl
         | some x =>
             simp only [Option.map_some, Option.bind_some]
             rw [ih _ hb' hv', A.flattenState_writeMemTypedR hd R s hrj hb d x, htr]
-      · rw [if_neg hj, if_neg hj]
+      · rw [ite_eq_right hj, ite_eq_right hj]
         simp only [Option.bind_some]
         exact ih _ hb' hv'
 
@@ -2370,10 +2372,10 @@ private theorem foldl_guarded_writeR_undef (R : MachineModel)
   | cons j rest ih =>
       simp only [List.foldl_cons]
       by_cases hj : act j = true
-      · rw [if_pos hj, ih]
+      · rw [ite_eq_left hj, ih]
         funext rr oo
         exact BlockState.writeMemTypedR_undef ..
-      · rw [if_neg hj]
+      · rw [ite_eq_right hj]
         exact ih _
 
 /-- `foldl_guarded_writeR_undef` for the lane fold of an integer atomic. -/
@@ -2826,9 +2828,9 @@ theorem stepStmtR_undef (R : MachineModel) : ∀ (st : Stmt) (s s' : BlockState)
           replace h : (if vc.data PUnit.unit = true then stepStmtsR R body s
               else some s) = some s' := h
           by_cases hb : vc.data PUnit.unit = true
-          · rw [if_pos hb] at h
+          · rw [ite_eq_left hb] at h
             exact stepStmtsR_undef R body s s' hok.2 h
-          · rw [if_neg hb] at h
+          · rw [ite_eq_right hb] at h
             obtain rfl := Option.some_inj.mp h
             rfl
   | .ifThenElse c tb eb, s, s', hok, h => by
@@ -2841,9 +2843,9 @@ theorem stepStmtR_undef (R : MachineModel) : ∀ (st : Stmt) (s s' : BlockState)
           replace h : (if vc.data PUnit.unit = true then stepStmtsR R tb s
               else stepStmtsR R eb s) = some s' := h
           by_cases hb : vc.data PUnit.unit = true
-          · rw [if_pos hb] at h
+          · rw [ite_eq_left hb] at h
             exact stepStmtsR_undef R tb s s' hok.2.1 h
-          · rw [if_neg hb] at h
+          · rw [ite_eq_right hb] at h
             exact stepStmtsR_undef R eb s s' hok.2.2 h
   termination_by st _ _ _ _ => (sizeOf st, 0)
   decreasing_by
@@ -2879,6 +2881,7 @@ theorem stepForLoopAuxR_undef (R : MachineModel) : ∀ (idx : RegName) (start n 
     stepForLoopAuxR R idx start n body s = some s' → s'.undef = s.undef
   | idx, start, n, body, s, s', hok, h => by
       rw [stepForLoopAuxR] at h
+      dsimp only at h
       split at h
       · cases h1 : stepStmtsR R body (s.setReg idx .nat [] (Tile.scalar start)) with
         | none => rw [h1] at h; exact absurd h (by simp)
@@ -2900,6 +2903,7 @@ theorem stepForRangeAuxR_undef (R : MachineModel) : ∀ (idx : RegName) (cur sto
     stepForRangeAuxR R idx cur stop step body s = some s' → s'.undef = s.undef
   | idx, cur, stop, step, body, s, s', hok, h => by
       rw [stepForRangeAuxR] at h
+      dsimp only at h
       split at h
       · cases h
       · split at h
@@ -2924,6 +2928,7 @@ theorem stepForRangeIntAuxR_undef (R : MachineModel) : ∀ (idx : RegName) (cur 
     stepForRangeIntAuxR R idx cur stop step body s = some s' → s'.undef = s.undef
   | idx, cur, stop, step, body, s, s', hok, h => by
       rw [stepForRangeIntAuxR] at h
+      dsimp only at h
       split at h
       · cases h
       · split at h
@@ -2949,6 +2954,7 @@ theorem stepWhileAuxR_undef (R : MachineModel) (c : Op .bool []) (body : List St
   | 0 => simp [stepWhileAuxR] at h
   | n + 1 =>
       rw [stepWhileAuxR] at h
+      dsimp only at h
       split at h
       · cases h
       · split at h
@@ -3015,7 +3021,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
               (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (Region.cast r) (offs.data i))) (values.data i))
               (fun i _ _ => haddr offs hoffs i trivial)
               (fun acc i _ _ => by
-                simp only []
                 have hb2 := haddr offs hoffs i trivial
                 have hr2 : (Region.cast r : RegionName) ∈ A.regions := by
                   by_contra hnr
@@ -3048,7 +3053,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
               (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).1 (ps.data i).2.toNat)) (values.data i))
               (fun i _ _ => (haddr ps hps i trivial).2)
               (fun acc i _ _ => by
-                simp only []
                 have hb2 := (haddr ps hps i trivial).2
                 have hr2 : (ps.data i).1 ∈ A.regions := by
                   by_contra hnr
@@ -3059,8 +3063,8 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                   A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
             have hval : ps.ptrLanesValid (fun _ => true) = true :=
               (Tile.ptrLanesValid_iff _ _).2 (fun i _ => (haddr ps hps i trivial).1)
-            refine Eq.trans (if_pos (A.ptrLanesValid_trTile ps _ hval)) ?_
-            refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+            refine Eq.trans (ite_eq_left (A.ptrLanesValid_trTile ps _ hval)) ?_
+            refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
             refine Eq.trans ?_ hfold.symm
             refine congrArg (fun f => List.foldlM f _ _) (funext fun acc => funext fun i => ?_)
             dsimp only
@@ -3093,7 +3097,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                 simp only [Bool.and_eq_true] at hact
                 exact (haddr ps hps i trivial hact.2).2)
               (fun acc i _ hact => by
-                simp only []
                 simp only [Bool.and_eq_true] at hact
                 have hb2 := (haddr ps hps i trivial hact.2).2
                 have hr2 : (ps.data i).region ∈ A.regions := by
@@ -3105,8 +3108,8 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                   A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
             have hval : ps.blockLanesValid bc (fun _ => true) = true :=
               (Tile.blockLanesValid_iff _ _ _).2 fun i hi hb => (haddr ps hps i trivial hb).1
-            refine Eq.trans (if_pos (A.blockLanesValid_trTile ps _ _ hval)) ?_
-            refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+            refine Eq.trans (ite_eq_left (A.blockLanesValid_trTile ps _ _ hval)) ?_
+            refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
             refine Eq.trans ?_ hfold.symm
             refine congrArg (fun f => List.foldlM f _ _) (funext fun acc => funext fun i => ?_)
             dsimp only
@@ -3150,7 +3153,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                   (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (Region.cast r) (offs.data i))) (values.data i))
                   (fun i _ hact => haddr offs hoffs i ⟨ms, hm, hact⟩)
                   (fun acc i _ hact => by
-                    simp only []
                     have hb2 := haddr offs hoffs i ⟨ms, hm, hact⟩
                     have hr2 : (Region.cast r : RegionName) ∈ A.regions := by
                       by_contra hnr
@@ -3190,7 +3192,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                   (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).1 (ps.data i).2.toNat)) (values.data i))
                   (fun i _ hact => (haddr ps hps i ⟨ms, hm, hact⟩).2)
                   (fun acc i _ hact => by
-                    simp only []
                     have hb2 := (haddr ps hps i ⟨ms, hm, hact⟩).2
                     have hr2 : (ps.data i).1 ∈ A.regions := by
                       by_contra hnr
@@ -3201,8 +3202,8 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                       A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
                 have hval : ps.ptrLanesValid (fun i => ms.data i) = true :=
                   (Tile.ptrLanesValid_iff _ _).2 (fun i hi => (haddr ps hps i ⟨ms, hm, hi⟩).1)
-                refine Eq.trans (if_pos (A.ptrLanesValid_trTile ps _ hval)) ?_
-                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                refine Eq.trans (ite_eq_left (A.ptrLanesValid_trTile ps _ hval)) ?_
+                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                 refine Eq.trans ?_ hfold.symm
                 refine congrArg (fun f => List.foldlM f _ _) (funext fun acc => funext fun i => ?_)
                 dsimp only
@@ -3242,7 +3243,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                     simp only [Bool.and_eq_true] at hact
                     exact (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2)
                   (fun acc i _ hact => by
-                    simp only []
                     simp only [Bool.and_eq_true] at hact
                     have hb2 := (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2
                     have hr2 : (ps.data i).region ∈ A.regions := by
@@ -3254,8 +3254,8 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                       A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
                 have hval : ps.blockLanesValid bc (fun i => ms.data i) = true :=
                   (Tile.blockLanesValid_iff _ _ _).2 fun i hi hb => (haddr ps hps i ⟨ms, hm, hi⟩ hb).1
-                refine Eq.trans (if_pos (A.blockLanesValid_trTile ps _ _ hval)) ?_
-                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                refine Eq.trans (ite_eq_left (A.blockLanesValid_trTile ps _ _ hval)) ?_
+                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                 refine Eq.trans ?_ hfold.symm
                 refine congrArg (fun f => List.foldlM f _ _) (funext fun acc => funext fun i => ?_)
                 dsimp only
@@ -3299,7 +3299,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                   (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (Region.cast r) (offs.data i))) (values.data i))
                   (fun i _ hact => haddr offs hoffs i ⟨ms, hm, hact⟩)
                   (fun acc i _ hact => by
-                    simp only []
                     have hb2 := haddr offs hoffs i ⟨ms, hm, hact⟩
                     have hr2 : (Region.cast r : RegionName) ∈ A.regions := by
                       by_contra hnr
@@ -3339,7 +3338,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                   (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).1 (ps.data i).2.toNat)) (values.data i))
                   (fun i _ hact => (haddr ps hps i ⟨ms, hm, hact⟩).2)
                   (fun acc i _ hact => by
-                    simp only []
                     have hb2 := (haddr ps hps i ⟨ms, hm, hact⟩).2
                     have hr2 : (ps.data i).1 ∈ A.regions := by
                       by_contra hnr
@@ -3350,8 +3348,8 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                       A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
                 have hval : ps.ptrLanesValid (fun i => ms.data i) = true :=
                   (Tile.ptrLanesValid_iff _ _).2 (fun i hi => (haddr ps hps i ⟨ms, hm, hi⟩).1)
-                refine Eq.trans (if_pos (A.ptrLanesValid_trTile ps _ hval)) ?_
-                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                refine Eq.trans (ite_eq_left (A.ptrLanesValid_trTile ps _ hval)) ?_
+                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                 refine Eq.trans ?_ hfold.symm
                 refine congrArg (fun f => List.foldlM f _ _) (funext fun acc => funext fun i => ?_)
                 dsimp only
@@ -3391,7 +3389,6 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                     simp only [Bool.and_eq_true] at hact
                     exact (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2)
                   (fun acc i _ hact => by
-                    simp only []
                     simp only [Bool.and_eq_true] at hact
                     have hb2 := (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2
                     have hr2 : (ps.data i).region ∈ A.regions := by
@@ -3403,8 +3400,8 @@ theorem FlatAlloc.stepStmtR_flatten_atomicAdd_fit (A : FlatAlloc) (hd : A.Disjoi
                       A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
                 have hval : ps.blockLanesValid bc (fun i => ms.data i) = true :=
                   (Tile.blockLanesValid_iff _ _ _).2 fun i hi hb => (haddr ps hps i ⟨ms, hm, hi⟩ hb).1
-                refine Eq.trans (if_pos (A.blockLanesValid_trTile ps _ _ hval)) ?_
-                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                refine Eq.trans (ite_eq_left (A.blockLanesValid_trTile ps _ _ hval)) ?_
+                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                 refine Eq.trans ?_ hfold.symm
                 refine congrArg (fun f => List.foldlM f _ _) (funext fun acc => funext fun i => ?_)
                 dsimp only
@@ -3478,8 +3475,8 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
             | some ps =>
                 have hval : ps.ptrLanesValid (fun _ => true) = true :=
                   (Tile.ptrLanesValid_iff _ _).2 (fun i _ => (haddr ps hps i trivial).1)
-                refine Eq.trans (if_pos (A.ptrLanesValid_trTile ps _ hval)) ?_
-                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                refine Eq.trans (ite_eq_left (A.ptrLanesValid_trTile ps _ hval)) ?_
+                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                 refine congrArg some ?_
                 rw [A.flattenState_foldl_storeR_ptr hd hcov R _ s _ ps _
                   (fun i _ => (haddr ps hps i trivial).1)
@@ -3500,8 +3497,8 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
             | some ps =>
                 have hval : ps.blockLanesValid bc (fun _ => true) = true :=
                   (Tile.blockLanesValid_iff _ _ _).2 fun i hi hb => (haddr ps hps i trivial hb).1
-                refine Eq.trans (if_pos (A.blockLanesValid_trTile ps _ _ hval)) ?_
-                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                refine Eq.trans (ite_eq_left (A.blockLanesValid_trTile ps _ _ hval)) ?_
+                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                 refine congrArg some ?_
                 rw [A.flattenState_foldl_storeR_block hd hcov R _ s _ bc ps _
                   (fun i hi hb => (haddr ps hps i trivial hb).1)
@@ -3557,8 +3554,8 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                 | some ps =>
                     have hval : ps.ptrLanesValid (fun i => ms.data i) = true :=
                       (Tile.ptrLanesValid_iff _ _).2 (fun i hi => (haddr ps hps i ⟨ms, hm, hi⟩).1)
-                    refine Eq.trans (if_pos (A.ptrLanesValid_trTile ps _ hval)) ?_
-                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                    refine Eq.trans (ite_eq_left (A.ptrLanesValid_trTile ps _ hval)) ?_
+                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                     refine congrArg some ?_
                     rw [A.flattenState_foldl_storeR_ptr hd hcov R _ s _ ps _
                       (fun i hi => (haddr ps hps i ⟨ms, hm, hi⟩).1)
@@ -3586,8 +3583,8 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                 | some ps =>
                     have hval : ps.blockLanesValid bc (fun i => ms.data i) = true :=
                       (Tile.blockLanesValid_iff _ _ _).2 fun i hi hb => (haddr ps hps i ⟨ms, hm, hi⟩ hb).1
-                    refine Eq.trans (if_pos (A.blockLanesValid_trTile ps _ _ hval)) ?_
-                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                    refine Eq.trans (ite_eq_left (A.blockLanesValid_trTile ps _ _ hval)) ?_
+                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                     refine congrArg some ?_
                     rw [A.flattenState_foldl_storeR_block hd hcov R _ s _ bc ps _
                       (fun i hi hb => (haddr ps hps i ⟨ms, hm, hi⟩ hb).1)
@@ -3643,8 +3640,8 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                 | some ps =>
                     have hval : ps.ptrLanesValid (fun i => ms.data i) = true :=
                       (Tile.ptrLanesValid_iff _ _).2 (fun i hi => (haddr ps hps i ⟨ms, hm, hi⟩).1)
-                    refine Eq.trans (if_pos (A.ptrLanesValid_trTile ps _ hval)) ?_
-                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                    refine Eq.trans (ite_eq_left (A.ptrLanesValid_trTile ps _ hval)) ?_
+                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                     refine congrArg some ?_
                     rw [A.flattenState_foldl_storeR_ptr hd hcov R _ s _ ps _
                       (fun i hi => (haddr ps hps i ⟨ms, hm, hi⟩).1)
@@ -3672,8 +3669,8 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                 | some ps =>
                     have hval : ps.blockLanesValid bc (fun i => ms.data i) = true :=
                       (Tile.blockLanesValid_iff _ _ _).2 fun i hi hb => (haddr ps hps i ⟨ms, hm, hi⟩ hb).1
-                    refine Eq.trans (if_pos (A.blockLanesValid_trTile ps _ _ hval)) ?_
-                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                    refine Eq.trans (ite_eq_left (A.blockLanesValid_trTile ps _ _ hval)) ?_
+                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                     refine congrArg some ?_
                     rw [A.flattenState_foldl_storeR_block hd hcov R _ s _ bc ps _
                       (fun i hi hb => (haddr ps hps i ⟨ms, hm, hi⟩ hb).1)
@@ -3715,7 +3712,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                   (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (Region.cast r) (offs.data i))) (values.data i))
                   (fun i _ _ => haddr offs hoffs i trivial)
                   (fun acc i _ _ => by
-                    simp only []
                     have hb2 := haddr offs hoffs i trivial
                     have hr2 : (Region.cast r : RegionName) ∈ A.regions := by
                       by_contra hnr
@@ -3748,7 +3744,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                   (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).1 (ps.data i).2.toNat)) (values.data i))
                   (fun i _ _ => (haddr ps hps i trivial).2)
                   (fun acc i _ _ => by
-                    simp only []
                     have hb2 := (haddr ps hps i trivial).2
                     have hr2 : (ps.data i).1 ∈ A.regions := by
                       by_contra hnr
@@ -3759,8 +3754,8 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                       A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
                 have hval : ps.ptrLanesValid (fun _ => true) = true :=
                   (Tile.ptrLanesValid_iff _ _).2 (fun i _ => (haddr ps hps i trivial).1)
-                refine Eq.trans (if_pos (A.ptrLanesValid_trTile ps _ hval)) ?_
-                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                refine Eq.trans (ite_eq_left (A.ptrLanesValid_trTile ps _ hval)) ?_
+                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                 refine congrArg some ?_
                 refine Eq.trans ?_ hfold.symm
                 refine congrArg (fun f => List.foldl f _ _) (funext fun acc => funext fun i => ?_)
@@ -3793,7 +3788,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                     simp only [Bool.and_eq_true] at hact
                     exact (haddr ps hps i trivial hact.2).2)
                   (fun acc i _ hact => by
-                    simp only []
                     simp only [Bool.and_eq_true] at hact
                     have hb2 := (haddr ps hps i trivial hact.2).2
                     have hr2 : (ps.data i).region ∈ A.regions := by
@@ -3805,8 +3799,8 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                       A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
                 have hval : ps.blockLanesValid bc (fun _ => true) = true :=
                   (Tile.blockLanesValid_iff _ _ _).2 fun i hi hb => (haddr ps hps i trivial hb).1
-                refine Eq.trans (if_pos (A.blockLanesValid_trTile ps _ _ hval)) ?_
-                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                refine Eq.trans (ite_eq_left (A.blockLanesValid_trTile ps _ _ hval)) ?_
+                refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                 refine congrArg some ?_
                 refine Eq.trans ?_ hfold.symm
                 refine congrArg (fun f => List.foldl f _ _) (funext fun acc => funext fun i => ?_)
@@ -3850,7 +3844,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                       (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (Region.cast r) (offs.data i))) (values.data i))
                       (fun i _ hact => haddr offs hoffs i ⟨ms, hm, hact⟩)
                       (fun acc i _ hact => by
-                        simp only []
                         have hb2 := haddr offs hoffs i ⟨ms, hm, hact⟩
                         have hr2 : (Region.cast r : RegionName) ∈ A.regions := by
                           by_contra hnr
@@ -3890,7 +3883,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                       (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).1 (ps.data i).2.toNat)) (values.data i))
                       (fun i _ hact => (haddr ps hps i ⟨ms, hm, hact⟩).2)
                       (fun acc i _ hact => by
-                        simp only []
                         have hb2 := (haddr ps hps i ⟨ms, hm, hact⟩).2
                         have hr2 : (ps.data i).1 ∈ A.regions := by
                           by_contra hnr
@@ -3901,8 +3893,8 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
                     have hval : ps.ptrLanesValid (fun i => ms.data i) = true :=
                       (Tile.ptrLanesValid_iff _ _).2 (fun i hi => (haddr ps hps i ⟨ms, hm, hi⟩).1)
-                    refine Eq.trans (if_pos (A.ptrLanesValid_trTile ps _ hval)) ?_
-                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                    refine Eq.trans (ite_eq_left (A.ptrLanesValid_trTile ps _ hval)) ?_
+                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                     refine congrArg some ?_
                     refine Eq.trans ?_ hfold.symm
                     refine congrArg (fun f => List.foldl f _ _) (funext fun acc => funext fun i => ?_)
@@ -3942,7 +3934,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                         simp only [Bool.and_eq_true] at hact
                         exact (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2)
                       (fun acc i _ hact => by
-                        simp only []
                         simp only [Bool.and_eq_true] at hact
                         have hb2 := (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2
                         have hr2 : (ps.data i).region ∈ A.regions := by
@@ -3954,8 +3945,8 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
                     have hval : ps.blockLanesValid bc (fun i => ms.data i) = true :=
                       (Tile.blockLanesValid_iff _ _ _).2 fun i hi hb => (haddr ps hps i ⟨ms, hm, hi⟩ hb).1
-                    refine Eq.trans (if_pos (A.blockLanesValid_trTile ps _ _ hval)) ?_
-                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                    refine Eq.trans (ite_eq_left (A.blockLanesValid_trTile ps _ _ hval)) ?_
+                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                     refine congrArg some ?_
                     refine Eq.trans ?_ hfold.symm
                     refine congrArg (fun f => List.foldl f _ _) (funext fun acc => funext fun i => ?_)
@@ -3999,7 +3990,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                       (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (Region.cast r) (offs.data i))) (values.data i))
                       (fun i _ hact => haddr offs hoffs i ⟨ms, hm, hact⟩)
                       (fun acc i _ hact => by
-                        simp only []
                         have hb2 := haddr offs hoffs i ⟨ms, hm, hact⟩
                         have hr2 : (Region.cast r : RegionName) ∈ A.regions := by
                           by_contra hnr
@@ -4039,7 +4029,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                       (vf := fun acc i => nd.add (acc.readMemValue _ A.flat (A.addr (ps.data i).1 (ps.data i).2.toNat)) (values.data i))
                       (fun i _ hact => (haddr ps hps i ⟨ms, hm, hact⟩).2)
                       (fun acc i _ hact => by
-                        simp only []
                         have hb2 := (haddr ps hps i ⟨ms, hm, hact⟩).2
                         have hr2 : (ps.data i).1 ∈ A.regions := by
                           by_contra hnr
@@ -4050,8 +4039,8 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
                     have hval : ps.ptrLanesValid (fun i => ms.data i) = true :=
                       (Tile.ptrLanesValid_iff _ _).2 (fun i hi => (haddr ps hps i ⟨ms, hm, hi⟩).1)
-                    refine Eq.trans (if_pos (A.ptrLanesValid_trTile ps _ hval)) ?_
-                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                    refine Eq.trans (ite_eq_left (A.ptrLanesValid_trTile ps _ hval)) ?_
+                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                     refine congrArg some ?_
                     refine Eq.trans ?_ hfold.symm
                     refine congrArg (fun f => List.foldl f _ _) (funext fun acc => funext fun i => ?_)
@@ -4091,7 +4080,6 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                         simp only [Bool.and_eq_true] at hact
                         exact (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2)
                       (fun acc i _ hact => by
-                        simp only []
                         simp only [Bool.and_eq_true] at hact
                         have hb2 := (haddr ps hps i ⟨ms, hm, hact.1⟩ hact.2).2
                         have hr2 : (ps.data i).region ∈ A.regions := by
@@ -4103,8 +4091,8 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                           A.trCarrier_data nd.ne_ptr nd.ne_blockPtr])
                     have hval : ps.blockLanesValid bc (fun i => ms.data i) = true :=
                       (Tile.blockLanesValid_iff _ _ _).2 fun i hi hb => (haddr ps hps i ⟨ms, hm, hi⟩ hb).1
-                    refine Eq.trans (if_pos (A.blockLanesValid_trTile ps _ _ hval)) ?_
-                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (if_pos hval).symm)
+                    refine Eq.trans (ite_eq_left (A.blockLanesValid_trTile ps _ _ hval)) ?_
+                    refine Eq.trans ?_ (congrArg (Option.map A.flattenState) (ite_eq_left hval).symm)
                     refine congrArg some ?_
                     refine Eq.trans ?_ hfold.symm
                     refine congrArg (fun f => List.foldl f _ _) (funext fun acc => funext fun i => ?_)
@@ -4239,12 +4227,12 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
           have hbody := hms.2
           rw [hc] at hbody
           by_cases hb : vc.data PUnit.unit = true
-          · rw [if_pos hb, if_pos hb]
+          · rw [ite_eq_left hb, ite_eq_left hb]
             replace hbody : (if vc.data PUnit.unit = true
                 then Stmt.TraceSafeListR R A.extent body s else True) := hbody
-            rw [if_pos hb] at hbody
+            rw [ite_eq_left hb] at hbody
             exact A.stepStmtsR_flatten hd hcov R body s hbody hok.2 hu
-          · rw [if_neg hb, if_neg hb]
+          · rw [ite_eq_right hb, ite_eq_right hb]
             rfl
   | .ifThenElse c tb eb, s, hms, hok, hu => by
       simp only [Stmt.TraceSafeR] at hms
@@ -4268,11 +4256,11 @@ theorem FlatAlloc.stepStmtR_flatten (A : FlatAlloc) (hd : A.Disjoint)
               then Stmt.TraceSafeListR R A.extent tb s
               else Stmt.TraceSafeListR R A.extent eb s) := hbody
           by_cases hb : vc.data PUnit.unit = true
-          · rw [if_pos hb, if_pos hb]
-            rw [if_pos hb] at hbody
+          · rw [ite_eq_left hb, ite_eq_left hb]
+            rw [ite_eq_left hb] at hbody
             exact A.stepStmtsR_flatten hd hcov R tb s hbody hok.2.1 hu
-          · rw [if_neg hb, if_neg hb]
-            rw [if_neg hb] at hbody
+          · rw [ite_eq_right hb, ite_eq_right hb]
+            rw [ite_eq_right hb] at hbody
             exact A.stepStmtsR_flatten hd hcov R eb s hbody hok.2.2 hu
   termination_by st _ _ _ _ => (sizeOf st, 0)
   decreasing_by
@@ -4323,11 +4311,12 @@ theorem FlatAlloc.stepForLoopAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
       rw [Stmt.forLoopTraceSafeR] at hms
       split
       next hlt =>
-        rw [if_pos hlt] at hms
+        rw [ite_eq_left hlt] at hms
         obtain ⟨hbody, hnext⟩ := hms
         have hset : (A.flattenState s).setReg idx .nat [] (Tile.scalar start)
             = A.flattenState (s.setReg idx .nat [] (Tile.scalar start)) :=
           (A.flattenState_setReg s idx .nat [] (Tile.scalar start)).symm
+        dsimp only
         rw [hset, A.stepStmtsR_flatten hd hcov R body
           (s.setReg idx .nat [] (Tile.scalar start)) hbody hok hu]
         cases h1 : stepStmtsR R body (s.setReg idx .nat [] (Tile.scalar start)) with
@@ -4362,14 +4351,15 @@ theorem FlatAlloc.stepForRangeAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
       split
       next => rfl
       next hz =>
-        rw [if_neg hz] at hms
+        rw [ite_eq_right hz] at hms
         split
         next hlt =>
-          rw [if_pos hlt] at hms
+          rw [ite_eq_left hlt] at hms
           obtain ⟨hbody, hnext⟩ := hms
           have hset : (A.flattenState s).setReg idx .nat [] (Tile.scalar cur)
               = A.flattenState (s.setReg idx .nat [] (Tile.scalar cur)) :=
             (A.flattenState_setReg s idx .nat [] (Tile.scalar cur)).symm
+          dsimp only
           rw [hset, A.stepStmtsR_flatten hd hcov R body
             (s.setReg idx .nat [] (Tile.scalar cur)) hbody hok hu]
           cases h1 : stepStmtsR R body (s.setReg idx .nat [] (Tile.scalar cur)) with
@@ -4403,14 +4393,15 @@ theorem FlatAlloc.stepForRangeIntAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
       split
       next => rfl
       next hz =>
-        rw [if_neg hz] at hms
+        rw [ite_eq_right hz] at hms
         split
         next hlt =>
-          rw [if_pos hlt] at hms
+          rw [ite_eq_left hlt] at hms
           obtain ⟨hbody, hnext⟩ := hms
           have hset : (A.flattenState s).setReg idx .int [] (Tile.scalar cur)
               = A.flattenState (s.setReg idx .int [] (Tile.scalar cur)) :=
             (A.flattenState_setReg s idx .int [] (Tile.scalar cur)).symm
+          dsimp only
           rw [hset, A.stepStmtsR_flatten hd hcov R body
             (s.setReg idx .int [] (Tile.scalar cur)) hbody hok hu]
           cases h1 : stepStmtsR R body (s.setReg idx .int [] (Tile.scalar cur)) with
@@ -4439,6 +4430,7 @@ theorem FlatAlloc.stepWhileAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
   | 0 => rw [stepWhileAuxR, stepWhileAuxR]; rfl
   | n + 1 =>
       rw [stepWhileAuxR, stepWhileAuxR]
+      dsimp only
       rw [Stmt.whileTraceSafeR] at hms
       obtain ⟨hmsc, hms⟩ := hms
       rw [show evalOpR R (A.flattenOp c) (A.flattenState s) = evalOpR R c s from by
@@ -4450,8 +4442,8 @@ theorem FlatAlloc.stepWhileAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
       | some vc =>
           simp only [h1] at hms ⊢
           by_cases hb : vc.data PUnit.unit = true
-          · rw [if_pos hb] at hms
-            rw [if_pos hb, if_pos hb, A.stepStmtsR_flatten hd hcov R body s hms.1 hok hu]
+          · rw [ite_eq_left hb] at hms
+            rw [ite_eq_left hb, ite_eq_left hb, A.stepStmtsR_flatten hd hcov R body s hms.1 hok hu]
             have hnext := hms.2
             cases h2 : stepStmtsR R body s with
             | none => rfl
@@ -4462,7 +4454,7 @@ theorem FlatAlloc.stepWhileAuxR_flatten (A : FlatAlloc) (hd : A.Disjoint)
                   exact hu
                 simp only [h2] at hnext
                 exact A.stepWhileAuxR_flatten hd hcov R c body n s1 hnext hc hok hu1
-          · rw [if_neg hb, if_neg hb]
+          · rw [ite_eq_right hb, ite_eq_right hb]
             rfl
   termination_by (sizeOf body, n)
   decreasing_by all_goals (first | omega | (subst_vars; simp_wf; omega))
@@ -4506,11 +4498,11 @@ theorem FlatAlloc.flattenState_mem_congr (A : FlatAlloc) {s t : BlockState}
   show (if r' = A.flat then A.readFlat s o' else MemCell.real 0)
     = (if r' = A.flat then A.readFlat t o' else MemCell.real 0)
   by_cases hr : r' = A.flat
-  · rw [if_pos hr, if_pos hr]
+  · rw [ite_eq_left hr, ite_eq_left hr]
     unfold FlatAlloc.readFlat
     cases A.decode o' with
     | none => rfl
     | some p => exact congrArg A.trCell (h p.1 p.2)
-  · rw [if_neg hr, if_neg hr]
+  · rw [ite_eq_right hr, ite_eq_right hr]
 
 end VeriTile.Triton

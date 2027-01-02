@@ -33,10 +33,10 @@ theorem twopass_welford_total (N stride : Nat) (hBlock : N.isPowerOfTwo) (hBlock
     refine ⟨t, he, ?_, ?_, ?_⟩
     · intro i
       have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt
-      simpa [hi, twoPassMean] using hm
+      simpa [hi, twoPassMean] using! hm
     · intro i
       have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt
-      simpa [hi, twoPassS, twoPassMean] using hv
+      simpa [hi, twoPassS, twoPassMean] using! hv
     · intro r o hm hv _
       apply hf r o
       · rcases hm with h | h
@@ -63,10 +63,10 @@ theorem online_welford_total (N stride : Nat) (hWord : N < 2^64) (hN : 0 < N) :
     refine ⟨t, he, ?_, ?_, ?_⟩
     · intro i
       have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt
-      simpa [hi, twoPassMean] using hm
+      simpa [hi, twoPassMean] using! hm
     · intro i
       have hi : i.val = 0 := Nat.lt_one_iff.mp i.isLt
-      simpa [hi, twoPassS, twoPassMean] using hv
+      simpa [hi, twoPassS, twoPassMean] using! hv
     · intro r o hm hv _
       apply hf r o
       · rcases hm with h | h

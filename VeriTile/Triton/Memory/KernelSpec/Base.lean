@@ -183,7 +183,7 @@ theorem ImplementsR.intro (io : UKernelIO) {R : MachineModel}
               · exact hflat rfl
               · exact hn.2 t j hj (by rw [hoeq, hoj])
             · exact Or.inl hrs
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 /-- A contract met in the strict integer mode is met, with the same final
 states, in every integer mode (`execR_of_strict`). -/

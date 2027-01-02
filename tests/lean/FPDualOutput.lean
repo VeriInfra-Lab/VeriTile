@@ -51,8 +51,8 @@ private theorem reordered : IO₁ₓ₂Equiv forwardIO reverseIO := by
     ofFloat, toFloat, TileShape.allIndices, State.write, IO₁ₓ₂Outputs, IO₁ₓ₂Frame]
   constructor <;> intro r o hm hv
   all_goals
-    simp only [if_neg (by tauto : ¬ (r = "variance" ∧ o = 0)),
-      if_neg (by tauto : ¬ (r = "mean" ∧ o = 0))]
+    simp only [ite_eq_right (by tauto : ¬ (r = "variance" ∧ o = 0)),
+      ite_eq_right (by tauto : ¬ (r = "mean" ∧ o = 0))]
 
 def R : Spec.Assumptions ComputeStmt := []
 
@@ -214,7 +214,7 @@ theorem output_neighbor_stays_framed :
     ¬ IO₁ₓ₂Frame forwardIO initial (initial.write "variance" 1 (.mk .real 9)) := by
   intro h
   have hv := h "variance" 1 (Or.inl (by decide))
-    (Or.inr (by intro i; have := i.isLt; change i.val < 1 at this; simp [forwardIO]))
+    (Or.inr (by intro i; have := i.isLt; change i.val < 1 at this; simp [forwardIO]; omega))
     (by simp [forwardIO])
   simp [initial] at hv
 

@@ -138,8 +138,8 @@ theorem exchange_stores (s : BlockState) :
       t.readMemValue .nat "U" 0 = 10 ∧ t.readMemValue .int "Y" 0 = 1 := by
   kernel_simp [exchange, stepAtomicRMW, stepAtomicRMWRaw, rmwExtras, rmwActive, rmwDispatch,
     rmwCommit, foldAtomicRMWIndices, TileShape.allIndices, Op.signedLanes, Op.signedOffset?,
-    BlockState.atomicRMWAt, BlockState.writeCell, RMWOp.apply, RMWOp.update, MemCell.readAs,
-    MemCell.of, BlockState.readMemValue, BlockState.readMemAs, BlockState.readMemTyped,
+    BlockState.atomicRMWAt, BlockState.writeCell, RMWOp.apply, RMWOp.update,
+    BlockState.readMemValue, BlockState.readMemAs, BlockState.readMemTyped,
     BlockState.writeMemTyped]
 
 /-- -1 is the greatest uint32. -/
@@ -148,8 +148,8 @@ theorem exchange_negative (s : BlockState) :
       t.readMemValue .nat "U" 0 = 4294967295 := by
   kernel_simp [exchange, stepAtomicRMW, stepAtomicRMWRaw, rmwExtras, rmwActive, rmwDispatch,
     rmwCommit, foldAtomicRMWIndices, TileShape.allIndices, Op.signedLanes, Op.signedOffset?,
-    BlockState.atomicRMWAt, BlockState.writeCell, RMWOp.apply, RMWOp.update, MemCell.readAs,
-    MemCell.of, BlockState.readMemValue, BlockState.readMemAs, BlockState.readMemTyped,
+    BlockState.atomicRMWAt, BlockState.writeCell, RMWOp.apply, RMWOp.update,
+    BlockState.readMemValue, BlockState.readMemAs, BlockState.readMemTyped,
     BlockState.writeMemTyped]
 
 def greatest (U : RegionName) (N : Int) : ComputeKernel := triton (U : *u32, N : i32 := N) {
@@ -160,9 +160,10 @@ theorem greatest_stores (s : BlockState) (n : Nat) :
     ∃ t, exec (greatest "U" 10).toAlgKernel (s.writeMemTyped .nat "U" 0 n) = some t ∧ t.readMemValue .nat "U" 0 = max n 10 := by
   kernel_simp [greatest, RMWOp.combine, stepAtomicRMW, stepAtomicRMWRaw, rmwExtras, rmwActive, rmwDispatch,
     rmwCommit, foldAtomicRMWIndices, TileShape.allIndices, Op.signedLanes, Op.signedOffset?,
-    BlockState.atomicRMWAt, BlockState.writeCell, RMWOp.apply, RMWOp.update, MemCell.readAs,
-    MemCell.of, BlockState.readMemValue, BlockState.readMemAs, BlockState.readMemTyped,
+    BlockState.atomicRMWAt, BlockState.writeCell, RMWOp.apply, RMWOp.update,
+    BlockState.readMemValue, BlockState.readMemAs, BlockState.readMemTyped,
     BlockState.writeMemTyped]
+  exact ⟨_, rfl, rfl⟩
 
 /-- The operand is converted, and a mask or an address written with the same
 name keeps the value before the conversion. -/
@@ -176,8 +177,8 @@ theorem maskedExchange_keeps (s : BlockState) (n : Nat) :
       t.readMemValue .nat "U" 0 = n := by
   kernel_simp [maskedExchange, stepAtomicRMW, stepAtomicRMWRaw, rmwExtras, rmwActive, rmwDispatch,
     rmwCommit, foldAtomicRMWIndices, TileShape.allIndices, Op.signedLanes, Op.signedOffset?,
-    BlockState.atomicRMWAt, BlockState.writeCell, RMWOp.apply, RMWOp.update, MemCell.readAs,
-    MemCell.of, BlockState.readMemValue, BlockState.readMemAs, BlockState.readMemTyped,
+    BlockState.atomicRMWAt, BlockState.writeCell, RMWOp.apply, RMWOp.update,
+    BlockState.readMemValue, BlockState.readMemAs, BlockState.readMemTyped,
     BlockState.writeMemTyped]
 
 def operandInAddress (X : RegionName) : ComputeKernel := triton (X : *fp32) {

@@ -1,5 +1,5 @@
 import VeriTile.Triton.Random.Proofs.CanonicalUniformBridge
-import Mathlib.Data.Real.Basic
+import Mathlib.Basic.Real.Basic
 
 /-! Total rational and real projections of the canonical random bit value.
 The rational projection uses Option.get with a proved finiteness witness;

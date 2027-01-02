@@ -61,7 +61,7 @@ run_cmd do
   let kernel := env.toKernelEnv
   let importedKernel := imported.toKernelEnv
   let mut pending : Array Name := #[]
-  let mut checked := 0
+  let mut checked : Nat := 0
   for (name, info) in kernel.constants.toList do
     if (env.getModuleIdxFor? name).isSome then continue
     let userName := ((privateToUserName? name).getD name).eraseMacroScopes
@@ -84,7 +84,7 @@ run_cmd do
     if let .axiomInfo _ := info then
       unless allowed.contains name do throwError "DISALLOWED axiom: {name}"
     pending := pending ++ info.type.getUsedConstants
-    if let some value := info.value? then pending := pending ++ value.getUsedConstants
+    if let some value := info.value? (allowOpaque := true) then pending := pending ++ value.getUsedConstants
     if let .inductInfo value := info then pending := pending ++ value.ctors.toArray
   logInfo m!"Axiom audit: core module theorems={checked}, standard base only"
   logInfo "Spec audit: kernels=0, independentSpecs=0; core-only module checked"

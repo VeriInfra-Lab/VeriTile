@@ -142,6 +142,7 @@ theorem fa1_forward_correct_4D_boundary_slice
     (sliceBH V4D ⟨s.pids 2, hPidB⟩ ⟨s.pids 1, hPidH⟩)
     scale s hQIn_inner hQOut_inner hK_inner hV_inner hInj idx hIdxIn
 
+set_option maxHeartbeats 600000 in
 theorem fa1_forward_correct_4D_boundary
     {B H S_q S_k D Bk numKVBlocks M : Nat}
     (hBk : 0 < Bk) (hSk : 0 < S_k) (hSkLe : S_k ≤ Bk * numKVBlocks)
@@ -194,6 +195,7 @@ theorem fa1_forward_correct_4D_boundary
   rw [slice4DQRowsBoundary_of_lt M Q4D _ _ _ i d' hLt]
   rfl
 
+set_option maxHeartbeats 600000 in
 /-- D-tail boundary FA-1 forward correctness in user-facing `attentionReal4D`
 form. The theorem observes a block-width `[M, Bd]` output tile but only
 asserts logical lanes `d < D`, so ordinary output stride validity over the
@@ -332,6 +334,7 @@ theorem fa1_forward_correct_4D_boundaryD
   rw [slice4DQRowsBoundary_of_lt M Q4D _ _ _ i d' hLt]
   rfl
 
+set_option maxHeartbeats 2000000 in
 /-- D-tail causal-boundary FA-1 forward correctness in user-facing
 `attentionReal4DCausal` form. The theorem observes a block-width `[M, Bd]`
 output tile but only asserts logical lanes `d < D`. -/
@@ -599,6 +602,7 @@ theorem fa1_forward_correct_4D_causal_boundary_slice
     (sliceBH V4D ⟨s.pids 2, hPidB⟩ ⟨s.pids 1, hPidH⟩)
     scale s hQIn_inner hQOut_inner hK_inner hV_inner hInj idx hIdxIn
 
+set_option maxHeartbeats 2000000 in
 /-- Causal-boundary FA-1 forward correctness in user-facing
 `attentionReal4DCausal` form. -/
 theorem fa1_forward_correct_4D_causal_boundary
@@ -677,7 +681,7 @@ theorem fa1_forward_correct_4D_boundary_layout
          TensorView.loaded, TensorView.offset,
          FA1Layout4D.qStrides, FA1Layout4D.kStrides,
          FA1Layout4D.vStrides, FA1Layout4D.oStrides]
-    using fa1_forward_correct_4D_boundary (hShapes := hShapes) hBk hSk hSkLe
+    using! fa1_forward_correct_4D_boundary (hShapes := hShapes) hBk hSk hSkLe
       qReg kReg vReg outReg
       layout.qB layout.qH layout.qS layout.qD
       layout.kB layout.kH layout.kS layout.kD
@@ -716,7 +720,7 @@ theorem fa1_forward_correct_4D_causal_boundary_layout
          TensorView.loaded, TensorView.offset,
          FA1Layout4D.qStrides, FA1Layout4D.kStrides,
          FA1Layout4D.vStrides, FA1Layout4D.oStrides]
-    using fa1_forward_correct_4D_causal_boundary (hShapes := hShapes) hBk hSk hSkLe
+    using! fa1_forward_correct_4D_causal_boundary (hShapes := hShapes) hBk hSk hSkLe
       qReg kReg vReg outReg
       layout.qB layout.qH layout.qS layout.qD
       layout.kB layout.kH layout.kS layout.kD
@@ -759,7 +763,7 @@ theorem fa1_forward_correct_4D_boundaryD_layout
          TensorView.loaded, TensorView.offset,
          FA1Layout4D.qStrides, FA1Layout4D.kStrides,
          FA1Layout4D.vStrides, FA1Layout4D.oStrides]
-    using fa1_forward_correct_4D_boundaryD (hShapes := hShapes) hBk hSk hSkLe hDLe
+    using! fa1_forward_correct_4D_boundaryD (hShapes := hShapes) hBk hSk hSkLe hDLe
       qReg kReg vReg outReg
       layout.qB layout.qH layout.qS layout.qD
       layout.kB layout.kH layout.kS layout.kD
@@ -801,7 +805,7 @@ theorem fa1_forward_correct_4D_causal_boundaryD_layout
          TensorView.loaded, TensorView.offset,
          FA1Layout4D.qStrides, FA1Layout4D.kStrides,
          FA1Layout4D.vStrides, FA1Layout4D.oStrides]
-    using fa1_forward_correct_4D_causal_boundaryD (hShapes := hShapes) hBk hSk hSkLe hDLe
+    using! fa1_forward_correct_4D_causal_boundaryD (hShapes := hShapes) hBk hSk hSkLe hDLe
       qReg kReg vReg outReg
       layout.qB layout.qH layout.qS layout.qD
       layout.kB layout.kH layout.kS layout.kD

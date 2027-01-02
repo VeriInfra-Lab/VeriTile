@@ -62,6 +62,6 @@ theorem Implements.intro_undef (io : Masked3DTileKernelIO₁)
           · exact hbad rfl
           · exact hbad i hi (by rw [heq, hoff])
         · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hrflat]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hrflat]
 
 end VeriTile.Triton.Masked3DTileKernelIO₁

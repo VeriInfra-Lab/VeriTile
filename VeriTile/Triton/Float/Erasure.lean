@@ -12,7 +12,7 @@ namespace VeriTile.Triton
 /-! ## Floating-dtype erasure -/
 
 /-- Erase hardware-shaped floating channels to the mathematical real channel. -/
-def eraseDType : TileDType → TileDType
+@[implicit_reducible] def eraseDType : TileDType → TileDType
   | .fp32 => .real
   | .fp16 => .real
   | .bf16 => .real

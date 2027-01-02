@@ -151,8 +151,8 @@ theorem writeMemTyped_mem_congr {s₁ s₂ : BlockState} {r : RegionName} {o : N
     (show (if r = region ∧ o = offset then _ else s₁.mem r o)
         = (if r = region ∧ o = offset then _ else s₂.mem r o)) <;>
     (by_cases hc : r = region ∧ o = offset
-     · rw [if_pos hc, if_pos hc]
-     · rw [if_neg hc, if_neg hc, h])
+     · rw [ite_eq_left hc, ite_eq_left hc]
+     · rw [ite_eq_right hc, ite_eq_right hc, h])
 
 theorem writeMemTyped_poison (s : BlockState) (dtype : TileDType) (region : RegionName)
     (offset : Nat) (v : TileCarrier dtype) :
@@ -187,8 +187,8 @@ theorem writeCell_mem_congr {s₁ s₂ : BlockState} {r : RegionName} {o : Nat}
   show (if r = region ∧ o = offset then cell else s₁.mem r o)
       = (if r = region ∧ o = offset then cell else s₂.mem r o)
   by_cases hc : r = region ∧ o = offset
-  · rw [if_pos hc, if_pos hc]
-  · rw [if_neg hc, if_neg hc, h]
+  · rw [ite_eq_left hc, ite_eq_left hc]
+  · rw [ite_eq_right hc, ite_eq_right hc, h]
 
 /-- Agreement is preserved by a single raw-cell write of the same cell at
 the same address on both sides. -/
@@ -226,10 +226,10 @@ theorem foldl_writeMemTyped_agreeOn {α : Type} (dtype : TileDType)
   | i :: rest, s₁, s₂, h => by
       rw [List.foldl_cons, List.foldl_cons]
       by_cases hact : active i = true
-      · rw [if_pos hact, if_pos hact]
+      · rw [ite_eq_left hact, ite_eq_left hact]
         exact foldl_writeMemTyped_agreeOn dtype regionFn offsetFn valueFn
           active P rest _ _ (h.writeMemTyped dtype _ _ _)
-      · rw [if_neg hact, if_neg hact]
+      · rw [ite_eq_right hact, ite_eq_right hact]
         exact foldl_writeMemTyped_agreeOn dtype regionFn offsetFn valueFn
           active P rest _ _ h
 
@@ -258,13 +258,13 @@ theorem foldl_atomicAdd_agreeOn {α : Type} {dtype : TileDType}
   | i :: rest, s₁, s₂, h, hwin => by
       rw [List.foldl_cons, List.foldl_cons]
       by_cases hact : active i = true
-      · rw [if_pos hact, if_pos hact]
+      · rw [ite_eq_left hact, ite_eq_left hact]
         rw [BlockState.readMemValue_congr dtype
           (h.mem (hwin i List.mem_cons_self hact))]
         exact foldl_atomicAdd_agreeOn hnum regionFn offsetFn inputFn active P
           rest _ _ (h.writeMemTyped dtype _ _ _)
           (fun j hj => hwin j (List.mem_cons_of_mem i hj))
-      · rw [if_neg hact, if_neg hact]
+      · rw [ite_eq_right hact, ite_eq_right hact]
         exact foldl_atomicAdd_agreeOn hnum regionFn offsetFn inputFn active P
           rest _ _ h (fun j hj => hwin j (List.mem_cons_of_mem i hj))
 
@@ -806,12 +806,12 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
                       simp only [Option.bind_some]
                       refine congrArg some (Tile.ext fun i => ?_)
                       by_cases hact : ms.data i = true
-                      · simp only [hact, if_true]
+                      · simp only [hact, ite_true]
                         exact BlockState.readMemValue_congr d
                           (hag.mem (haddr offs (IHoff.trans hoffs) i
                             ⟨ms, IHm.trans hm, hact⟩))
                       · simp only [Bool.not_eq_true] at hact
-                        simp only [hact, Bool.false_eq_true, if_false]
+                        simp only [hact, Bool.false_eq_true, ite_false]
                         simp only [hsv, hpv]
           | maskOther m other =>
               simp only [Op.SafeAt] at hms
@@ -834,12 +834,12 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
                           simp [evalOp, IHoff, hoffs, IHm, hm, IHo, ho]
                           funext i
                           by_cases hact : ms.data i = true
-                          · simp only [hact, if_true]
+                          · simp only [hact, ite_true]
                             exact BlockState.readMemValue_congr d
                               (hag.mem (haddr offs (IHoff.trans hoffs) i
                                 ⟨ms, IHm.trans hm, hact⟩))
                           · simp only [Bool.not_eq_true] at hact
-                            simp only [hact, Bool.false_eq_true, if_false]
+                            simp only [hact, Bool.false_eq_true, ite_false]
       | ptr p =>
           cases mask with
           | none =>
@@ -879,12 +879,12 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
                       refine congrArg some (Tile.ext fun i => ?_)
                       simp only [reduceIte]
                       by_cases hact : ms.data i = true
-                      · simp only [hact, if_true]
+                      · simp only [hact, ite_true]
                         exact BlockState.readMemValue_congr d
                           (hag.mem (haddr.2 ps (IHp.trans hps) i
                             ⟨ms, IHm.trans hm, hact⟩).2)
                       · simp only [Bool.not_eq_true] at hact
-                        simp only [hact, Bool.false_eq_true, if_false]
+                        simp only [hact, Bool.false_eq_true, ite_false]
                         simp only [hsv, hpv]
           | maskOther m other =>
               simp only [Op.SafeAt] at hms
@@ -912,12 +912,12 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
                           refine congrArg some (Tile.ext fun i => ?_)
                           simp only [reduceIte]
                           by_cases hact : ms.data i = true
-                          · simp only [hact, if_true]
+                          · simp only [hact, ite_true]
                             exact BlockState.readMemValue_congr d
                               (hag.mem (haddr.2 ps (IHp.trans hps) i
                                 ⟨ms, IHm.trans hm, hact⟩).2)
                           · simp only [Bool.not_eq_true] at hact
-                            simp only [hact, Bool.false_eq_true, if_false]
+                            simp only [hact, Bool.false_eq_true, ite_false]
       | blockPtr p bc =>
           cases mask with
           | none =>
@@ -936,11 +936,11 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
                   refine congrArg some (Tile.ext fun i => ?_)
                   by_cases hib : (ps.data i).inBounds
                       (TileShape.indexToList _ i) bc = true
-                  · simp only [hib, if_true]
+                  · simp only [hib, ite_true]
                     exact BlockState.readMemValue_congr d
                       (hag.mem (haddr.2 ps (IHp.trans hps) i trivial hib).2)
                   · simp only [Bool.not_eq_true] at hib
-                    simp only [hib, Bool.false_eq_true, if_false]
+                    simp only [hib, Bool.false_eq_true, ite_false]
           | mask m =>
               simp only [Op.SafeAt] at hms
               obtain ⟨hmsmem, hmsmask, haddr⟩ := hms
@@ -960,17 +960,17 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
                       · rfl
                       refine congrArg some (Tile.ext fun i => ?_)
                       by_cases hact : ms.data i = true
-                      · simp only [hact, if_true]
+                      · simp only [hact, ite_true]
                         by_cases hib : (ps.data i).inBounds
                             (TileShape.indexToList _ i) bc = true
-                        · simp only [hib, if_true]
+                        · simp only [hib, ite_true]
                           exact BlockState.readMemValue_congr d
                             (hag.mem (haddr.2 ps (IHp.trans hps) i
                               ⟨ms, IHm.trans hm, hact⟩ hib).2)
                         · simp only [Bool.not_eq_true] at hib
-                          simp only [hib, Bool.false_eq_true, if_false]
+                          simp only [hib, Bool.false_eq_true, ite_false]
                       · simp only [Bool.not_eq_true] at hact
-                        simp only [hact, Bool.false_eq_true, if_false]
+                        simp only [hact, Bool.false_eq_true, ite_false]
                         simp only [hsv, hpv]
           | maskOther m other =>
               simp only [Op.SafeAt] at hms
@@ -997,17 +997,17 @@ theorem evalOp_agreeOn (bounds : RegionBounds) :
                           refine congrArg some (Tile.ext fun i => ?_)
                           simp only [reduceIte]
                           by_cases hact : ms.data i = true
-                          · simp only [hact, if_true]
+                          · simp only [hact, ite_true]
                             by_cases hib : (ps.data i).inBounds
                                 (TileShape.indexToList _ i) bc = true
-                            · simp only [hib, if_true]
+                            · simp only [hib, ite_true]
                               exact BlockState.readMemValue_congr d
                                 (hag.mem (haddr.2 ps (IHp.trans hps) i
                                   ⟨ms, IHm.trans hm, hact⟩ hib).2)
                             · simp only [Bool.not_eq_true] at hib
-                              simp only [hib, Bool.false_eq_true, if_false]
+                              simp only [hib, Bool.false_eq_true, ite_false]
                           · simp only [Bool.not_eq_true] at hact
-                            simp only [hact, Bool.false_eq_true, if_false]
+                            simp only [hact, Bool.false_eq_true, ite_false]
 termination_by _ _ op => sizeOf op
 decreasing_by all_goals first | decreasing_tactic | (subst_eqs; simp; omega)
 
@@ -1106,7 +1106,7 @@ theorem foldAtomicRMWIndices_agreeOn {dtype : TileDType} {shape : TileShape}
   | i :: rest, s₁, s₂, retFn, hag, hwin => by
       simp only [foldAtomicRMWIndices]
       by_cases hact : active i = true
-      · rw [if_pos hact, if_pos hact]
+      · rw [ite_eq_left hact, ite_eq_left hact]
         have hAt := BlockState.atomicRMWAt_agreeOn hag op dtype (regionFn i)
           (offsetFn i) (inputFn i) (extraFn.map fun f => f i)
           (hag.mem (hwin i List.mem_cons_self hact))
@@ -1133,7 +1133,7 @@ theorem foldAtomicRMWIndices_agreeOn {dtype : TileDType} {shape : TileShape}
                     exact foldAtomicRMWIndices_agreeOn op regionFn offsetFn
                       inputFn extraFn active P rest s₁' s₂' _ hag'
                       (fun j hj => hwin j (List.mem_cons_of_mem i hj))
-      · rw [if_neg hact, if_neg hact]
+      · rw [ite_eq_right hact, ite_eq_right hact]
         exact foldAtomicRMWIndices_agreeOn op regionFn offsetFn inputFn
           extraFn active P rest s₁ s₂ retFn hag
           (fun j hj => hwin j (List.mem_cons_of_mem i hj))
@@ -1792,10 +1792,10 @@ theorem stepStmt_agreeOn (bounds : RegionBounds) :
             (if vc.data PUnit.unit = true then stepStmts body s₁ else some s₁)
             (if vc.data PUnit.unit = true then stepStmts body s₂ else some s₂)
           by_cases hb : vc.data PUnit.unit = true
-          · rw [if_pos hb, if_pos hb]
-            rw [if_pos hb] at hbody
+          · rw [ite_eq_left hb, ite_eq_left hb]
+            rw [ite_eq_left hb] at hbody
             exact stepStmts_agreeOn bounds body s₁ s₂ hbody hag
-          · rw [if_neg hb, if_neg hb]
+          · rw [ite_eq_right hb, ite_eq_right hb]
             exact .some hag
   | .ifThenElse c tb eb, s₁, s₂, hms, hag => by
       simp only [Stmt.TraceSafe] at hms
@@ -1815,11 +1815,11 @@ theorem stepStmt_agreeOn (bounds : RegionBounds) :
             (if vc.data PUnit.unit = true then stepStmts tb s₂
               else stepStmts eb s₂)
           by_cases hb : vc.data PUnit.unit = true
-          · rw [if_pos hb, if_pos hb]
-            rw [if_pos hb] at hbody
+          · rw [ite_eq_left hb, ite_eq_left hb]
+            rw [ite_eq_left hb] at hbody
             exact stepStmts_agreeOn bounds tb s₁ s₂ hbody hag
-          · rw [if_neg hb, if_neg hb]
-            rw [if_neg hb] at hbody
+          · rw [ite_eq_right hb, ite_eq_right hb]
+            rw [ite_eq_right hb] at hbody
             exact stepStmts_agreeOn bounds eb s₁ s₂ hbody hag
   termination_by st _ _ _ _ => (sizeOf st, 0)
   decreasing_by
@@ -1875,8 +1875,8 @@ theorem stepForLoopAux_agreeOn (bounds : RegionBounds) :
       rw [stepForLoopAux, stepForLoopAux]
       rw [Stmt.forLoopTraceSafe] at hms
       by_cases hlt : start < n
-      · rw [if_pos hlt, if_pos hlt]
-        rw [if_pos hlt] at hms
+      · rw [ite_eq_left hlt, ite_eq_left hlt]
+        rw [ite_eq_left hlt] at hms
         obtain ⟨hbody, hnext⟩ := hms
         have hstep := stepStmts_agreeOn bounds body _ _ hbody
           (hag.setReg idx .nat [] (Tile.scalar start))
@@ -1899,7 +1899,7 @@ theorem stepForLoopAux_agreeOn (bounds : RegionBounds) :
                         (start + 1) n body t1 := hnext
                     exact stepForLoopAux_agreeOn bounds idx (start + 1) n
                       body t1 t2 hnext hrel
-      · rw [if_neg hlt, if_neg hlt]
+      · rw [ite_eq_right hlt, ite_eq_right hlt]
         exact .some hag
   termination_by idx start n body _ _ _ _ => (sizeOf body + 1, n - start)
   decreasing_by all_goals omega
@@ -1917,13 +1917,13 @@ theorem stepForRangeAux_agreeOn (bounds : RegionBounds) :
       rw [stepForRangeAux, stepForRangeAux]
       rw [Stmt.forRangeTraceSafe] at hms
       by_cases hz : cur < stop ∧ step = 0
-      · rw [if_pos hz, if_pos hz]
+      · rw [ite_eq_left hz, ite_eq_left hz]
         exact .none
-      · rw [if_neg hz, if_neg hz]
-        rw [if_neg hz] at hms
+      · rw [ite_eq_right hz, ite_eq_right hz]
+        rw [ite_eq_right hz] at hms
         by_cases hlt : cur < stop
-        · rw [if_pos hlt, if_pos hlt]
-          rw [if_pos hlt] at hms
+        · rw [ite_eq_left hlt, ite_eq_left hlt]
+          rw [ite_eq_left hlt] at hms
           obtain ⟨hbody, hnext⟩ := hms
           have hstep := stepStmts_agreeOn bounds body _ _ hbody
             (hag.setReg idx .nat [] (Tile.scalar cur))
@@ -1947,7 +1947,7 @@ theorem stepForRangeAux_agreeOn (bounds : RegionBounds) :
                           (cur + step) stop step body t1 := hnext
                       exact stepForRangeAux_agreeOn bounds idx (cur + step)
                         stop step body t1 t2 hnext hrel
-        · rw [if_neg hlt, if_neg hlt]
+        · rw [ite_eq_right hlt, ite_eq_right hlt]
           exact .some hag
   termination_by idx cur stop step body _ _ _ _ =>
     (sizeOf body + 1, stop - cur)
@@ -1965,13 +1965,13 @@ theorem stepForRangeIntAux_agreeOn (bounds : RegionBounds) :
       rw [stepForRangeIntAux, stepForRangeIntAux]
       rw [Stmt.forRangeIntTraceSafe] at hms
       by_cases hz : cur < stop ∧ step = 0
-      · rw [if_pos hz, if_pos hz]
+      · rw [ite_eq_left hz, ite_eq_left hz]
         exact .none
-      · rw [if_neg hz, if_neg hz]
-        rw [if_neg hz] at hms
+      · rw [ite_eq_right hz, ite_eq_right hz]
+        rw [ite_eq_right hz] at hms
         by_cases hlt : cur < stop
-        · rw [if_pos hlt, if_pos hlt]
-          rw [if_pos hlt] at hms
+        · rw [ite_eq_left hlt, ite_eq_left hlt]
+          rw [ite_eq_left hlt] at hms
           obtain ⟨hbody, hnext⟩ := hms
           have hstep := stepStmts_agreeOn bounds body _ _ hbody
             (hag.setReg idx .int [] (Tile.scalar cur))
@@ -1995,7 +1995,7 @@ theorem stepForRangeIntAux_agreeOn (bounds : RegionBounds) :
                           (cur + step) stop step body t1 := hnext
                       exact stepForRangeIntAux_agreeOn bounds idx (cur + step)
                         stop step body t1 t2 hnext hrel
-        · rw [if_neg hlt, if_neg hlt]
+        · rw [ite_eq_right hlt, ite_eq_right hlt]
           exact .some hag
   termination_by idx cur stop step body _ _ _ _ =>
     (sizeOf body + 1, (stop - cur).toNat)
@@ -2010,6 +2010,7 @@ theorem stepWhileAux_agreeOn (bounds : RegionBounds) (c : Op .bool []) (body : L
   | 0 => rw [stepWhileAux, stepWhileAux]; exact .none
   | n + 1 =>
       rw [stepWhileAux, stepWhileAux]
+      dsimp only
       rw [Stmt.whileTraceSafe] at hms
       obtain ⟨hmsc, hms⟩ := hms
       have IHc := evalOp_agreeOn bounds c s₁ s₂ hag hmsc
@@ -2020,8 +2021,8 @@ theorem stepWhileAux_agreeOn (bounds : RegionBounds) (c : Op .bool []) (body : L
       | some vc =>
           simp only [h1] at hms ⊢
           by_cases hb : vc.data PUnit.unit = true
-          · rw [if_pos hb] at hms
-            rw [if_pos hb, if_pos hb]
+          · rw [ite_eq_left hb] at hms
+            rw [ite_eq_left hb, ite_eq_left hb]
             have hstep := stepStmts_agreeOn bounds body s₁ s₂ hms.1 hag
             have hnext := hms.2
             cases h2 : stepStmts body s₁ with
@@ -2037,7 +2038,7 @@ theorem stepWhileAux_agreeOn (bounds : RegionBounds) (c : Op .bool []) (body : L
                     simp only [h2] at hnext
                     cases hstep with
                     | some hrel => exact stepWhileAux_agreeOn bounds c body n t1 t2 hnext hrel
-          · rw [if_neg hb, if_neg hb]
+          · rw [ite_eq_right hb, ite_eq_right hb]
             exact .some hag
   termination_by (sizeOf body, n)
   decreasing_by all_goals (first | omega | (subst_vars; simp_wf; omega))

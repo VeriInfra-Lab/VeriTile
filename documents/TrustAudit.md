@@ -8,7 +8,7 @@ these commands check exactly that.
 ## Run the gates
 
 ```bash
-# install the pinned comparator/exporter and sandbox tools once
+# Install bubblewrap on Linux, then set up the pinned Lake comparator.
 scripts/setup-comparator.sh /tmp/veritile-proof-tools
 export PATH="/tmp/veritile-proof-tools/bin:$PATH"
 

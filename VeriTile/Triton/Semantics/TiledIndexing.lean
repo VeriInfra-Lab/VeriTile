@@ -82,26 +82,12 @@ theorem partialLSE_full_zero_self_eq_stableLSE {n : Nat}
   have h_valid : validLanes n (n+1) 0 = Finset.univ := by
     ext i
     simp [validLanes, Nat.lt_succ_iff.mp i.isLt]
-  have h_scaled :
-      (fun x : Fin (n+1) =>
-        if HAS_SCALE = true then
-          if (x : Nat) ≤ n then xs x * scale else 0
-        else
-          if (x : Nat) ≤ n then xs x else 0)
-      =
-      (fun x : Fin (n+1) =>
-        if HAS_SCALE = true then xs x * scale else xs x) := by
-    funext x
-    have hx : (x : Nat) ≤ n := Nat.lt_succ_iff.mp x.isLt
-    by_cases h : HAS_SCALE = true <;> simp [h, hx]
+  have h_scaled : scaledLane_full (n := n) xs 0 HAS_SCALE scale =
+      fun i => if HAS_SCALE then xs i * scale else xs i := by
+    funext i
+    simp only [scaledLane_full, Nat.zero_mul, Nat.zero_add, dite_eq_left i.isLt, Fin.eta]
   unfold partialLSE_full stableLSE stableLSEWithShift blockMax
-  simp [h_valid, scaledLane_full, h_scaled]
-  congr 1
-  apply Finset.sum_congr rfl
-  intro x _hx
-  congr 1
-  have hx : (x : Nat) ≤ n := Nat.lt_succ_iff.mp x.isLt
-  by_cases h : HAS_SCALE = true <;> simp [h, hx]
+  simp only [h_valid, h_scaled]
 
 /-! ## Tiled aggregation math -/
 
@@ -165,7 +151,7 @@ noncomputable def blockIndex {D : Nat} (n : Nat) (g : Fin D → ℝ)
 theorem blockIndex_eq_of_valid {D : Nat} {n : Nat} (g : Fin D → ℝ)
     (i_d : Nat) (i : Fin (n+1)) (h : i_d * (n+1) + i.val < D) :
     blockIndex n g i_d i = g ⟨i_d * (n+1) + i.val, h⟩ := by
-  unfold blockIndex; rw [dif_pos h]
+  unfold blockIndex; rw [dite_eq_left h]
 
 /-- A sum over `Fin D` decomposes via the divmod bijection into a double sum over
 blocks. -/
@@ -282,7 +268,7 @@ theorem aggregate_partialLSE_eq_fullRowLSE
     have hmem : i_d.val * (n+1) + i.val < D := mem_validLanes_iff.mp hi
     rw [blockIndex_eq_of_valid (fun j => Real.exp (f j)) i_d.val i hmem]
     unfold scaledLane_full
-    simp only [dif_pos hmem]
+    simp only [dite_eq_left hmem]
     show Real.exp (if HAS_SCALE then xs ⟨_, _⟩ * scale else xs ⟨_, _⟩) =
         Real.exp (f ⟨_, _⟩)
     rcases HAS_SCALE with _ | _

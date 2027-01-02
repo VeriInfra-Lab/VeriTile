@@ -102,25 +102,25 @@ level (block-ptr load with no `boundary_check`). -/
   simp [BlockPtr.inBounds]
 
 /-- Dimension at an axis. -/
-def axisDim : (shape : TileShape) → Fin shape.length → Nat
+@[implicit_reducible] def axisDim : (shape : TileShape) → Fin shape.length → Nat
   | [], axis => nomatch axis
   | d :: _, ⟨0, _⟩ => d
   | _ :: rest, ⟨k + 1, h⟩ => axisDim rest ⟨k, Nat.succ_lt_succ_iff.mp h⟩
 
 /-- Remove an axis from a shape (`keep_dims = false` reduction shape). -/
-def eraseAxis : (shape : TileShape) → Fin shape.length → TileShape
+@[implicit_reducible] def eraseAxis : (shape : TileShape) → Fin shape.length → TileShape
   | [], axis => nomatch axis
   | _ :: rest, ⟨0, _⟩ => rest
   | d :: rest, ⟨k + 1, h⟩ => d :: eraseAxis rest ⟨k, Nat.succ_lt_succ_iff.mp h⟩
 
 /-- Replace an axis by dimension `1` (`keep_dims = true` reduction shape). -/
-def setAxisOne : (shape : TileShape) → Fin shape.length → TileShape
+@[implicit_reducible] def setAxisOne : (shape : TileShape) → Fin shape.length → TileShape
   | [], axis => nomatch axis
   | _ :: rest, ⟨0, _⟩ => 1 :: rest
   | d :: rest, ⟨k + 1, h⟩ => d :: setAxisOne rest ⟨k, Nat.succ_lt_succ_iff.mp h⟩
 
 /-- Output shape of a reduction over `axis`. -/
-def reduceShape (shape : TileShape) (axis : Fin shape.length) (keepDims : Bool) :
+@[implicit_reducible] def reduceShape (shape : TileShape) (axis : Fin shape.length) (keepDims : Bool) :
     TileShape :=
   if keepDims then setAxisOne shape axis else eraseAxis shape axis
 
@@ -305,7 +305,7 @@ Matches on `shape` first (then `axis`) so the empty-shape case picks up
 the only `Fin 1` value at the function level — this keeps each constructor
 clause `rfl`-reducible to a concrete `List Nat` when `shape` is a literal
 in user code. -/
-def insertAxis : (shape : TileShape) → Fin (shape.length + 1) → Nat → TileShape
+@[implicit_reducible] def insertAxis : (shape : TileShape) → Fin (shape.length + 1) → Nat → TileShape
   | [],         _,          n => [n]
   | d :: rest,  ⟨0, _⟩,     n => n :: d :: rest
   | d :: rest,  ⟨k + 1, h⟩, n =>

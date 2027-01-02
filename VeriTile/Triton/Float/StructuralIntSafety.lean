@@ -222,8 +222,8 @@ theorem safeOp_mode {α : Type} [Inhabited α] (M : Algebra α) (m n : IntMode)
       obtain rfl : vc = w := Option.some.inj (hb.symm.trans hw)
       have hs' := hs.2 vc ha
       split at hv
-      · rename_i h; rw [if_pos h] at hs' ⊢; exact safeOp_mode M m n _ bounds x s v hv hs'
-      · rename_i h; rw [if_neg h] at hs' ⊢; exact safeOp_mode M m n _ bounds y s v hv hs'
+      · rename_i h; rw [ite_eq_left h] at hs' ⊢; exact safeOp_mode M m n _ bounds x s v hv hs'
+      · rename_i h; rw [ite_eq_right h] at hs' ⊢; exact safeOp_mode M m n _ bounds y s v hv hs'
   | _, _, .natRequire c x, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
   | _, _, .intRequire c x, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)
   | _, _, .natFit c x, s => by strict_safe_arm (safeOp_mode M m n) (safeDeltas_mode M m n)

@@ -8,6 +8,8 @@ open VeriTile Triton FP.Structural FP.Guarded FP.ScalarArithmetic
 open VeriTile.Triton.FP.ScalarReduction VeriTile.Triton.FP.Equational VeriTile.Triton.FP.ReductionSchedule
 noncomputable section
 
+set_option maxRecDepth 4096
+
 /-- The fp32 computation slot: unit roundoff, absolute allowance, safe magnitude. -/
 abbrev u32 : ℝ := roundoff (some .fp32) .real
 abbrev t32 : ℝ := tiny (some .fp32) .real
@@ -190,7 +192,7 @@ theorem growth_le : (1 + u32) ^ (2048 : ℕ) ≤ 3 := by
   have h1 : 1 + u32 ≤ Real.exp u32 := by linarith [Real.add_one_le_exp u32]
   have h0 : (0 : ℝ) ≤ 1 + u32 := by linarith [u32_pos]
   have h3 : Real.exp u32 ^ (2048 : ℕ) = Real.exp (((2048 : ℕ) : ℝ) * u32) :=
-    (Real.exp_nat_mul u32 2048).symm
+    (Real.exp_natCast_mul 2048 u32).symm
   have h4 : Real.exp (((2048 : ℕ) : ℝ) * u32) ≤ Real.exp 1 := by
     apply Real.exp_le_exp.mpr
     have := u32_le

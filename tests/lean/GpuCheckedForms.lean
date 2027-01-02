@@ -103,7 +103,7 @@ unspecified. -/
 example : (Ext.fin (-7.9)).truncSigned 32 = some (-7) := by
   have h : tritonTruncTowardZero (-7.9) = -7 := by
     unfold tritonTruncTowardZero
-    rw [if_neg (by norm_num)]
+    rw [ite_eq_right (by norm_num)]
     have : Int.floor (-(-7.9 : ℝ)) = 7 := by rw [Int.floor_eq_iff]; constructor <;> norm_num
     rw [this]
   simp [Ext.truncSigned, h]

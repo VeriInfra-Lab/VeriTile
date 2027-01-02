@@ -108,7 +108,7 @@ theorem optimized_run (xReg yReg : RegionName) (B : Nat) (hBlock : B.isPowerOfTw
   · rw [BlockState.scatter_readback_nd _ _ _ hinj (i, PUnit.unit)]
     simp [hx, Ext.realExp, Ext.realLog, FloatDType.cast]
     intro h
-    rw [if_neg (fun hc => absurd (h hc.1) (not_lt.mpr hc.2))]
+    rw [ite_eq_right (fun hc => absurd (h hc.1) (not_lt.mpr hc.2))]
     simp [(Real.exp_pos (xs i)).not_gt, (Real.exp_pos (xs i)).ne']
   · rcases hmiss with hr | ho
     · exact (BlockState.foldl_writeMem_mem_preserve_other_region _ _ _ r hr o _).trans rfl

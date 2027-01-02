@@ -186,6 +186,8 @@ example (X Y : RegionName) (s : BlockState) :
   have hl : ∀ a : Fin 4, 2 ≤ a.val → (0 : Int) ≤ -2 + ((a.val : Nat) : Int) := fun a h => by omega
   simp [maskedPointer_body, stepStmts, stepStmt, evalOp, BlockState.setReg, Tile.bop, Tile.cop,
     ComparableDType.ge, Tile.ptrAdd, Tile.ptrAddInt, Tile.ptrLanesValid_iff, NumericDType.sub, hl]
+  erw [ite_eq_left (by intro a _ h; exact of_decide_eq_true h)]
+  rfl
 
 theorem programPointer_body (X Y : RegionName) : (programPointer X Y).toAlgKernel.body =
     [ .assign .nat [] "pid" (.programId 0),

@@ -71,7 +71,7 @@ private def checkedReturn (first second : Name) (source : String)
     imports := imports ++ [(name.getId.eraseMacroScopes.toString,← textValue value)]
   let _ ← checkedReturn first second source imports
   let pairs ← imports.mapM fun (a,b) => mkAppM ``Prod.mk #[mkStrLit a,mkStrLit b]
-  let importValue ← mkListLit (mkApp2 (mkConst ``Prod [levelZero,levelZero])
+  let importValue ← mkListLit (mkApp2 (mkConst ``Prod [Level.zero,Level.zero])
     (mkConst ``String) (mkConst ``String)) pairs
   ensureHasType expected (mkApp4 (mkConst ``ImportedBinaryJitFunction.mk)
     (mkStrLit first.toString) (mkStrLit second.toString) (mkStrLit source) importValue)

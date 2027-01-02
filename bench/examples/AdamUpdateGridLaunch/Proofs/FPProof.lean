@@ -104,7 +104,7 @@ private theorem sameMemory (r : Rounding) (plans : Plans) (lr wd b1 b2 : ℝ) (n
   congr 1
   funext mem i
   by_cases h : s.pids 0*B+i.1.val<n
-  · simp only [h,if_true]
+  · simp only [h,ite_true]
     rw [MaskedBinaryAdd.roundedGood r plans]
   · simp [h]
 

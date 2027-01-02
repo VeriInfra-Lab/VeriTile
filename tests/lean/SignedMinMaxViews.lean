@@ -37,15 +37,10 @@ theorem real_negative_views (s : BlockState) :
     Tile.scalar, Tile.expandDim, Tile.select, Tile.cop, NumericDType.sub,
     ComparableDType.lt, ComparableDType.gt, Broadcast.leftIndex,
     Broadcast.rightIndex, -Tile.scalar_eta]
-  dsimp only [Option.bind]
-  simp only [BlockState.setReg]
-  simp
   constructor
-  · apply Tile.ext
-    rintro ⟨i,j,u⟩
+  · funext ⟨i,j,u⟩
     fin_cases i <;> rfl
-  · apply Tile.ext
-    rintro ⟨i,j,u⟩
+  · funext ⟨i,j,u⟩
     fin_cases j <;> rfl
 
 theorem fp_negative_views {α : Type} [Inhabited α]

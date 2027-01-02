@@ -205,7 +205,7 @@ theorem apply_cas_failure
         { cell := cell, op := .cas, input := cmp,
           extraInput := some replacement,
           observed := some old, result := some old }) := by
-  simp [apply, RMWEvent.withObservedResult, if_neg h]
+  simp [apply, RMWEvent.withObservedResult, ite_eq_right h]
 
 end RMWOp
 
@@ -960,8 +960,8 @@ theorem writeMemTyped_int_readMemValue_nat_of_ne (s : BlockState)
   by_cases h : r = region ∧ o = offset
   · rcases h with ⟨rfl, rfl⟩
     dsimp
-    rw [if_pos (show r = r ∧ o = o from ⟨rfl, rfl⟩),
-      if_pos (show r = r ∧ o = o from ⟨rfl, rfl⟩)]
+    rw [ite_eq_left (show r = r ∧ o = o from ⟨rfl, rfl⟩),
+      ite_eq_left (show r = r ∧ o = o from ⟨rfl, rfl⟩)]
     rfl
   · simp [h]
 
@@ -971,7 +971,7 @@ kernel proofs), the readback is unchanged regardless of the offset. -/
 theorem writeMem_readMem_of_ne_region (s : BlockState) (region : RegionName)
     (offset : Nat) (v : Ext) (r : RegionName) (o : Nat) (h : r ≠ region) :
     (s.writeMem region offset v).readMem r o = s.readMem r o := by
-  rw [writeMem_readMem, if_neg]
+  rw [writeMem_readMem, ite_eq_right]
   rintro ⟨hR, _⟩
   exact h hR
 
@@ -983,7 +983,7 @@ spherical harmonics) where stores at offset `+ k₁, +k₂, ...` with distinct
 theorem writeMem_readMem_of_ne_offset (s : BlockState) (region : RegionName)
     (offset : Nat) (v : Ext) (r : RegionName) (o : Nat) (h : o ≠ offset) :
     (s.writeMem region offset v).readMem r o = s.readMem r o := by
-  rw [writeMem_readMem, if_neg]
+  rw [writeMem_readMem, ite_eq_right]
   rintro ⟨_, hO⟩
   exact h hO
 
@@ -997,8 +997,8 @@ theorem writeMem_readMem_of_ne_offset (s : BlockState) (region : RegionName)
   by_cases h : r = region ∧ o = offset
   · rcases h with ⟨rfl, rfl⟩
     dsimp
-    rw [if_pos (show r = r ∧ o = o from ⟨rfl, rfl⟩),
-      if_pos (show r = r ∧ o = o from ⟨rfl, rfl⟩)]
+    rw [ite_eq_left (show r = r ∧ o = o from ⟨rfl, rfl⟩),
+      ite_eq_left (show r = r ∧ o = o from ⟨rfl, rfl⟩)]
     cases dtype <;> rfl
   · simp [h]
 
@@ -1031,7 +1031,7 @@ private theorem foldl_writeMem_preserves {α : Type} {region : RegionName}
     rw [writeMem_readMem]
     show (if region = region ∧ o = offsetFn hd then valueFn hd else s.readMem region o)
         = s.readMem region o
-    rw [if_neg]
+    rw [ite_eq_right]
     rintro ⟨_, h_eq⟩
     exact hhd h_eq.symm
 
@@ -1055,7 +1055,7 @@ theorem scatter_readback_list {α : Type} {region : RegionName}
   rw [writeMem_readMem]
   show (if region = region ∧ offsetFn i = offsetFn i then valueFn i else _)
       = valueFn i
-  exact if_pos ⟨rfl, rfl⟩
+  exact ite_eq_left ⟨rfl, rfl⟩
 
 theorem scatter_readback {region : RegionName} {n : Nat}
     (s : BlockState) (offsetFn : Fin n → Nat) (valueFn : Fin n → Ext)
@@ -1092,19 +1092,19 @@ private theorem foldl_writeMem_masked_preserves {α : Type} {region : RegionName
       fun k hk hmk => h k (List.mem_cons_of_mem hd hk) hmk
     by_cases hmaskhd : mask hd = true
     · have hhd : offsetFn hd ≠ o := h hd (List.mem_cons_self) hmaskhd
-      simp only [hmaskhd, if_true]
+      simp only [hmaskhd, ite_true]
       rw [ih _ htl]
       rw [writeMem_readMem]
       show (if region = region ∧ o = offsetFn hd then valueFn hd else s.readMem region o)
           = s.readMem region o
-      rw [if_neg]
+      rw [ite_eq_right]
       rintro ⟨_, h_eq⟩
       exact hhd h_eq.symm
     · have hmaskhd' : mask hd = false := by
         rcases hmaskFalse : mask hd
         · rfl
         · exact absurd hmaskFalse hmaskhd
-      simp only [hmaskhd', if_false, Bool.false_eq_true]
+      simp only [hmaskhd', ite_false, Bool.false_eq_true]
       exact ih _ htl
 
 theorem scatter_readback_masked_list {α : Type} {region : RegionName}
@@ -1133,16 +1133,16 @@ theorem scatter_readback_masked_list {α : Type} {region : RegionName}
     exact hi_notin_l2 hk
   rw [foldl_writeMem_masked_preserves offsetFn valueFn mask (offsetFn i) l₂ _ h_l2_not_in]
   by_cases hmi : mask i = true
-  · simp only [hmi, if_true]
+  · simp only [hmi, ite_true]
     rw [writeMem_readMem]
     show (if region = region ∧ offsetFn i = offsetFn i then valueFn i else _)
         = valueFn i
-    exact if_pos ⟨rfl, rfl⟩
+    exact ite_eq_left ⟨rfl, rfl⟩
   · have hmi' : mask i = false := by
       rcases hmiFalse : mask i
       · rfl
       · exact absurd hmiFalse hmi
-    simp only [hmi', if_false, Bool.false_eq_true]
+    simp only [hmi', ite_false, Bool.false_eq_true]
     rw [foldl_writeMem_masked_preserves offsetFn valueFn mask (offsetFn i) l₁ _ h_l1_not_in]
 
 theorem scatter_readback_masked {region : RegionName} {n : Nat}
@@ -1208,20 +1208,20 @@ private theorem foldl_writeMemTyped_nat_masked_preserves {α : Type} {region : R
       fun k hk hmk => h k (List.mem_cons_of_mem hd hk) hmk
     by_cases hmaskhd : mask hd = true
     · have hhd : offsetFn hd ≠ o := h hd (List.mem_cons_self) hmaskhd
-      simp only [hmaskhd, if_true]
+      simp only [hmaskhd, ite_true]
       rw [ih _ htl]
       rw [writeMemTyped_nat_readMemValue_nat]
       show (if region = region ∧ o = offsetFn hd then valueFn hd
           else s.readMemValue TileDType.nat region o) =
         s.readMemValue TileDType.nat region o
-      rw [if_neg]
+      rw [ite_eq_right]
       rintro ⟨_, h_eq⟩
       exact hhd h_eq.symm
     · have hmaskhd' : mask hd = false := by
         rcases hmaskFalse : mask hd
         · rfl
         · exact absurd hmaskFalse hmaskhd
-      simp only [hmaskhd', if_false, Bool.false_eq_true]
+      simp only [hmaskhd', ite_false, Bool.false_eq_true]
       exact ih _ htl
 
 theorem scatter_readback_nat_prop_masked_nd {region : RegionName} {shape : TileShape}
@@ -1269,11 +1269,11 @@ theorem scatter_readback_nat_prop_masked_nd {region : RegionName} {shape : TileS
   rw [foldl_writeMemTyped_nat_masked_preserves offsetFn valueFn (fun k => decide (P k))
     (offsetFn i) l₂ _ h_l2_not_in]
   by_cases hPi : P i
-  · simp only [hPi, if_true]
+  · simp only [hPi, ite_true]
     rw [writeMemTyped_nat_readMemValue_nat]
     show (if region = region ∧ offsetFn i = offsetFn i then valueFn i else _) = valueFn i
-    exact if_pos ⟨rfl, rfl⟩
-  · simp only [hPi, if_false]
+    exact ite_eq_left ⟨rfl, rfl⟩
+  · simp only [hPi, ite_false]
     rw [foldl_writeMemTyped_nat_masked_preserves offsetFn valueFn (fun k => decide (P k))
       (offsetFn i) l₁]
     exact h_l1_not_in
@@ -1297,13 +1297,13 @@ theorem foldl_writeMem_prop_masked_readMem_other_region {α : Type}
       have htl : ∀ k, k ∈ tl → P k → R ≠ regionFn k :=
         fun k hk hPk => h_other k (List.mem_cons_of_mem hd hk) hPk
       by_cases hhd : P hd
-      · simp only [hhd, if_true]
+      · simp only [hhd, ite_true]
         rw [ih _ htl]
         rw [writeMem_readMem]
-        rw [if_neg]
+        rw [ite_eq_right]
         rintro ⟨hR, _⟩
         exact (h_other hd (List.mem_cons_self) hhd) hR
-      · simp only [hhd, if_false]
+      · simp only [hhd, ite_false]
         exact ih _ htl
 
 /-- Specialization of `foldl_writeMem_prop_masked_readMem_other_region` to
@@ -1350,10 +1350,10 @@ theorem foldl_writeMem_const_region_bool_masked_readMem_other {α : Type}
   | cons hd tl ih =>
       rw [List.foldl_cons]
       by_cases hhd : P hd = true
-      · simp only [hhd, if_true]
+      · simp only [hhd, ite_true]
         rw [ih]
         rw [writeMem_readMem]
-        rw [if_neg]
+        rw [ite_eq_right]
         rintro ⟨hR, _⟩
         exact hRR hR
       · have : (P hd) = false := by
@@ -1386,13 +1386,13 @@ theorem foldl_writeMem_same_region_disjoint_offsets_readMem {α : Type}
       have htl : ∀ k, k ∈ tl → P k → off ≠ offsetFn k :=
         fun k hk hPk => hOff k (List.mem_cons_of_mem hd hk) hPk
       by_cases hhd : P hd
-      · simp only [hhd, if_true]
+      · simp only [hhd, ite_true]
         rw [ih _ htl]
         rw [writeMem_readMem]
-        rw [if_neg]
+        rw [ite_eq_right]
         rintro ⟨_, hOffEq⟩
         exact (hOff hd (List.mem_cons_self) hhd) hOffEq
-      · simp only [hhd, if_false]
+      · simp only [hhd, ite_false]
         exact ih _ htl
 
 theorem foldl_writeMemTyped_natAt_prop_masked_readMem_other_region {α : Type}
@@ -1412,7 +1412,7 @@ theorem foldl_writeMemTyped_natAt_prop_masked_readMem_other_region {α : Type}
       have htl : ∀ k, k ∈ tl → P k → R ≠ regionFn k :=
         fun k hk hPk => h_other k (List.mem_cons_of_mem hd hk) hPk
       by_cases hhd : P hd
-      · simp only [hhd, if_true]
+      · simp only [hhd, ite_true]
         rw [ih _ htl]
         unfold readMem
         change (match
@@ -1424,10 +1424,10 @@ theorem foldl_writeMemTyped_natAt_prop_masked_readMem_other_region {α : Type}
           match (s.mem R off).readAs TileDType.real with
           | some value => value
           | none => Ext.fin 0
-        rw [if_neg]
+        rw [ite_eq_right]
         rintro ⟨hR, _⟩
         exact (h_other hd (List.mem_cons_self) hhd) hR
-      · simp only [hhd, if_false]
+      · simp only [hhd, ite_false]
         exact ih _ htl
 
 theorem scatter_readback_prop_masked_list_of_true {α : Type} {region : RegionName}
@@ -1453,7 +1453,7 @@ theorem scatter_readback_prop_masked_list_of_true {α : Type} {region : RegionNa
         exact List.mem_append_right l₁ (List.mem_cons_of_mem i hk)) hPk heq
     subst hki
     exact hi_notin_l2 hk
-  simp only [hPi, if_true]
+  simp only [hPi, ite_true]
   let st : BlockState :=
     (List.foldl
       (fun acc k => if P k then acc.writeMem region (offsetFn k) (valueFn k) else acc)
@@ -1534,7 +1534,7 @@ theorem scatter_preserves_other_region {α : Type}
     rw [writeMem_readMem]
     show (if R = region ∧ off = offsetFn hd then valueFn hd else s.readMem R off)
         = s.readMem R off
-    rw [if_neg]
+    rw [ite_eq_right]
     rintro ⟨h_R, _⟩
     exact h_ne h_R
 
@@ -1553,11 +1553,11 @@ theorem scatter_prop_masked_preserves_other_region {α : Type}
     intro s
     rw [List.foldl_cons, ih]
     by_cases hP : P hd
-    · simp only [hP, if_true]
+    · simp only [hP, ite_true]
       rw [writeMem_readMem]
       show (if R = region ∧ off = offsetFn hd then valueFn hd else s.readMem R off)
           = s.readMem R off
-      rw [if_neg]
+      rw [ite_eq_right]
       rintro ⟨h_R, _⟩
       exact h_ne h_R
     · simp [hP]
@@ -1577,11 +1577,11 @@ theorem scatter_prop_masked_preserves_other_offset {α : Type}
     intro s
     rw [List.foldl_cons, ih]
     by_cases hP : P hd
-    · simp only [hP, if_true]
+    · simp only [hP, ite_true]
       rw [writeMem_readMem]
       show (if region = region ∧ off = offsetFn hd then valueFn hd else s.readMem region off)
           = s.readMem region off
-      rw [if_neg]
+      rw [ite_eq_right]
       rintro ⟨_, h_off⟩
       exact h_ne hd hP h_off.symm
     · simp [hP]
@@ -1944,7 +1944,7 @@ theorem foldl_writeMem_mem_preserve_other_region {α : Type} {region : RegionNam
   | cons hd tl ih =>
       intro s
       rw [List.foldl_cons, ih, writeMem_mem,
-        if_neg (fun hc => hr hc.1)]
+        ite_eq_right (fun hc => hr hc.1)]
 
 /-- An unmasked `writeMem` scatter preserves every offset it does not hit. -/
 theorem foldl_writeMem_mem_preserve_unhit {α : Type} {region : RegionName}
@@ -1958,7 +1958,7 @@ theorem foldl_writeMem_mem_preserve_unhit {α : Type} {region : RegionName}
   | cons hd tl ih =>
       intro s
       rw [List.foldl_cons, ih (fun k hk => ho k (List.mem_cons_of_mem hd hk)),
-        writeMem_mem, if_neg (fun hc => ho hd (List.mem_cons_self) hc.2.symm)]
+        writeMem_mem, ite_eq_right (fun hc => ho hd (List.mem_cons_self) hc.2.symm)]
 
 end BlockState
 

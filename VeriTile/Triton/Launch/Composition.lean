@@ -80,7 +80,7 @@ theorem mergeFrames_mem_written {k : Kernel} {g : Grid} {s : BlockState}
   dsimp
   have hExists : ∃ idx : GridIndex g, (frames idx).writes (region, offset) :=
     ⟨idx, hWrite⟩
-  rw [dif_pos hExists]
+  rw [dite_eq_left hExists]
   let chosen : GridIndex g := Classical.choose hExists
   have hChosen : (frames chosen).writes (region, offset) :=
     Classical.choose_spec hExists
@@ -97,7 +97,7 @@ theorem mergeFrames_mem_unwritten {k : Kernel} {g : Grid} {s : BlockState}
   classical
   unfold Kernel.mergeFrames Kernel.GridWriteFootprint at *
   dsimp
-  rw [dif_neg hNotWritten]
+  rw [dite_eq_right hNotWritten]
 
 theorem mergeFrames_mem_eq_of_not_written {k : Kernel} {g : Grid} {s : BlockState}
     {frames : Kernel.GridFrames k g s}

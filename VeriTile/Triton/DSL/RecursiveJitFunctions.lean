@@ -641,7 +641,7 @@ private partial def expandNested (functions : List Function) (constants used : L
   let kernel ← LoopCarries.withBoundary boundary
     (SignedAugmentedAssignments.elaborateInvocation base (some (mkConst ``ComputeKernel)))
   if abiArguments.isEmpty then return ← ensureHasType expected kernel
-  let args ← elabTermEnsuringType (← `([$abiArguments,*])) (mkApp (mkConst ``List [levelZero]) (mkConst ``ScalarArgument))
+  let args ← elabTermEnsuringType (← `([$abiArguments,*])) (mkApp (mkConst ``List [Level.zero]) (mkConst ``ScalarArgument))
   ensureHasType expected (← mkAppM ``ComputeKernel.withScalarArguments #[kernel,args])
 
 

@@ -23,11 +23,11 @@ theorem wrap_of_range (t : IntType) (v : Int) (hw : 0 < t.width)
   have hpos : (0 : Int) < 2 ^ (w - 1) := pow_pos (by decide) _
   cases signed with
   | true =>
-      simp only [if_true] at hlo hhi ⊢
+      simp only [ite_true] at hlo hhi ⊢
       rw [Int.emod_eq_of_lt (by omega) (by rw [hpow]; omega)]
       omega
   | false =>
-      simp only [Bool.false_eq_true, if_false] at hlo hhi ⊢
+      simp only [Bool.false_eq_true, ite_false] at hlo hhi ⊢
       exact Int.emod_eq_of_lt hlo (by omega)
 
 end IntType
@@ -53,7 +53,7 @@ theorem fit_of_strict (c : IntCheck) {v r : Int}
   have hmod : signed = false → v % 2 ^ w = v := by
     intro hs
     subst hs
-    simp only [IntType.lo, IntType.hi, Bool.false_eq_true, if_false] at hlo hhi
+    simp only [IntType.lo, IntType.hi, Bool.false_eq_true, ite_false] at hlo hhi
     exact Int.emod_eq_of_lt hlo (by omega)
   cases m <;> cases kind <;> cases signed <;>
     simp_all [fit, IntType.lo, IntType.hi]
@@ -69,7 +69,7 @@ theorem fit_strict_eq (c : IntCheck) {v r : Int} (h : c.fit .strict v = some r) 
   obtain ⟨⟨signed, w⟩, kind⟩ := c
   simp only at hs ⊢
   subst hs
-  simp only [IntType.lo, IntType.hi, Bool.false_eq_true, if_false] at hlo hhi
+  simp only [IntType.lo, IntType.hi, Bool.false_eq_true, ite_false] at hlo hhi
   exact Int.emod_eq_of_lt hlo (by omega)
 
 theorem fitNat_of_strict (c : IntCheck) {n r : Nat}
@@ -88,7 +88,7 @@ theorem fitNatAll_of_strict {shape : TileShape} (c : IntCheck)
   have hsome : ∀ i, ∃ x, c.fitNat .strict (v i) = some x := fun i => by
     have := List.all_eq_true.mp hall i (TileShape.mem_allIndices shape i)
     exact Option.isSome_iff_exists.mp this
-  rw [if_pos (List.all_eq_true.mpr fun i _ => by
+  rw [ite_eq_left (List.all_eq_true.mpr fun i _ => by
     obtain ⟨x, hx⟩ := hsome i
     rw [c.fitNat_of_strict hx m]; rfl)]
   congr 1
@@ -105,7 +105,7 @@ theorem fitAll_of_strict {shape : TileShape} (c : IntCheck)
   have hsome : ∀ i, ∃ x, c.fit .strict (v i) = some x := fun i => by
     have := List.all_eq_true.mp hall i (TileShape.mem_allIndices shape i)
     exact Option.isSome_iff_exists.mp this
-  rw [if_pos (List.all_eq_true.mpr fun i _ => by
+  rw [ite_eq_left (List.all_eq_true.mpr fun i _ => by
     obtain ⟨x, hx⟩ := hsome i
     rw [c.fit_of_strict hx m]; rfl)]
   congr 1
@@ -163,10 +163,10 @@ theorem fitNatAll_strict_of_forall {shape : TileShape} (c : IntCheck)
     c.fitNatAll .strict v = some v := by
   have hfit : ∀ i, c.fitNat .strict (v i) = some (v i) := fun i => by
     unfold fitNat
-    rw [fit_strict, if_pos ⟨hw, le_trans hlo (by omega), h i⟩]
+    rw [fit_strict, ite_eq_left ⟨hw, le_trans hlo (by omega), h i⟩]
     simp
   unfold fitNatAll
-  rw [if_pos (List.all_eq_true.mpr fun i _ => by rw [hfit i]; rfl)]
+  rw [ite_eq_left (List.all_eq_true.mpr fun i _ => by rw [hfit i]; rfl)]
   congr 1
   funext i
   rw [hfit i]; rfl
@@ -177,9 +177,9 @@ theorem fitAll_strict_of_forall {shape : TileShape} (c : IntCheck)
     (h : ∀ i, c.ty.lo ≤ v i ∧ v i ≤ c.ty.hi) :
     c.fitAll .strict v = some v := by
   have hfit : ∀ i, c.fit .strict (v i) = some (v i) := fun i => by
-    rw [fit_strict, if_pos ⟨hw, h i⟩]
+    rw [fit_strict, ite_eq_left ⟨hw, h i⟩]
   unfold fitAll
-  rw [if_pos (List.all_eq_true.mpr fun i _ => by rw [hfit i]; rfl)]
+  rw [ite_eq_left (List.all_eq_true.mpr fun i _ => by rw [hfit i]; rfl)]
   congr 1
   funext i
   rw [hfit i]; rfl
@@ -189,7 +189,7 @@ theorem fitNatAll_eq_none {shape : TileShape} (m : IntMode) (c : IntCheck)
     (v : TileIndex shape → Nat) (i : TileIndex shape) (h : c.fitNat m (v i) = none) :
     c.fitNatAll m v = none := by
   unfold fitNatAll
-  rw [if_neg]
+  rw [ite_eq_right]
   intro hall
   have := List.all_eq_true.mp hall i (TileShape.mem_allIndices shape i)
   simp [h] at this
@@ -199,7 +199,7 @@ theorem fitAll_eq_none {shape : TileShape} (m : IntMode) (c : IntCheck)
     (v : TileIndex shape → Int) (i : TileIndex shape) (h : c.fit m (v i) = none) :
     c.fitAll m v = none := by
   unfold fitAll
-  rw [if_neg]
+  rw [ite_eq_right]
   intro hall
   have := List.all_eq_true.mp hall i (TileShape.mem_allIndices shape i)
   simp [h] at this

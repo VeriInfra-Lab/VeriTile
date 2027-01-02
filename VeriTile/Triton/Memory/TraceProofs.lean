@@ -104,7 +104,7 @@ theorem loop_safe {bounds : RegionBounds} {idx : RegName} {n : Nat} {body : List
       stepStmts body (s.setReg idx .nat [] (Tile.scalar i)) = some t → P t) :
     ∀ (fuel start : Nat) (s : BlockState), n - start ≤ fuel → P s →
       Stmt.forLoopTraceSafe bounds idx start n body s
-  | 0, start, s, hf, _ => by rw [Stmt.forLoopTraceSafe, if_neg (by omega)]; trivial
+  | 0, start, s, hf, _ => by rw [Stmt.forLoopTraceSafe, ite_eq_right (by omega)]; trivial
   | fuel + 1, start, s, hf, hp => by
     rw [Stmt.forLoopTraceSafe]
     split

@@ -213,10 +213,10 @@ theorem union_ok (v : Env R) (e : PyExpr) {a b c d : Option Int} {p} (h : Form.u
     (Condition.between e p.1 p.2).Is v ↔ (Condition.between e a b).Is v ∨ (Condition.between e c d).Is v := by
   unfold Form.union at h
   by_cases hm : (Form.meets c b && Form.meets a d) = Bool.true
-  · rw [if_pos hm] at h; cases h
+  · rw [ite_eq_left hm] at h; cases h
     cases a <;> cases b <;> cases c <;> cases d <;>
       simp [Form.meets, Form.lower, Form.upper, Condition.Is] at hm ⊢ <;> omega
-  · rw [if_neg hm] at h; cases h
+  · rw [ite_eq_right hm] at h; cases h
 
 theorem mkOr_ok (v : Env R) (p q : Form) : (Form.mkOr p q).Holds v ↔ p.Holds v ∨ q.Holds v := by
   unfold Form.mkOr
@@ -226,7 +226,7 @@ theorem mkOr_ok (v : Env R) (p q : Form) : (Form.mkOr p q).Holds v ↔ p.Holds v
       split
       · next e =>
         subst e
-        simp only [Form.Holds, if_true]
+        simp only [Form.Holds, ite_true]
         exact union_ok v _ h
       · rfl
     · rfl
@@ -308,7 +308,7 @@ theorem ofTree_ok (v : Env R) (t : Cases Reject Unit) : (Form.ofTree t).Holds v 
 theorem mkAll_ok (v : Env R) (r j first single p) : (Form.mkAll r j first single p).Holds v ↔ (Form.all r r.count.expr j first single p).Holds v := by
   unfold Form.mkAll; split
   · simp [Form.Holds]
-  · simp only [Form.Holds, if_true, Condition.Is, true_and, imp_false]
+  · simp only [Form.Holds, ite_true, Condition.Is, true_and, imp_false]
     constructor
     · intro h k hk _; omega
     · intro h; have := h first (le_refl _) (fun _ => rfl); omega

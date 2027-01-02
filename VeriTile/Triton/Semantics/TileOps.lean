@@ -4,7 +4,7 @@ VeriTile.Triton.Semantics.TileOps
 Tile-level semantic operators used by expression evaluation.
 -/
 
-import Mathlib.Data.Real.Sqrt
+import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Analysis.SpecialFunctions.Exp
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import Mathlib.Analysis.SpecialFunctions.Sigmoid
@@ -463,7 +463,7 @@ theorem Ext.realPow_some (a b : ℝ) (h : 0 < a ∨ (a = 0 ∧ 0 ≤ b)) :
     rintro ⟨ha, -⟩; rcases h with h | ⟨h, -⟩ <;> linarith
   have h2 : ¬ (a = 0 ∧ b < 0) := by
     rintro ⟨ha, hb⟩; rcases h with h | ⟨-, h⟩ <;> linarith
-  simp only [Ext.realPow, if_neg h1, if_neg h2]
+  simp only [Ext.realPow, ite_eq_right h1, ite_eq_right h2]
 
 @[simp] theorem Ext.realPow_some_pos {a : ℝ} (b : ℝ) (h : 0 < a) :
     Ext.realPow (.fin a) (.fin b) = .fin (Real.rpow a b) :=
@@ -806,7 +806,7 @@ guard `tl.min(..., return_indices=False)` against empty axes. -/
     (h : TileShape.axisDim shape axis = 0) :
     Tile.reduceMinDrop axis x = none := by
   unfold Tile.reduceMinDrop
-  rw [dif_neg (by omega)]
+  rw [dite_eq_right (by omega)]
 
 noncomputable def Tile.reduceMinKeep {shape : TileShape}
     (axis : Fin shape.length) (x : Tile .real shape) :
@@ -845,7 +845,7 @@ guard `tl.max(..., return_indices=False)` against empty axes. -/
     (h : TileShape.axisDim shape axis = 0) :
     Tile.reduceMaxDrop axis x = none := by
   unfold Tile.reduceMaxDrop
-  rw [dif_neg (by omega)]
+  rw [dite_eq_right (by omega)]
 
 noncomputable def Tile.reduceMaxKeep {shape : TileShape}
     (axis : Fin shape.length) (x : Tile .real shape) :

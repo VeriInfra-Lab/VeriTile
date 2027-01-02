@@ -303,11 +303,11 @@ verso/                     Slide deck / overview
 
 ## Environment
 
-- Lean 4 (`v4.29.0`) + Mathlib
+- Lean 4 and Mathlib (both `v4.37.1`)
 - Optional, for agent-assisted proof automation: [Claude Code CLI](https://docs.claude.com/en/docs/claude-code) +
   [`lean4-skills`](https://github.com/lean4-skills/lean4-skills)
-- For artifact/bench verification and proof automation: Python 3 and the official comparator, lean4export,
-  and landrun on Linux with a systemd user service; see
+- Artifact verification, benchmark audits and proof automation use Python 3 and
+  `lake comparator` on Linux with bubblewrap and a systemd user service. See
   [installation instructions](scripts/README.md#setup).
 
 ## Roadmap

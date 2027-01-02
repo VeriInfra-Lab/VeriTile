@@ -72,7 +72,6 @@ Every eagerly evaluated operand lane is guarded in its original fp32 channel. -/
       rfl
     simp only [Option.bind_some, run, step, Structural.evalExpr]
     erw [hw]
-    rfl
 
 #guard_msgs (drop info) in
 #auditModuleAxioms

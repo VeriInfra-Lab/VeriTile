@@ -30,6 +30,7 @@ theorem runtime_metadata {α : Type} [Inhabited α] (model : Algebra α)
       evalOffsets,Region.cast,Option.bind]
     rfl
   · simp
+    rfl
 
 /-- A transposed runtime layout changes the addresses used by the pointer,
 not just an unused metadata annotation. -/

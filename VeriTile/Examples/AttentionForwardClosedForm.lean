@@ -339,8 +339,8 @@ theorem dot_headMasked {BD HA N M : Nat} (hHA : HA ≤ BD)
     funext e
     rw [hq e, hk e]
     by_cases he : e.val < HA
-    · simp only [if_pos he]; rfl
-    · simp only [if_neg he]; exact congrArg Ext.fin (mul_zero _)
+    · simp only [ite_eq_left he]; rfl
+    · simp only [ite_eq_right he]; exact congrArg Ext.fin (mul_zero _)
   rw [hterm, ← Ext.coe_sum]
   congr 1
   rw [show (fun e : Fin BD => if e.val < HA then f r e * g e jL else 0)
@@ -350,7 +350,7 @@ theorem dot_headMasked {BD HA N M : Nat} (hHA : HA ≤ BD)
   · funext e
     by_cases he : e.val < HA
     · have hcast : Fin.castLE hHA (⟨e.val, he⟩ : Fin HA) = e := Fin.ext (by simp)
-      simp only [if_pos he, dif_pos he, hcast]
+      simp only [ite_eq_left he, dite_eq_left he, hcast]
     · simp [he]
 
 /-- **reduceSum over axis 1** (the `l_ij = tl.sum(p, 1)` / accumulator column
@@ -386,7 +386,7 @@ to `mP`'s block-max (`Finset.sup` of coerced per-key scores). -/
 theorem sup_coe_eq {N : Nat} (hN : 0 < N) (g : Fin N → ℝ) :
     Finset.univ.sup (fun i : Fin N => ((g i : ℝ) : Ext))
       = Ext.fin (Finset.univ.sup' ⟨⟨0, hN⟩, Finset.mem_univ _⟩ g) := by
-  rw [← Finset.sup'_eq_sup ⟨⟨0, hN⟩, Finset.mem_univ _⟩, Ext.sup'_coe]
+  erw [← Finset.sup'_eq_sup ⟨⟨0, hN⟩, Finset.mem_univ _⟩, Ext.sup'_coe]
 
 /-- The value of an fp16 cell; a cell of another type reads as zero. -/
 def halfCell (s : BlockState) (region : RegionName) (offset : Nat) : Ext :=
@@ -453,7 +453,7 @@ theorem load_ptr_mask_half {shape : TileShape}
       = some (half ⟨fun i => Ext.fin (if masks.data i then
           readHalf s (ptrs.data i).1 (ptrs.data i).2.toNat else 0)⟩) := by
   simp only [evalOp, hp, hm, Option.bind_eq_bind, Option.bind_some,
-    (Tile.ptrLanesValid_iff _ _).2 hvalid, if_true]
+    (Tile.ptrLanesValid_iff _ _).2 hvalid, ite_true]
   refine congrArg some ?_
   ext i
   have hcell : s.readMemValue .fp16 (ptrs.data i).1 (ptrs.data i).2.toNat
@@ -469,7 +469,7 @@ theorem load_ptr_none_real {shape : TileShape}
     evalOp (.load .real (.ptr ptrOp) .none) s
       = some ⟨fun i => Ext.fin (s.readReal (ptrs.data i).1 (ptrs.data i).2.toNat)⟩ := by
   simp only [evalOp, hp, Option.bind_eq_bind, Option.bind_some,
-    (Tile.ptrLanesValid_iff _ _).2 (fun i _ => hvalid i), if_true]
+    (Tile.ptrLanesValid_iff _ _).2 (fun i _ => hvalid i), ite_true]
   refine congrArg some ?_
   ext i
   simp [BlockState.readMemValue_real, hfin _ _]
@@ -586,7 +586,6 @@ theorem qk2_op_eval (s : BlockState) (BM BN : Nat) (hax : 1 < [BM].length.succ)
       = some (Tile.expandDim ⟨1, hax⟩ mij) := hexpN
   rw [evalOp_sub]
   simp only [evalOp_ref, hqk, hexp2, Option.bind_eq_bind, Option.bind_some]
-  rfl
 
 /-- **`l_ij` statement eval** (`tl.sum(p, 1)`): the `reduceSum` row reduction. -/
 theorem lij_op_eval (s : BlockState) (BM BN : Nat) (ptile : Tile .real [BM,BN])
@@ -608,7 +607,7 @@ theorem acc1_op_eval (s : BlockState) (BM BD : Nat) (hax : 1 < [BM].length.succ)
     rw [evalOp_expandDim]; simp [ha]
   have hexp2 : @evalOp TileDType.real [BM, 1] (Op.expandDim ⟨1, hax⟩ (Op.ref .real [BM] "alpha")) s
       = some (Tile.expandDim ⟨1, hax⟩ alpha) := hexpN
-  rw [evalOp_mul]; simp only [evalOp_ref, hacc, hexp2, Option.bind_eq_bind, Option.bind_some]; rfl
+  rw [evalOp_mul]; simp only [evalOp_ref, hacc, hexp2, Option.bind_eq_bind, Option.bind_some]
 
 /-- **`p`-to-fp16 statement eval** (`(p).to(tl.float16)`): pointwise float cast. -/
 theorem pfp16_op_eval (s : BlockState) (BM BN : Nat) (ptile : Tile .real [BM,BN])
@@ -656,7 +655,6 @@ theorem acc2_op_eval (s : BlockState) (BM BN BD : Nat)
     rfl
   rw [evalOp_add]
   simp only [evalOp_ref, hacc, hdot, Option.bind_eq_bind, Option.bind_some]
-  rfl
 
 def attention_forward_triton_surface
     (Q K V Q_scale K_scale Out : RegionName)
@@ -775,7 +773,7 @@ theorem qTileMasked_active (s : BlockState) (Q : RegionName)
     qTileMasked s Q H stride_qz stride_qh HEAD_DIM BLOCK_M HEAD_ACTIVE N_CTX idx
       = qTile s Q H stride_qz stride_qh HEAD_DIM BLOCK_M HEAD_ACTIVE idx := by
   obtain ⟨i, e, u⟩ := idx
-  simp only [qTileMasked, qTile, if_pos h]
+  simp only [qTileMasked, qTile, ite_eq_left h]
 
 noncomputable def kTile (s : BlockState) (K : RegionName)
     (H stride_qz stride_qh HEAD_DIM S HEAD_ACTIVE : Nat) :
@@ -851,7 +849,7 @@ theorem mP_ne_bot {Mq Dh : Nat} {BN nB : Nat}
     (c : Nat) (hc1 : 1 ≤ c) (hc : c ≤ nB) :
     mP BN nB Q K keyScale i c ≠ Ext.negInf := by
   obtain ⟨c, rfl⟩ : ∃ c', c = c' + 1 := ⟨c - 1, by omega⟩
-  simp only [mP, dif_pos hc]
+  simp only [mP, dite_eq_left hc]
   have hle := Finset.le_sup (f := fun jL : Fin BN =>
       ((kscore BN nB Q K keyScale i c (by omega) jL : ℝ) : Ext))
       (Finset.mem_univ (⟨0, hBN⟩ : Fin BN))
@@ -866,9 +864,9 @@ theorem mP_negInfOrFin {Mq Dh : Nat} {BN nB : Nat}
   | zero => exact Ext.negInfOrFin_negInf
   | succ c ih =>
       by_cases h : c + 1 ≤ nB
-      · simp only [mP, dif_pos h]
+      · simp only [mP, dite_eq_left h]
         exact ih.max (Ext.sup_nan_or_negInfOrFin _ _ (fun _ => Ext.negInfOrFin_fin _))
-      · simp only [mP, dif_neg h]
+      · simp only [mP, dite_eq_right h]
         exact ih
 
 /-- Real running max (the kernel's `m_i`, with `⊥` read as `0` — only used at
@@ -968,17 +966,17 @@ theorem lP_eq {Mq Dh : Nat} {BN nB : Nat}
   induction c, hc1 using Nat.le_induction with
   | base =>
     have h1 : (1 : Nat) ≤ nB := hc
-    simp only [lP, dif_pos h1, alphaP_zero Q K keyScale i, zero_mul, zero_add]
+    simp only [lP, dite_eq_left h1, alphaP_zero Q K keyScale i, zero_mul, zero_add]
     rw [block_sum_shift Q K keyScale i 0 (by omega)]
-    simp only [lFree2, dif_pos h1]
+    simp only [lFree2, dite_eq_left h1]
     ring
   | succ c hc1 ih =>
     have hc' : c ≤ nB := by omega
     have ihc := ih hc'
-    simp only [lP, dif_pos hc]
+    simp only [lP, dite_eq_left hc]
     rw [ihc, alphaP_succ Q K keyScale hBN i c hc1 hc,
         block_sum_shift Q K keyScale i c (by omega)]
-    simp only [lFree2, dif_pos hc]
+    simp only [lFree2, dite_eq_left hc]
     rw [show pow2 (mR Q K keyScale i c - mR Q K keyScale i (c+1))
             * (pow2 (-(mR Q K keyScale i c)) * lFree2 Q K keyScale i c)
           = pow2 ((mR Q K keyScale i c - mR Q K keyScale i (c+1)) + (-(mR Q K keyScale i c)))
@@ -1040,17 +1038,17 @@ theorem oP_eq {Mq Dh : Nat} {BN nB : Nat}
   induction c, hc1 using Nat.le_induction with
   | base =>
     have h1 : (1 : Nat) ≤ nB := hc
-    simp only [oP, dif_pos h1, alphaP_zero Q K keyScale i, zero_mul, zero_add]
+    simp only [oP, dite_eq_left h1, alphaP_zero Q K keyScale i, zero_mul, zero_add]
     rw [block_sum_shift_v Q K V keyScale i d 0 (by omega)]
-    simp only [oFree2, dif_pos h1]
+    simp only [oFree2, dite_eq_left h1]
     ring
   | succ c hc1 ih =>
     have hc' : c ≤ nB := by omega
     have ihc := ih hc'
-    simp only [oP, dif_pos hc]
+    simp only [oP, dite_eq_left hc]
     rw [ihc, alphaP_succ Q K keyScale hBN i c hc1 hc,
         block_sum_shift_v Q K V keyScale i d c (by omega)]
-    simp only [oFree2, dif_pos hc]
+    simp only [oFree2, dite_eq_left hc]
     rw [show pow2 (mR Q K keyScale i c - mR Q K keyScale i (c+1))
             * (pow2 (-(mR Q K keyScale i c)) * oFree2 Q K V keyScale i d c)
           = pow2 ((mR Q K keyScale i c - mR Q K keyScale i (c+1)) + (-(mR Q K keyScale i c)))
@@ -1097,8 +1095,8 @@ theorem lFree2_range {Mq Dh : Nat} {BN nB : Nat}
   | succ c ih =>
     rw [Finset.sum_range_succ, ← ih]
     by_cases h : c + 1 ≤ nB
-    · simp only [lFree2, dif_pos h, dif_pos (show c < nB by omega)]
-    · simp only [lFree2, dif_neg h, dif_neg (show ¬ c < nB by omega), add_zero]
+    · simp only [lFree2, dite_eq_left h, dite_eq_left (show c < nB by omega)]
+    · simp only [lFree2, dite_eq_right h, dite_eq_right (show ¬ c < nB by omega), add_zero]
 
 theorem lFree2_flat {Mq Dh : Nat} {BN nB : Nat}
     (Q : TileIndex [Mq, Dh] → ℝ) (K : TileIndex [BN * nB, Dh] → ℝ)
@@ -1110,7 +1108,7 @@ theorem lFree2_flat {Mq Dh : Nat} {BN nB : Nat}
             Finset.univ.sum (fun jL : Fin BN => pow2 (kscore BN nB Q K keyScale i b h jL)) else 0) nB,
       sum_fin_eq_block_grid BN nB (fun j => pow2 (keyScale j * rawScore Q K i j))]
   apply Finset.sum_congr rfl; intro b _
-  rw [dif_pos b.isLt]; apply Finset.sum_congr rfl; intro a _; rw [← gkey_eq_cast]; rfl
+  rw [dite_eq_left b.isLt]; apply Finset.sum_congr rfl; intro a _; rw [← gkey_eq_cast]; rfl
 
 theorem oFree2_range {Mq Dh : Nat} {BN nB : Nat}
     (Q : TileIndex [Mq, Dh] → ℝ) (K V : TileIndex [BN * nB, Dh] → ℝ)
@@ -1127,8 +1125,8 @@ theorem oFree2_range {Mq Dh : Nat} {BN nB : Nat}
   | succ c ih =>
     rw [Finset.sum_range_succ, ← ih]
     by_cases h : c + 1 ≤ nB
-    · simp only [oFree2, dif_pos h, dif_pos (show c < nB by omega)]
-    · simp only [oFree2, dif_neg h, dif_neg (show ¬ c < nB by omega), add_zero]
+    · simp only [oFree2, dite_eq_left h, dite_eq_left (show c < nB by omega)]
+    · simp only [oFree2, dite_eq_right h, dite_eq_right (show ¬ c < nB by omega), add_zero]
 
 theorem oFree2_flat {Mq Dh : Nat} {BN nB : Nat}
     (Q : TileIndex [Mq, Dh] → ℝ) (K V : TileIndex [BN * nB, Dh] → ℝ)
@@ -1144,7 +1142,7 @@ theorem oFree2_flat {Mq Dh : Nat} {BN nB : Nat}
       sum_fin_eq_block_grid BN nB
         (fun j => pow2 (keyScale j * rawScore Q K i j) * V (j, d, PUnit.unit))]
   apply Finset.sum_congr rfl; intro b _
-  rw [dif_pos b.isLt]; apply Finset.sum_congr rfl; intro a _; rw [← gkey_eq_cast]; rfl
+  rw [dite_eq_left b.isLt]; apply Finset.sum_congr rfl; intro a _; rw [← gkey_eq_cast]; rfl
 
 
 /-- With at least one key block the final normalizer is nonzero, so the
@@ -1391,9 +1389,10 @@ theorem reduceMaxDrop_data_row (BM BN : Nat) (hBN : 0 < BN) (qk : Tile .real [BM
     (r : Fin BM) (g : Fin BN → Ext) (hqk : ∀ jL : Fin BN, qk.data (r, jL, PUnit.unit) = g jL) :
     rmaxT.data (r, PUnit.unit) = Finset.univ.sup g := by
   unfold Tile.reduceMaxDrop at hrm
-  rw [dif_pos (show 0 < TileShape.axisDim [BM,BN] (⟨1, by simp⟩ : Fin [BM,BN].length) from hBN)] at hrm
+  rw [dite_eq_left (show 0 < TileShape.axisDim [BM,BN] (⟨1, by simp⟩ : Fin [BM,BN].length) from hBN)] at hrm
   rw [← Option.some.inj hrm]
   simp only [Finset.sup'_eq_sup]
+  erw [Finset.sup'_eq_sup]
   exact Finset.sup_congr rfl (fun jL _ => hqk jL)
 
 /-- **`m_ij = mP(c+1)`**: the `tl.maximum(m_i, tl.max(qk,1))` register, given
@@ -1409,7 +1408,7 @@ theorem mij_eq (BM BN nB c : Nat) (hc : c < nB)
       = mP BN nB qT kT kS r (c+1) := by
   rw [Tile.bop_data]
   simp only [Broadcast.leftIndex, Broadcast.rightIndex, hmi, hrmax]
-  rw [mP, dif_pos (by omega : c + 1 ≤ nB)]
+  rw [mP, dite_eq_left (by omega : c + 1 ≤ nB)]
 
 /-- `Ext.realExp2` is total: it never returns `-inf` (`exp2(-inf) = 0`). -/
 theorem realExp2_eq_some_unbotD {z : Ext} (h : z.NegInfOrFin) :
@@ -1484,7 +1483,7 @@ theorem li_eq (BM BN nB c : Nat) (hBN : 0 < BN) (hc : c < nB)
     TileShape.insertAxisIndex, hqk, hmijReal, NumericDType.sub, Ext.realSub,
     Ext.neg_fin, Ext.add_fin_fin, ← sub_eq_add_neg, Ext.realExp2_some]
   simp only [withBot_sum_some]
-  rw [lP, dif_pos (by omega : c + 1 ≤ nB)]
+  rw [lP, dite_eq_left (by omega : c + 1 ≤ nB)]
   simp only [NumericDType.add, NumericDType.mul, Ext.realAdd, Ext.realMul,
     Ext.mul_fin_fin, Ext.add_fin_fin]
   refine congrArg Ext.fin ?_
@@ -1515,16 +1514,16 @@ theorem acc_eq (BM BN BD nB c HA : Nat) (hc : c < nB)
     TileShape.dropInsertedIndex, halpha]
   by_cases h : d.val < HA
   · rw [dot_pv BM BN BD p v r d (fun jL => pow2 (kscore BN nB qT kT kS r c hc jL - mR qT kT kS r (c+1)))
-        (fun jL => vT (gkey BN nB c hc jL, ⟨d.val,h⟩, PUnit.unit)) hp (fun jL => by rw [hv jL, dif_pos h])]
-    rw [hacc, dif_pos h, dif_pos h]
-    rw [oP, dif_pos (by omega : c + 1 ≤ nB)]
+        (fun jL => vT (gkey BN nB c hc jL, ⟨d.val,h⟩, PUnit.unit)) hp (fun jL => by rw [hv jL, dite_eq_left h])]
+    rw [hacc, dite_eq_left h, dite_eq_left h]
+    rw [oP, dite_eq_left (by omega : c + 1 ≤ nB)]
     simp only [NumericDType.add, NumericDType.mul, Ext.realAdd, Ext.realMul,
       Ext.mul_fin_fin, Ext.add_fin_fin]
     refine congrArg Ext.fin ?_
     rw [mul_comm (oP qT kT vT kS r ⟨d.val,h⟩ c)]
   · rw [dot_pv BM BN BD p v r d (fun jL => pow2 (kscore BN nB qT kT kS r c hc jL - mR qT kT kS r (c+1)))
-        (fun _ => 0) hp (fun jL => by rw [hv jL, dif_neg h])]
-    rw [hacc, dif_neg h, dif_neg h]
+        (fun _ => 0) hp (fun jL => by rw [hv jL, dite_eq_right h])]
+    rw [hacc, dite_eq_right h, dite_eq_right h]
     simp [NumericDType.add, NumericDType.mul, Ext.realAdd, Ext.realMul]
 
 /-- **Loop invariant for the exec proof** (counter `i = block c · BLOCK_N`).
@@ -1748,7 +1747,7 @@ theorem preLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
     refine congrArg some ?_
     ext idx
     by_cases h : idx.2.1.val < HEAD_ACTIVE
-    · simp only [dif_pos h, oP, Nat.zero_div]
+    · simp only [dite_eq_left h, oP, Nat.zero_div]
     · simp [h]
   · -- q (masked load)
     simp only [BlockState.setReg_same, BlockState.setReg_ne_name, ne_eq, String.reduceEq,
@@ -1757,6 +1756,7 @@ theorem preLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
     ext idx
     simp only [Int.toNat_natCast]
     simp [hrm, hrh, baseOffset, hqvk_def, mIndex, hgm_def, Bool.and_eq_true, decide_eq_true_eq, mul_one]
+    rfl
   · -- q_scale
     simp only [BlockState.setReg_same, BlockState.setReg_ne_name, ne_eq, String.reduceEq,
       not_false_eq_true, reduceCtorEq, IsEmpty.forall_iff]
@@ -1954,7 +1954,7 @@ theorem attn_loopBody_steps (BM BN BD NC HA HD : Nat) (hBN : 0 < BN)
         (⟨fun i => FloatDType.real.cast FloatDType.real ((Tile.dot [] qtile kloadT).data i)⟩ : Tile .real [BM,BN])
         (Tile.scalar (Ext.fin qsv : Ext))) (Tile.scalar (Ext.fin ksv : Ext)) with hqk
   obtain ⟨rmaxT, hrm⟩ : ∃ t, Tile.reduceMaxDrop (⟨1, by simp⟩ : Fin [BM,BN].length) qkT = some t :=
-    ⟨_, by unfold Tile.reduceMaxDrop; rw [dif_pos (show 0 < TileShape.axisDim [BM,BN] (⟨1, by simp⟩ : Fin [BM,BN].length) from hBN)]⟩
+    ⟨_, by unfold Tile.reduceMaxDrop; rw [dite_eq_left (show 0 < TileShape.axisDim [BM,BN] (⟨1, by simp⟩ : Fin [BM,BN].length) from hBN)]⟩
   set mijT : Tile .real [BM] := Tile.bop max (Broadcast.consSame Broadcast.nil) mtile rmaxT with hmij
   set qk2T : Tile .real [BM, BN] := Tile.bop NumericDType.real.sub (Broadcast.consSame (Broadcast.consR Broadcast.nil)) qkT (Tile.expandDim ⟨1, hax⟩ mijT) with hqk2
   set pT : Tile .real [BM, BN] := Tile.uop Ext.realExp2 qk2T with hpT
@@ -2068,12 +2068,12 @@ theorem attn_step (Q K V Q_scale K_scale Out : RegionName) (s0 : BlockState)
     intro e j
     simp only [← hi]
     by_cases hcond : (j.val < BLOCK_N * numKVBlocks - i ∧ e.val < HEAD_ACTIVE)
-    · simp only [if_pos hcond, Region.cast_id, Int.toNat_natCast]
+    · simp only [ite_eq_left hcond, Region.cast_id, Int.toNat_natCast]
       refine congrArg Ext.fin ?_
-      rw [if_pos (by simp only [Bool.and_eq_true, decide_eq_true_eq]; exact hcond)]
-    · simp only [if_neg hcond]
+      rw [ite_eq_left (by simp only [Bool.and_eq_true, decide_eq_true_eq]; exact hcond)]
+    · simp only [ite_eq_right hcond]
       refine congrArg Ext.fin ?_
-      rw [if_neg (by simp only [Bool.and_eq_true, decide_eq_true_eq]; exact hcond)]
+      rw [ite_eq_right (by simp only [Bool.and_eq_true, decide_eq_true_eq]; exact hcond)]
   have hmij_eq : ∀ idx : TileIndex [BLOCK_M], mijT.data idx
       = mP BLOCK_N numKVBlocks qT kT kS idx.1 (i / BLOCK_N + 1) := by
     intro idx
@@ -2119,14 +2119,14 @@ theorem attn_step (Q K V Q_scale K_scale Out : RegionName) (s0 : BlockState)
         have := jL.isLt; omega
       simp only [decide_eq_true_eq.mpr hjL, Bool.true_and, Region.cast_id, Int.toNat_natCast]
       by_cases hd : idx.2.1.val < HEAD_ACTIVE
-      · rw [if_pos (decide_eq_true_eq.mpr hd), dif_pos hd]
+      · rw [ite_eq_left (decide_eq_true_eq.mpr hd), dite_eq_left hd]
         refine congrArg Ext.fin ?_
         show readHalf s0 V _ = vTile s0 V H stride_qz stride_qh HEAD_DIM (BLOCK_N * numKVBlocks)
             HEAD_ACTIVE (gkey BLOCK_N numKVBlocks (i / BLOCK_N) hc jL, ⟨idx.2.1.val, hd⟩, PUnit.unit)
         unfold vTile gkey
         congr 1
         ring
-      · rw [if_neg (by simp only [decide_eq_true_eq]; exact hd), dif_neg hd]
+      · rw [ite_eq_right (by simp only [decide_eq_true_eq]; exact hd), dite_eq_right hd]
   · rw [hqF]
   · rw [hqsF]
   · rw [hnF]
@@ -2256,7 +2256,7 @@ theorem attn_postLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
   rw [stepStmts.cons_some (stepStmt_assign_eq_some hAccEval), stepStmts.cons_some
       (show stepStmt (attnStoreStmt BLOCK_M BLOCK_DMODEL BLOCK_N numKVBlocks HEAD_ACTIVE) st1 = some _ from by
         simp only [attnStoreStmt, stepStmt, haccEval2, hmaskEval, hOpt]
-        exact Eq.trans (if_pos ((Tile.ptrLanesValid_iff _ _).2 fun _ _ => Int.natCast_nonneg _)) rfl),
+        exact Eq.trans (ite_eq_left ((Tile.ptrLanesValid_iff _ _).2 fun _ _ => Int.natCast_nonneg _)) rfl),
       stepStmts.nil]
   refine ⟨_, rfl, ?_⟩
   -- readback on the store result
@@ -2267,10 +2267,12 @@ theorem attn_postLoop (Q K V Q_scale K_scale Out : RegionName) (s : BlockState)
       (fun k hk heq => hinj k (by simpa [hmaskTile] using hk) heq)).trans ?_
     -- value at idx = oP/lP = closed form
     simp only [hacc'def, hacctile, hltile, Tile.bop_data, Broadcast.leftIndex, Broadcast.rightIndex,
-      Tile.expandDim_data, TileShape.dropInsertedIndex, dif_pos hActive.2, NumericDType.div,
+      Tile.expandDim_data, TileShape.dropInsertedIndex, dite_eq_left hActive.2, NumericDType.div,
       Ext.realDiv, Option.map₂, Option.bind, Option.map, FloatDType.storeValue,
       FloatDType.real_toExt, Ext.unbotD_coe,
-      if_neg (lP_final_ne_zero qT kT kS hBN hnB idx.1)]
+      ite_eq_right (lP_final_ne_zero qT kT kS hBN hnB idx.1)]
+    erw [dite_eq_left hActive.2]
+    simp only [ite_eq_right (lP_final_ne_zero qT kT kS hBN hnB idx.1)]
     rw [closed_form_eq qT kT vT kS hBN hnB idx.1 ⟨idx.2.1.val, hActive.2⟩]
     have hQrow : ∀ e : Fin HEAD_ACTIVE,
         qTileMasked s Q H stride_qz stride_qh HEAD_DIM BLOCK_M HEAD_ACTIVE (BLOCK_N * numKVBlocks) (idx.1, e, PUnit.unit)

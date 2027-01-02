@@ -306,7 +306,7 @@ theorem ImplementsR.intro (io : StreamMetaMasked3DKernelIO₃)
             · intro hoj
               exact hn j hj (by rw [hoeq, hoj])
           · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamMetaMasked3DKernelIO₃
 
@@ -627,7 +627,7 @@ theorem ImplementsR.intro (io : StreamMetaGatherMasked3DKernelIO₂)
             · intro hoj
               exact hn j hj (by rw [hoeq, hoj])
           · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamMetaGatherMasked3DKernelIO₂
 
@@ -949,7 +949,7 @@ theorem ImplementsR.intro (io : StreamMetaGatherMasked3DKernelIO₃)
             · intro hoj
               exact hn j hj (by rw [hoeq, hoj])
           · exact Or.inl hro
-    · simp only [FlatAlloc.flattenState, if_neg hr]
+    · simp only [FlatAlloc.flattenState, ite_eq_right hr]
 
 end StreamMetaGatherMasked3DKernelIO₃
 

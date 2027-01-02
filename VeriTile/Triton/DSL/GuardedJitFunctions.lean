@@ -595,7 +595,7 @@ private partial def lowerElements (values : List (Name × Syntax)) (raw : Syntax
   let kernel ← LoopCarries.withBoundary boundary
     (SignedCallRanges.elaborateInvocation base (some (mkConst ``ComputeKernel)))
   if abiArguments.isEmpty then return ← ensureHasType expected kernel
-  let args ← elabTermEnsuringType (← `([$abiArguments,*])) (mkApp (mkConst ``List [levelZero]) (mkConst ``ScalarArgument))
+  let args ← elabTermEnsuringType (← `([$abiArguments,*])) (mkApp (mkConst ``List [Level.zero]) (mkConst ``ScalarArgument))
   ensureHasType expected (← mkAppM ``ComputeKernel.withScalarArguments #[kernel,args])
 
 

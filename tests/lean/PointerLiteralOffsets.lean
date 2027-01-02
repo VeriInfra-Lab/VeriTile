@@ -48,7 +48,7 @@ theorem actual_integer_reads (rows : Region .int) (base : Nat) :
   simp [h1,h2,m1,m2,complete_program,ComputeKernel.toAlgKernel,ComputeKernel.toAlgorithm?,
     ComputeKernel.surfaceBody,ComputeStmt.listToAlgorithm?,ComputeStmt.toAlgorithm?,
     ComputeExpr.toAlgorithm?,stepStmts,stepStmt,evalOp.eq_def,bind,Option.bind,Except.bind,
-    initial,result,BlockState.readMemValue,BlockState.readMemTyped,MemCell.readAs,MemCell.of,
+    initial,result,BlockState.readMemValue,BlockState.readMemTyped,
     NumericDType.add,Tile.bop,Tile.scalar,Tile.ptrAdd,Tile.ptrLanesValid_iff,
     Broadcast.leftIndex,Broadcast.rightIndex,Region.cast,-Tile.scalar_eta]
 

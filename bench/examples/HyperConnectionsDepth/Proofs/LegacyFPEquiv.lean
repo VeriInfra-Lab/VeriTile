@@ -39,7 +39,7 @@ including all registers and memory; failed surrounding executions also agree. -/
 specification mhc_depth_equiv (tau : ℝ) (R : FP.ScalarArithmetic.Rules) :
     original tau ≡[R] optimized tau := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 #print_fp_assumptions mhc_depth_equiv
 #guard_msgs (drop info) in
@@ -64,7 +64,7 @@ def matrixOptimizedProgram (S T D numIters : Nat) (tau : ℝ) : FP.ProfiledRewri
 specification mhc_depth_matrix_equiv (S T D numIters : Nat) (tau : ℝ) (R : FP.ScalarArithmetic.Rules) :
     matrixOriginalProgram S T D numIters tau ≡[R] matrixOptimizedProgram S T D numIters tau := by
   split_equiv
-  all_goals solve_fp
+  solve_fp
 
 #print_fp_assumptions mhc_depth_matrix_equiv
 #guard_msgs (drop info) in

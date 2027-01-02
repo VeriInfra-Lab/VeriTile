@@ -97,7 +97,6 @@ guards use the source computation context, including failed evaluations. -/
       rfl
     simp only [Option.bind_some,run,step,Structural.evalExpr,evalComputeOp]
     erw [hw]
-    rfl
 
 #guard_msgs (drop info) in
 #auditModuleAxioms
